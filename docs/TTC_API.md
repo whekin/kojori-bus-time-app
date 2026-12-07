@@ -144,3 +144,16 @@ GET /v3/routes/{routeId}/polylines?patternSuffixes={patternSuffix}
 - Drift = `realtimeArrivalMinutes - scheduledArrivalMinutes`
 - Buses often arrive 5-10 minutes earlier than scheduled on middle/end stops
 - Starting stop schedules are most accurate
+
+## Notes for the app
+
+The API key lives in `src/services/ttc-endpoint.ts`.
+
+Tbilisi departure stops: `1:2994` (Elene Akhvlediani — actual first stop, TTC API omits it), `1:3932` (Baratashvili), `1:853` (Sulkhan-Saba)
+
+Endpoints used:
+- `GET /v2/stops/{stopId}/arrival-times?locale=en&ignoreScheduledArrivalTimes=false` — real-time + scheduled arrivals
+- `GET /v3/routes/{routeId}/schedule?patternSuffix={suffix}&locale=en` — full schedule (prefetch + cache)
+- `GET /v3/routes/{routeId}/positions?patternSuffixes={suffix}` — live vehicle GPS (10s refresh on map)
+- `GET /v3/routes/{routeId}/stops-of-patterns?patternSuffixes={suffix}&locale=en` — stop list (prefetch)
+- `GET /v3/routes/{routeId}/polylines?patternSuffixes={suffix}` — route shape; returns `{ [patternSuffix]: { encodedValue: string, color: string } }` where `encodedValue` is a Google-encoded polyline

@@ -1,19 +1,31 @@
 # AGENTS.md
 
-Guidelines for AI agents working on this codebase.
-
 ## Project Overview
 
 **Gzaap** (formerly Kojoring Time) — favorite-route TTC transit app, with Kojori–Tbilisi routes 380/316 as its bundled starter collection. Built with Expo Router + React Native, targeting Android primarily. Shows real-time departures, full timetables, live vehicle map, and native home screen widgets.
 
+## Commands
+
+```bash
+bun start / bun android / bun ios / bun web   # dev server / run on a platform
+bun test               # unit tests (bun:test; *.test.ts next to sources)
+bun run typecheck      # tsc --noEmit
+bun lint               # ESLint via expo lint
+bun run i18n:check     # translation parity
+bun bake:ttc           # re-fetch static TTC data into assets/ttc-baked.ts
+bun bake:check         # fail if the baked timetable is about to run out of service days
+bun release            # full release pipeline — see docs/agents/releasing.md
+```
+
+Verification: `bun test`, `bun run typecheck`, `bun lint`, `bun run i18n:check`; also verify changed native UI/widgets on a device or emulator. Add tests alongside pure logic; UI has no test harness.
+
 ## Key Conventions
 
-- **Package manager**: Bun (never npm/yarn)
+- **Package manager**: Bun (never npm/yarn; `bun add <pkg>`)
 - **Path aliases**: `@/*` → `src/*`, `@/assets/*` → `assets/*`
 - **Theming**: All colors/fonts/spacing from `src/constants/theme.ts` via `useTheme()` hook
-- **React Compiler** is enabled — avoid manual `useMemo`/`useCallback`
+- **React Compiler** is enabled — avoid manual `useMemo`/`useCallback` unless profiling shows a specific need
 - **Platform variants**: `.web.tsx` suffix for web-specific components
-- **Verification**: `bun test`, `bun run typecheck`, `bun lint`, and `bun run i18n:check`; also verify changed native UI/widgets on a device or emulator.
 
 ## Architecture at a Glance
 
@@ -23,31 +35,32 @@ src/
   components/    # Reusable UI (AppTabs, stop pickers, banners, settings controls)
   constants/     # Theme, route configs
   hooks/         # useTheme, useSettings, useAppColors, TTC data hooks
+  i18n/          # translations
   services/      # TTC API client, legacy offline data, diagnostics
   transit/       # Route catalog, favorites/groups, generic queries, calendars, maps, widget snapshots
-assets/          # Images, icons, fonts, legal docs
+assets/          # Images, icons, fonts, legal docs, baked TTC data
 modules/         # Native Expo modules (kojori-widget)
 scripts/         # Release, icon gen, data baking
 ```
 
+Shell, theme and widget details: [docs/agents/architecture.md](docs/agents/architecture.md).
+
 ## TTC API
 
-- Base: `https://transit.ttc.com.ge/pis-gateway/api`
-- Auth: `x-api-key` header (see CLAUDE.md for value)
-- Static data baked into `src/assets/ttc-baked.ts` — regenerate with `bun scripts/bake-ttc.ts`
+- Base: `https://transit.ttc.com.ge/pis-gateway/api`; `x-api-key` header (value in `src/services/ttc-endpoint.ts`)
+- Routes, stops, endpoints, response fields: [docs/TTC_API.md](docs/TTC_API.md)
+- Static data baked into `assets/ttc-baked.ts` — regenerate with `bun scripts/bake-ttc.ts`
 - API can rate-limit (520 errors) — app handles this gracefully
 
 ## Android Widget
 
 Native module at `modules/kojori-widget/`. Three sizes (2x2, 2x3, 3x3). Schedule-only (no API calls from widget). Data synced from JS via `KojoriWidget.syncWidgetState()`.
 
-## Releasing
+## Releasing and CHANGELOG
 
-`bun release` — date-based versioning `YYYY.M.D`. Always update CHANGELOG.md with user-facing changes before releasing.
+`bun release` — date-based versioning `YYYY.M.D`. Details (bake freshness, runtime guard, versioning): [docs/agents/releasing.md](docs/agents/releasing.md).
 
-**CHANGELOG.md**: During normal development, add user-facing notes under the top `## [UNRELEASED]` section. Release script extracts that section for GitHub release notes and renames it to `## vX.Y.Z` during release. Group changes under `### New`, `### Improved`, `### Fixed`, `### Infra`.
-
-Keep `CHANGELOG.md` current during normal development too. Before creating a commit, add or update the relevant user-facing notes instead of deferring changelog work until release time.
+Keep `CHANGELOG.md` current during normal development: before creating a commit, add user-facing notes under the literal top `## [UNRELEASED]` heading (the release script renames it to `## vX.Y.Z`), grouped under `### New`, `### Improved`, `### Fixed`, `### Infra`.
 
 ## Common Pitfalls
 
