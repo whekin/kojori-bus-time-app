@@ -17,8 +17,6 @@ export type TimetableRow = TransitDeparture & {
   minsFromMidnight: number;
 };
 
-export type DayPart = "morning" | "afternoon" | "evening";
-
 /** Departures on one calendar date at the active stop, all routes merged. */
 export function timetableRows(
   boardings: Boarding[],
@@ -43,21 +41,18 @@ export function timetableRows(
     );
 }
 
-export function dayPart(minsFromMidnight: number): DayPart {
-  if (minsFromMidnight < 720) return "morning";
-  if (minsFromMidnight < 1020) return "afternoon";
-  return "evening";
-}
+export type TimetableHour = { hour: number; data: TimetableRow[] };
 
-export function groupByDayPart(rows: TimetableRow[]) {
-  const sections: { part: DayPart; data: TimetableRow[] }[] = [];
+/** Rows bucketed by clock hour of the selected date, in time order. */
+export function groupByHour(rows: TimetableRow[]): TimetableHour[] {
+  const hours: TimetableHour[] = [];
   for (const row of rows) {
-    const part = dayPart(row.minsFromMidnight);
-    const last = sections[sections.length - 1];
-    if (last?.part === part) last.data.push(row);
-    else sections.push({ part, data: [row] });
+    const hour = Math.floor(row.minsFromMidnight / 60);
+    const last = hours[hours.length - 1];
+    if (last?.hour === hour) last.data.push(row);
+    else hours.push({ hour, data: [row] });
   }
-  return sections;
+  return hours;
 }
 
 /**

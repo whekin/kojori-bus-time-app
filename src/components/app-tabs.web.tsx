@@ -36,9 +36,10 @@ function routeForPath(pathname: string): TabRoute {
 }
 
 // Same geometry as the Android bar in app-tabs.tsx.
-const NAV_GAP = 6;
-const NAV_PADDING = 5;
-const NAV_HIGHLIGHT_EXTRA = 2;
+const NAV_GAP = 4;
+const NAV_PADDING = 6;
+const NAV_ACTIVE_GROW = 1.6;
+const NAV_LABEL_MAX_WIDTH = 120;
 
 const HREFS = {
   index: "/",
@@ -69,7 +70,6 @@ export default function AppTabs({
   const activeRoute = routeForPath(pathname);
   const activeIndex = ROUTES.indexOf(activeRoute);
   const progress = useSharedValue(activeIndex);
-  const [navWidth, setNavWidth] = useState(0);
   const [mounted, setMounted] = useState<ReadonlySet<TabRoute>>(() => new Set([activeRoute]));
 
   if (!mounted.has(activeRoute)) setMounted(new Set([...mounted, activeRoute]));
@@ -93,15 +93,6 @@ export default function AppTabs({
   useEffect(() => {
     progress.value = reduceMotion ? activeIndex : withTiming(activeIndex, { duration: 220 });
   }, [activeIndex, progress, reduceMotion]);
-
-  const tabWidth = navWidth > 0
-    ? (navWidth - NAV_PADDING * 2 - NAV_GAP * (ROUTES.length - 1)) / ROUTES.length
-    : 0;
-  const highlightStyle = useAnimatedStyle(() => ({
-    transform: [{
-      translateX: NAV_PADDING - NAV_HIGHLIGHT_EXTRA / 2 + progress.value * (tabWidth + NAV_GAP),
-    }],
-  }));
 
   function navigate(route: TabRoute) {
     if (route === activeRoute) return;
@@ -154,16 +145,7 @@ export default function AppTabs({
               </Defs>
               <Rect x="0" y="0" width="100%" height="100%" fill="url(#navFade)" />
             </Svg>
-            <View
-              accessibilityRole="tablist"
-              style={styles.navBar}
-              onLayout={event => setNavWidth(event.nativeEvent.layout.width)}>
-              {tabWidth > 0 ? (
-                <Animated.View
-                  pointerEvents="none"
-                  style={[styles.navHighlight, { width: tabWidth + NAV_HIGHLIGHT_EXTRA }, highlightStyle]}
-                />
-              ) : null}
+            <View accessibilityRole="tablist" style={styles.navBar}>
               {tabs.map((tab, index) => (
                 <TabButton
                   key={tab.route}
@@ -215,49 +197,49 @@ function TabButton({
     );
   }, [activationPulse, focused, reduceMotion]);
 
-  const iconStyle = useAnimatedStyle(() => {
+  const buttonStyle = useAnimatedStyle(() => {
     const distance = Math.min(Math.abs(progress.value - index), 1);
-    const pressScale = 1 - pressProgress.value * 0.12;
-    const activeScale = 1 + activationPulse.value * 0.08;
-    return {
-      opacity: 1 - distance * 0.15,
-      transform: [
-        { translateY: pressProgress.value * 2 - activationPulse.value * 1.5 },
-        { scale: (1 - distance * 0.04) * pressScale * activeScale },
-      ],
-    };
+    return { flexGrow: 1 + (1 - distance) * NAV_ACTIVE_GROW };
   }, [index]);
 
-  const labelStyle = useAnimatedStyle(() => {
+  const pillStyle = useAnimatedStyle(() => {
     const distance = Math.min(Math.abs(progress.value - index), 1);
+    const pressScale = 1 - pressProgress.value * 0.05;
+    const activeScale = 1 + activationPulse.value * 0.04;
     return {
-      color: interpolateColor(distance, [0, 1], [C.primary, C.textDim]),
-      opacity: 1 - distance * 0.2,
+      backgroundColor: interpolateColor(distance, [0, 1], [C.primary, alpha(C.primary, "00")]),
+      transform: [{ scale: pressScale * activeScale }],
     };
-  }, [C.primary, C.textDim, index]);
+  }, [C.primary, index]);
+
+  const labelStyle = useAnimatedStyle(() => {
+    const shown = 1 - Math.min(Math.abs(progress.value - index), 1);
+    return { opacity: shown * shown, maxWidth: shown * NAV_LABEL_MAX_WIDTH, marginLeft: shown * 7 };
+  }, [index]);
 
   return (
-    <Pressable
-      accessibilityRole="tab"
-      accessibilityLabel={title}
-      accessibilityState={{ selected: focused }}
-      onPressIn={() => {
-        pressProgress.value = withTiming(1, { duration: reduceMotion ? 1 : 80 });
-      }}
-      onPressOut={() => {
-        pressProgress.value = withTiming(0, { duration: reduceMotion ? 1 : 140 });
-      }}
-      onPress={onPress}
-      style={({ hovered }) => [styles.navButton, hovered && !focused && styles.navButtonHover]}
-    >
-      {/* Icon fonts have no setNativeProps on the web, so the wrapper animates. */}
-      <Animated.View style={iconStyle}>
-        <MaterialCommunityIcons name={icon} size={22} color={focused ? C.primary : C.textDim} />
-      </Animated.View>
-      <Animated.Text style={[styles.navLabel, labelStyle]} numberOfLines={1}>
-        {title}
-      </Animated.Text>
-    </Pressable>
+    <Animated.View style={[styles.navButton, buttonStyle]}>
+      <Pressable
+        accessibilityRole="tab"
+        accessibilityLabel={title}
+        accessibilityState={{ selected: focused }}
+        onPressIn={() => {
+          pressProgress.value = withTiming(1, { duration: reduceMotion ? 1 : 80 });
+        }}
+        onPressOut={() => {
+          pressProgress.value = withTiming(0, { duration: reduceMotion ? 1 : 140 });
+        }}
+        onPress={onPress}
+        style={({ hovered }) => [styles.navPressable, hovered && !focused && styles.navButtonHover]}
+      >
+        <Animated.View style={[styles.navPill, pillStyle]}>
+          <MaterialCommunityIcons name={icon} size={21} color={focused ? C.bg : C.textDim} />
+          <Animated.Text style={[styles.navLabel, { color: C.bg }, labelStyle]} numberOfLines={1}>
+            {title}
+          </Animated.Text>
+        </Animated.View>
+      </Pressable>
+    </Animated.View>
   );
 }
 
@@ -283,43 +265,34 @@ function createStyles(C: AppColors) {
       maxWidth: MaxContentWidth,
       flexDirection: "row",
       gap: NAV_GAP,
-      minHeight: 60,
+      height: 60,
       padding: NAV_PADDING,
       borderRadius: 30,
       borderWidth: StyleSheet.hairlineWidth,
-      borderColor: alpha(C.border, dark ? "80" : "72"),
-      backgroundColor: alpha(C.surface, dark ? "D9" : "D8"),
-      boxShadow: dark ? "0 4px 10px rgba(0, 0, 0, 0.2)" : "0 4px 10px rgba(0, 0, 0, 0.07)",
-      overflow: "hidden",
+      borderColor: alpha(C.borderStrong, dark ? "90" : "70"),
+      backgroundColor: dark ? alpha(C.surfaceHigh, "F2") : alpha(C.surface, "EE"),
+      boxShadow: dark ? "0 6px 14px rgba(0, 0, 0, 0.32)" : "0 6px 14px rgba(0, 0, 0, 0.1)",
       // Frosted like the iOS tab bar; react-native-web passes it to CSS.
       ...({ backdropFilter: "blur(18px) saturate(1.5)", WebkitBackdropFilter: "blur(18px) saturate(1.5)" } as object),
     },
-    navHighlight: {
-      position: "absolute",
-      top: NAV_PADDING,
-      bottom: NAV_PADDING,
-      left: 0,
-      borderRadius: 24,
-      backgroundColor: alpha(C.primary, dark ? "1C" : "11"),
-    },
-    navButton: {
+    navButton: { flexBasis: 0, flexGrow: 1 },
+    navPressable: { flex: 1, borderRadius: 24, cursor: "pointer" },
+    navButtonHover: { backgroundColor: alpha(C.text, "0A") },
+    navPill: {
       flex: 1,
-      minHeight: 50,
+      flexDirection: "row",
       alignItems: "center",
       justifyContent: "center",
-      gap: 3,
       borderRadius: 24,
-      zIndex: 1,
-      cursor: "pointer",
+      paddingHorizontal: 10,
+      overflow: "hidden",
     },
-    navButtonHover: { backgroundColor: alpha(C.text, "08") },
     navLabel: {
-      fontSize: 11,
-      lineHeight: 14,
+      fontSize: 13,
+      lineHeight: 17,
       fontWeight: "800",
       letterSpacing: 0,
-      textAlign: "center",
-      maxWidth: "100%",
+      flexShrink: 1,
     },
   });
 }

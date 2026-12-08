@@ -1,6 +1,6 @@
 // @ts-expect-error Bun provides the test module at runtime.
 import {expect,test} from 'bun:test';
-import {decodePassedEarly,selectPassedEarly,removePassedSlots,watchPassedEarlyExpiry} from './passed-early';
+import {decodePassedEarly,minutesEarly,selectPassedEarly,removePassedSlots,watchPassedEarlyExpiry} from './passed-early';
 import type {Boarding,TransitDeparture} from './model';
 const b:Boarding={route:{id:'1:R98445',shortName:'316',longName:'',mode:'BUS'},pattern:{patternSuffix:'0:01',headsign:'Tbilisi'},stop:{id:'1:3078',label:'Kojori'}};
 const time=Date.parse('2026-11-04T10:00:00+04:00'),now=time-30000;
@@ -36,4 +36,8 @@ test('schedule identity survives floating point ETA conversion without hiding an
  const converted={...row,scheduledEpochMs:time+0.00025};
  const live={...row,key:'unanchored-live',live:true};
  expect(removePassedSlots([converted,live],cards).map(r=>r.key)).toEqual(['unanchored-live']);
+});
+test('how early a bus ran is measured from the middle of its crossing interval',()=>{
+ expect(minutesEarly({scheduledAt:time,passedFrom:time-11*60000,passedTo:time-9*60000})).toBe(10);
+ expect(minutesEarly({scheduledAt:time,passedFrom:time-90000,passedTo:time-30000})).toBe(1);
 });

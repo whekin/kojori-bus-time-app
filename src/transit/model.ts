@@ -96,6 +96,49 @@ export function upstreamVehicleCount(
   ).size;
 }
 
+export type ApproachingVehicle = {
+  vehicleId: string;
+  /** Stops still to pass before the boarding stop; 0 means it is next. */
+  stopsAway: number;
+  nextStop: { id: string; name: string };
+};
+
+/**
+ * The closest vehicle still heading to the boarding stop, read from the stop
+ * TTC reports it is driving to. At the first stop of a pattern there is no
+ * way to tell a bus on the way from one waiting at the terminal, so nothing
+ * is reported there.
+ */
+export function approachingVehicle(
+  boarding: Boarding,
+  periods: SchedulePeriod[],
+  positions: Pick<VehiclePosition, "vehicleId" | "nextStopId">[],
+  now: number,
+): ApproachingVehicle | null {
+  const { period } = periodForDate(periods, transitDate(now));
+  if (!period) return null;
+  const resolve = (id: string) =>
+    requiresVehicleEvidence(boarding) && id === "1:2994" ? "1:3932" : id;
+  const indexOf = (id: string) =>
+    period.stops.findIndex((stop) => resolve(stop.id) === resolve(id));
+  const selected = indexOf(boarding.stop.id);
+  if (selected <= 0) return null;
+  let best: ApproachingVehicle | null = null;
+  for (const position of positions) {
+    const next = indexOf(position.nextStopId);
+    if (!position.vehicleId || next < 0 || next > selected) continue;
+    const stopsAway = selected - next;
+    if (best && best.stopsAway <= stopsAway) continue;
+    const stop = period.stops[next]!;
+    best = {
+      vehicleId: position.vehicleId,
+      stopsAway,
+      nextStop: { id: stop.id, name: stop.name },
+    };
+  }
+  return best;
+}
+
 /** Saved boarding stops of a trip, in the order the rider added them. */
 export function tripStops(favorite: Favorite) {
   return favorite.boardings
@@ -365,6 +408,25 @@ export function serviceDayBounds(nowMs: number) {
     serviceMidnight(transitDate(nowMs - SERVICE_DAY_START_MS)) +
     SERVICE_DAY_START_MS;
   return { start, end: start + DAY_MS };
+}
+
+/** Below this many departures left today, the list runs on into the next day. */
+const CARRY_OVER_BELOW = 6;
+
+/**
+ * Today's departures, plus the next service day's once today is thin or over,
+ * so the home list keeps showing the timetable through the evening and night.
+ */
+export function departureWindow<T extends TransitDeparture>(rows: T[], nowMs: number) {
+  const { end } = serviceDayBounds(nowMs);
+  const today = rows.filter((dep) => dep.epochMs < end);
+  const first = rows.find((dep) => dep.epochMs >= end);
+  if (!first || today.length >= CARRY_OVER_BELOW) {
+    return { today, carryOver: [] as T[] };
+  }
+  const nextEnd = serviceDayBounds(first.epochMs).end;
+  const carryOver = rows.filter((dep) => dep.epochMs >= end && dep.epochMs < nextEnd);
+  return { today, carryOver };
 }
 
 export function periodForDate(periods: SchedulePeriod[], date: string) {

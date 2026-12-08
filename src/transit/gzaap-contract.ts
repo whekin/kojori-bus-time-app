@@ -31,3 +31,10 @@ export type EtaWireResponse = {
  reason:EtaUnavailableReason|null;serverTime:number;validUntil:number;
  predictions:EtaWirePrediction[];
 };
+/** Learned timetable: per timetable row, the typical observed arrival offset
+ * (passage-interval midpoint minus TTC scheduled time) from matched journeys.
+ * `scheduled` is the timetable string exactly as TTC lists it (e.g. '7:10',
+ * '24:05'); 24:xx rows belong to the previous Tbilisi service day. */
+export type TypicalDayType='weekday'|'saturday'|'sunday';
+export type TypicalWireSlot={dayType:TypicalDayType;scheduled:string;offsetMs:number;offsetFromMs:number;offsetToMs:number;samples:number;basis:'slot'|'hour'|'all_days'};
+export type TypicalWireResponse={version:1;source:'gzaap_typical';boarding:EtaBoarding;state:'ready'|'disabled'|'unavailable';reason:'feature_disabled'|'pattern_disabled'|'model_unavailable'|'not_better_than_timetable'|null;serverTime:number;validUntil:number;modelKey:string|null;catalogKey:string|null;trainedFrom:number|null;trainedTo:number|null;slots:TypicalWireSlot[]};

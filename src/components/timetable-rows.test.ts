@@ -5,7 +5,7 @@ import { patternKey, transitTime, type Boarding } from "@/transit/model";
 import {
   boardingRoutes,
   dayConfirmation,
-  groupByDayPart,
+  groupByHour,
   timetableRows,
 } from "./timetable-rows";
 
@@ -48,12 +48,12 @@ describe("timetable rows", () => {
     expect(timetableRows([a, b], periods, "2026-10-29", "1:RB")).toHaveLength(2);
   });
 
-  it("groups rows into morning, afternoon and evening", () => {
-    const rows = timetableRows([a], { [patternKey(a)]: week("06:00,11:59,12:00,17:00") }, "2026-10-29");
-    expect(groupByDayPart(rows).map((s) => [s.part, s.data.length])).toEqual([
-      ["morning", 2],
-      ["afternoon", 1],
-      ["evening", 1],
+  it("groups rows by clock hour", () => {
+    const rows = timetableRows([a], { [patternKey(a)]: week("06:00,06:59,07:00,17:05") }, "2026-10-29");
+    expect(groupByHour(rows).map((h) => [h.hour, h.data.length])).toEqual([
+      [6, 2],
+      [7, 1],
+      [17, 1],
     ]);
   });
 

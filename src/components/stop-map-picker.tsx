@@ -19,7 +19,7 @@ import {
   type Padding,
 } from '@/map';
 
-const COLLAPSED_HEIGHT = 150;
+const COLLAPSED_HEIGHT = 132;
 const EXPANDED_HEIGHT = 320;
 // Starting guess for the control column until it has measured itself.
 const CONTROL_COLUMN = 150;
@@ -37,7 +37,6 @@ const MAX_SPAN_DEGREES = 0.06;
 // would zoom the stops themselves out of usefulness.
 const INCLUDE_USER_WITHIN_METERS = 3_000;
 const MONO = Platform.select({ android: 'monospace', ios: 'Menlo', default: 'monospace' });
-const DISPLAY = Platform.select({ android: 'serif', ios: 'Georgia', default: 'serif' });
 
 export type MapPickerStop = {
   id: string;
@@ -250,7 +249,7 @@ export function StopMapPicker({
       <View style={styles.infoRow}>
         <Text
           testID={`active-boarding-stop-${activeStop.id}`}
-          style={[styles.captionName, { fontFamily: DISPLAY }]}
+          style={styles.captionName}
           numberOfLines={1}
           adjustsFontSizeToFit
           minimumFontScale={0.85}>
@@ -318,9 +317,9 @@ function createStyles(C: AppColors) {
     captionName: {
       flexShrink: 1,
       color: C.text,
-      fontSize: 13,
-      lineHeight: 17,
-      fontWeight: '700',
+      fontSize: 15,
+      lineHeight: 19,
+      fontWeight: '800',
     },
     captionCode: {
       flexShrink: 0,

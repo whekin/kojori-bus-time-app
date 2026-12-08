@@ -34,9 +34,12 @@ type TabItem = {
   icon: React.ComponentProps<typeof MaterialCommunityIcons>["name"];
 };
 
-const NAV_GAP = 6;
-const NAV_PADDING = 5;
-const NAV_HIGHLIGHT_EXTRA = 2;
+const NAV_GAP = 4;
+const NAV_PADDING = 6;
+// The open tab widens into a labelled pill; the others keep only their icon.
+const NAV_ACTIVE_GROW = 1.6;
+const NAV_LABEL_MAX_WIDTH = 120;
+const NAV_ICON_SIZE = 21;
 const NAV_PROGRESS_TIMING = { duration: 220 };
 const NAV_PROGRESS_REDUCED_TIMING = { duration: 1 };
 const TAB_ROUTES: TabRoute[] = ["index", "explore", "timetable", "settings"];
@@ -51,8 +54,8 @@ const TAB_PREWARM_SCHEDULE: { index: number; delayMs: number }[] = [
 // suspension follows the tab switch instead of riding along with it.
 const MAP_SUSPEND_SETTLE_MS = 400;
 
-const AnimatedIcon = Animated.createAnimatedComponent(MaterialCommunityIcons);
 const AnimatedPagerView = Animated.createAnimatedComponent(PagerView);
+const AnimatedPressable = Animated.createAnimatedComponent(Pressable);
 
 // Without memo every tab switch re-renders all four mounted screens, because the
 // pager children are recreated whenever `activeIndex` changes.
@@ -96,7 +99,6 @@ function TabButton({
 }) {
   const C = useAppColors();
   const styles = React.useMemo(() => createStyles(C), [C]);
-  const iconColor = index === activeIndex ? C.primary : C.textDim;
   const pressProgress = useSharedValue(0);
   const activationPulse = useSharedValue(0);
 
@@ -111,34 +113,49 @@ function TabButton({
     );
   }, [activeIndex, activationPulse, index, reduceMotion]);
 
-  const iconStyle = useAnimatedStyle(() => {
+  const buttonStyle = useAnimatedStyle(() => {
     const distance = Math.min(Math.abs(pagerProgress.value - index), 1);
-    const pressScale = 1 - pressProgress.value * 0.12;
-    const activeScale = 1 + activationPulse.value * 0.08;
+    return { flexGrow: 1 + (1 - distance) * NAV_ACTIVE_GROW };
+  }, [index]);
 
+  // `alpha` is plain JS; calling it inside the worklet below kills the UI runtime.
+  const pillActive = C.primary;
+  const pillIdle = alpha(C.primary, "00");
+  const pillStyle = useAnimatedStyle(() => {
+    const distance = Math.min(Math.abs(pagerProgress.value - index), 1);
+    const pressScale = 1 - pressProgress.value * 0.05;
+    const activeScale = 1 + activationPulse.value * 0.04;
     return {
-      opacity: 1 - distance * 0.15,
-      transform: [
-        { translateY: pressProgress.value * 2 - activationPulse.value * 1.5 },
-        { scale: (1 - distance * 0.04) * pressScale * activeScale },
-      ],
+      backgroundColor: interpolateColor(distance, [0, 1], [pillActive, pillIdle]),
+      transform: [{ scale: pressScale * activeScale }],
     };
+  }, [pillActive, pillIdle, index]);
+
+  // Animating a Text `color` lags on Android until React re-renders, so the
+  // active and idle icons are two fixed-colour layers that cross-fade instead.
+  const activeIconStyle = useAnimatedStyle(() => {
+    const distance = Math.min(Math.abs(pagerProgress.value - index), 1);
+    return { opacity: 1 - distance };
+  }, [index]);
+  const idleIconStyle = useAnimatedStyle(() => {
+    const distance = Math.min(Math.abs(pagerProgress.value - index), 1);
+    return { opacity: distance };
   }, [index]);
 
   const labelStyle = useAnimatedStyle(() => {
     const distance = Math.min(Math.abs(pagerProgress.value - index), 1);
-    const color = interpolateColor(distance, [0, 1], [C.primary, C.textDim]);
-
+    const shown = 1 - distance;
     return {
-      color,
-      opacity: 1 - distance * 0.2,
+      opacity: shown * shown,
+      maxWidth: shown * NAV_LABEL_MAX_WIDTH,
+      marginLeft: shown * 7,
     };
-  }, [C.primary, C.textDim, index]);
+  }, [index]);
 
   return (
-    <Pressable
+    <AnimatedPressable
       testID={`tab-${tab.route}`}
-      style={styles.navButton}
+      style={[styles.navButton, buttonStyle]}
       android_ripple={{ color: "transparent" }}
       accessibilityRole="tab"
       accessibilityLabel={tab.title}
@@ -154,21 +171,23 @@ function TabButton({
         onPress();
       }}
     >
-      <AnimatedIcon
-        name={tab.icon}
-        size={22}
-        color={iconColor}
-        style={iconStyle}
-      />
-      <Animated.Text
-        style={[styles.navLabel, labelStyle]}
-        numberOfLines={1}
-        adjustsFontSizeToFit
-        minimumFontScale={0.78}
-      >
-        {tab.title}
-      </Animated.Text>
-    </Pressable>
+      <Animated.View style={[styles.navPill, pillStyle]}>
+        <View style={styles.navIcon}>
+          <Animated.View style={[styles.navIconLayer, idleIconStyle]}>
+            <MaterialCommunityIcons name={tab.icon} size={NAV_ICON_SIZE} color={C.textDim} />
+          </Animated.View>
+          <Animated.View style={[styles.navIconLayer, activeIconStyle]}>
+            <MaterialCommunityIcons name={tab.icon} size={NAV_ICON_SIZE} color={C.bg} />
+          </Animated.View>
+        </View>
+        <Animated.Text
+          style={[styles.navLabel, { color: C.bg }, labelStyle]}
+          numberOfLines={1}
+        >
+          {tab.title}
+        </Animated.Text>
+      </Animated.View>
+    </AnimatedPressable>
   );
 }
 
@@ -192,7 +211,6 @@ export default function AppTabs({
   const [mountedIndexes, setMountedIndexes] = useState<ReadonlySet<number>>(
     () => new Set([0]),
   );
-  const [navWidth, setNavWidth] = useState(0);
   const [mapSuspended, setMapSuspended] = useState(false);
   const pagerProgress = useSharedValue(0);
   const { t } = useI18n();
@@ -361,22 +379,6 @@ export default function AppTabs({
     pagerProgress.value = event.position + event.offset;
   });
 
-  const tabWidth =
-    navWidth > 0
-      ? (navWidth - NAV_PADDING * 2 - NAV_GAP * (tabs.length - 1)) / tabs.length
-      : 0;
-
-  const highlightStyle = useAnimatedStyle(() => ({
-    transform: [
-      {
-        translateX:
-          NAV_PADDING -
-          NAV_HIGHLIGHT_EXTRA / 2 +
-          pagerProgress.value * (tabWidth + NAV_GAP),
-      },
-    ],
-  }));
-
   const pager = (
     <AnimatedPagerView
       ref={pagerRef}
@@ -456,37 +458,7 @@ export default function AppTabs({
               </Defs>
               <Rect x="0" y="0" width="100%" height="100%" fill="url(#navFade)" />
             </Svg>
-            <View
-              style={styles.navBar}
-              onLayout={(event) => {
-                setNavWidth(event.nativeEvent.layout.width);
-              }}
-            >
-              {tabWidth > 0 ? (
-                <Animated.View
-                  pointerEvents="none"
-                  style={[
-                    styles.navHighlight,
-                    {
-                      width: tabWidth + NAV_HIGHLIGHT_EXTRA,
-                    },
-                    highlightStyle,
-                  ]}
-                >
-                  <View
-                    pointerEvents="none"
-                    style={[
-                      styles.navHighlightTint,
-                      {
-                        backgroundColor: alpha(
-                          C.primary,
-                          C.mode === "dark" ? "1C" : "11",
-                        ),
-                      },
-                    ]}
-                  />
-                </Animated.View>
-              ) : null}
+            <View style={styles.navBar}>
               {tabs.map((tab, index) => {
                 return (
                   <TabButton
@@ -534,45 +506,52 @@ function createStyles(C: AppColors) {
       position: "relative",
       flexDirection: "row",
       gap: NAV_GAP,
-      minHeight: 60,
+      height: 60,
       padding: NAV_PADDING,
       borderRadius: 30,
       borderWidth: StyleSheet.hairlineWidth,
-      borderColor: alpha(C.border, C.mode === "dark" ? "80" : "72"),
-      backgroundColor: alpha(C.surface, C.mode === "dark" ? "D9" : "D8"),
+      borderColor: alpha(C.borderStrong, C.mode === "dark" ? "90" : "70"),
+      backgroundColor: C.mode === "dark" ? C.surfaceHigh : alpha(C.surface, "F2"),
       shadowColor: "#000000",
-      shadowOpacity: C.mode === "dark" ? 0.2 : 0.07,
-      shadowRadius: 10,
-      shadowOffset: { width: 0, height: 4 },
-      elevation: 5,
-      overflow: "hidden",
-    },
-    navHighlight: {
-      position: "absolute",
-      top: NAV_PADDING,
-      bottom: NAV_PADDING,
-      borderRadius: 24,
-      overflow: "hidden",
-    },
-    navHighlightTint: {
-      ...StyleSheet.absoluteFill,
-      borderRadius: 24,
+      shadowOpacity: C.mode === "dark" ? 0.32 : 0.1,
+      shadowRadius: 14,
+      shadowOffset: { width: 0, height: 6 },
+      elevation: 8,
     },
     navButton: {
+      flexBasis: 0,
+      flexGrow: 1,
+      alignItems: "stretch",
+      justifyContent: "center",
+    },
+    navPill: {
       flex: 1,
-      minHeight: 50,
+      flexDirection: "row",
       alignItems: "center",
       justifyContent: "center",
-      gap: 3,
-      zIndex: 1,
+      borderRadius: 24,
+      paddingHorizontal: 10,
+      overflow: "hidden",
+    },
+    navIcon: {
+      width: NAV_ICON_SIZE,
+      height: NAV_ICON_SIZE,
+    },
+    navIconLayer: {
+      position: "absolute",
+      top: 0,
+      right: 0,
+      bottom: 0,
+      left: 0,
+      alignItems: "center",
+      justifyContent: "center",
     },
     navLabel: {
-      fontSize: 11,
-      lineHeight: 14,
+      fontSize: 13,
+      lineHeight: 17,
       fontWeight: "800",
       letterSpacing: 0,
-      textAlign: "center",
-      maxWidth: "100%",
+      flexShrink: 1,
     },
   });
 }

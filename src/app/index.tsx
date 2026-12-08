@@ -18,8 +18,8 @@ import {
 } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 
-import { EtaPreviewCard } from '@/components/eta-preview-card';
-import { PassedEarlyCard } from "@/components/passed-early-card";
+import { PassedEarlyNotice } from "@/components/passed-early-card";
+import type { PassedEarlyCard } from "@/transit/passed-early";
 import { StopSelector } from "@/components/stop-selector";
 import { TtcStatusTopBar } from "@/components/ttc-status-top-bar";
 import { alpha, BottomTabInset, type AppColors } from "@/constants/theme";
@@ -33,15 +33,16 @@ import { useTransitCopy } from "@/transit/copy";
 import { useFavorites } from "@/transit/favorites";
 import { useFavoriteDepartures } from "@/transit/hooks";
 import {
-  serviceDayBounds,
+  departureWindow,
   transitDate,
   transitTime,
   tripStopId,
   tripStops,
+  type ApproachingVehicle,
   type Favorite,
-  type TransitDeparture,
   type TransitRoute,
 } from "@/transit/model";
+import type { EstimatedDeparture, TimeBasis } from "@/transit/our-times";
 import { useTripUi } from "@/transit/trip-ui";
 import { routeColor, transitModeIcon, tripAccent } from "@/transit/ui";
 
@@ -57,71 +58,60 @@ const SECTION_SPACE = 12;
 type Departure = {
   key: string;
   route: TransitRoute;
+  /** Our best time: our live window, TTC live, the usual time, or the timetable. */
   time: string;
   minsUntil: number;
+  /** TTC's official timetable time; absent for a bus that fits no slot. */
   scheduledTime?: string;
   live: boolean;
   driftMinutes?: number | null;
+  basis: TimeBasis;
+  sources: TimeSources;
 };
 
-type ServiceDeparture = {
-  route: TransitRoute;
-  time: string;
-  date: string;
-  daysUntil: number;
+/** Every time we know for one departure, for the side-by-side comparison. */
+type TimeSources = {
+  timetable: number | null;
+  ttcLive: number | null;
+  ourLive: { from: number; to: number; seenSecondsAgo: number } | null;
+  typical: { from: number; to: number; samples: number } | null;
 };
 
 type DepartureServiceBoundary = {
-  nextServiceDeparture: ServiceDeparture | null;
-  serviceEndedToday: boolean;
   nextDepartureIsFinal: boolean;
 };
 
-function toDeparture(dep: TransitDeparture, now: number): Departure {
+function toDeparture(dep: EstimatedDeparture, now: number): Departure {
+  const scheduledTime = dep.unscheduled ? undefined : transitTime(dep.scheduledEpochMs);
   return {
     key: dep.key,
     route: dep.boarding.route,
     time: transitTime(dep.epochMs),
     minsUntil: Math.max(0, Math.round((dep.epochMs - now) / 60_000)),
-    scheduledTime: transitTime(dep.scheduledEpochMs),
+    scheduledTime,
     live: dep.live,
-    driftMinutes: dep.live
-      ? Math.round((dep.epochMs - dep.scheduledEpochMs) / 60_000)
-      : null,
+    driftMinutes:
+      dep.basis !== "timetable" && !dep.unscheduled
+        ? Math.round((dep.epochMs - dep.scheduledEpochMs) / 60_000)
+        : null,
+    basis: dep.basis,
+    sources: {
+      timetable: dep.unscheduled ? null : dep.scheduledEpochMs,
+      ttcLive: dep.ttcLiveMs,
+      ourLive: dep.ourLive
+        ? {
+            from: dep.ourLive.from,
+            to: dep.ourLive.to,
+            seenSecondsAgo: Math.max(0, Math.round((now - dep.ourLive.freshAt) / 1000)),
+          }
+        : null,
+      typical: dep.typical
+        ? { from: dep.typical.from, to: dep.typical.to, samples: dep.typical.samples }
+        : null,
+    },
   };
 }
 
-/** Today's departures on the home list; later ones only announce next service. */
-function splitServiceDay(
-  rows: TransitDeparture[],
-  servedToday: boolean,
-  now: number,
-) {
-  const { end } = serviceDayBounds(now);
-  const today = rows.filter((dep) => dep.epochMs < end);
-  const later = rows.find((dep) => dep.epochMs >= end);
-  const boundary: DepartureServiceBoundary = {
-    nextServiceDeparture:
-      today.length === 0 && later
-        ? {
-            route: later.boarding.route,
-            time: transitTime(later.epochMs),
-            date: transitDate(later.epochMs),
-            daysUntil: Math.max(
-              1,
-              Math.round(
-                (Date.parse(transitDate(later.epochMs)) -
-                  Date.parse(transitDate(now))) /
-                  86_400_000,
-              ),
-            ),
-          }
-        : null,
-    serviceEndedToday: today.length === 0 && servedToday,
-    nextDepartureIsFinal: today.length === 1,
-  };
-  return { today, boundary };
-}
 
 // ── Helpers ───────────────────────────────────────────────────────────────────
 function formatMins(
@@ -197,20 +187,38 @@ function languageDateLocale(language: "en" | "ka" | "ru") {
   return "en-GB";
 }
 
-function formatNextServiceWhen(
-  departure: ServiceDeparture,
+/** Calendar days between now and a departure, in Tbilisi time. */
+function calendarDaysAhead(epochMs: number, now: number) {
+  return Math.round(
+    (Date.parse(transitDate(epochMs)) - Date.parse(transitDate(now))) / 86_400_000,
+  );
+}
+
+function formatServiceDay(
+  epochMs: number,
+  now: number,
   t: ReturnType<typeof useI18n>["t"],
   language: "en" | "ka" | "ru",
 ) {
-  if (departure.daysUntil === 1) return t("homeNextServiceTomorrow", { time: departure.time });
+  const days = calendarDaysAhead(epochMs, now);
+  if (days === 0) return t("widgetToday");
+  if (days === 1) return t("widgetTomorrow");
+  return new Date(`${transitDate(epochMs)}T12:00:00`).toLocaleDateString(
+    languageDateLocale(language),
+    { weekday: "short", month: "short", day: "numeric" },
+  );
+}
 
-  const date = new Date(`${departure.date}T12:00:00`);
-  const label = date.toLocaleDateString(languageDateLocale(language), {
-    weekday: "short",
-    month: "short",
-    day: "numeric",
-  });
-  return t("homeNextServiceDate", { date: label, time: departure.time });
+function firstBusTitle(
+  epochMs: number,
+  now: number,
+  t: ReturnType<typeof useI18n>["t"],
+  language: "en" | "ka" | "ru",
+) {
+  const days = calendarDaysAhead(epochMs, now);
+  if (days === 0) return t("homeFirstBusToday");
+  if (days === 1) return t("homeFirstBusTomorrow");
+  return t("homeFirstBusOn", { date: formatServiceDay(epochMs, now, t, language) });
 }
 
 function splitCountdownLabel(label: string) {
@@ -233,7 +241,12 @@ function BusTag({ route, trip }: { route: TransitRoute; trip: Favorite }) {
   const styles = useHomeStyles();
   const color = routeColor(route.id, colors, trip);
   return (
-    <View style={[styles.busTag, { borderColor: color }]}>
+    <View
+      style={[
+        styles.busTag,
+        { borderColor: alpha(color, "66"), backgroundColor: alpha(color, "1F") },
+      ]}
+    >
       {route.mode !== "BUS" ? (
         <MaterialCommunityIcons
           name={transitModeIcon(route.mode)}
@@ -365,9 +378,7 @@ function SectionDivider({
   const styles = useHomeStyles();
   return (
     <View style={[styles.divider, style]}>
-      <View style={styles.dividerLine} />
       <Text style={styles.dividerLabel}>{label}</Text>
-      <View style={styles.dividerLine} />
     </View>
   );
 }
@@ -399,6 +410,28 @@ function ErrorBanner({ message }: { message: string }) {
   );
 }
 
+function DepartureList({
+  departures,
+  trip,
+}: {
+  departures: Departure[];
+  trip: Favorite;
+}) {
+  const styles = useHomeStyles();
+  return (
+    <View style={[styles.list, styles.listSection]}>
+      {departures.map((dep, i) => (
+        <DepartureRow
+          key={dep.key}
+          dep={dep}
+          trip={trip}
+          isLast={i === departures.length - 1}
+        />
+      ))}
+    </View>
+  );
+}
+
 // ── Shared departure row ───────────────────────────────────────────────────────
 function DepartureRow({
   dep,
@@ -412,58 +445,288 @@ function DepartureRow({
   const colors = useAppColors();
   const styles = useHomeStyles();
   const { t, formatDuration, formatRelativeDuration } = useI18n();
-  const countdown = formatMins(dep.minsUntil, t, formatDuration, formatRelativeDuration);
-  const realtimeStatus = getRealtimeStatus(dep, colors, t);
+  const minutes = formatMins(dep.minsUntil, t, formatDuration, formatRelativeDuration);
+  const [compareOpen, setCompareOpen] = useState(false);
+  const busColor = routeColor(dep.route.id, colors, trip);
 
   return (
-    <View style={[styles.row, !isLast && styles.rowDivider]}>
+    <Pressable
+      accessibilityRole="button"
+      accessibilityHint={t("homeCompareHint")}
+      accessibilityState={{ expanded: compareOpen }}
+      onPress={() => setCompareOpen((open) => !open)}
+      style={({ pressed }) => [!isLast && styles.rowDivider, pressed && styles.rowPressed]}
+    >
+    <View style={styles.row}>
       <BusTag route={dep.route} trip={trip} />
       <View style={styles.rowMain}>
-        <Text
-          style={[
-            styles.rowTime,
-            { fontFamily: MONO },
-          ]}
-          numberOfLines={1}
-        >
+        <Text style={[styles.rowTime, { fontFamily: MONO }]} numberOfLines={1}>
           {dep.time}
         </Text>
-        {dep.live ? (
-          <ScheduledTimeHint time={dep.scheduledTime} compact />
-        ) : null}
+        <DeltaChip minutes={dep.driftMinutes} live={dep.live} compact />
       </View>
       <View style={styles.rowMeta}>
-        {realtimeStatus ? (
-          <View
-            style={[
-              styles.liveBadgeSmall,
-              styles.rowMetaBadge,
-              {
-                backgroundColor: realtimeStatus.backgroundColor,
-                borderColor: realtimeStatus.borderColor,
-              },
-            ]}
-          >
-            <LiveDot color={realtimeStatus.textColor} />
-            <Text
-              style={[
-                styles.liveBadgeSmallText,
-                { color: realtimeStatus.textColor },
-              ]}
-              numberOfLines={1}
-            >
-              {realtimeStatus.label}
-            </Text>
-          </View>
-        ) : null}
-        <Text
-          style={[
-            styles.rowCountdown,
-          ]}
-          numberOfLines={2}
-        >
-          {countdown}
+        {dep.live ? <LiveDot color={colors.live} /> : null}
+        <Text style={[styles.rowCountdown, dep.live && { color: colors.live }]} numberOfLines={2}>
+          {minutes}
         </Text>
+      </View>
+    </View>
+    {compareOpen ? <TimeSourcesPanel sources={dep.sources} color={busColor} /> : null}
+    </Pressable>
+  );
+}
+
+/** Minutes off the official timetable; nothing when they agree. */
+function DeltaChip({
+  minutes,
+  live,
+  compact = false,
+}: {
+  minutes: number | null | undefined;
+  live: boolean;
+  /** Rows show the bare number; the full label stays for screen readers. */
+  compact?: boolean;
+}) {
+  const colors = useAppColors();
+  const styles = useHomeStyles();
+  const { t } = useI18n();
+  if (!minutes) return null;
+  const tint = live ? colors.live : colors.textDim;
+  const delta = `${minutes > 0 ? "+" : "−"}${Math.abs(minutes)}`;
+  return (
+    <View
+      accessible
+      accessibilityLabel={t(minutes > 0 ? "homeDeltaLateA11y" : "homeDeltaEarlyA11y", { minutes: Math.abs(minutes) })}
+      style={[styles.deltaChip, { backgroundColor: alpha(tint, "1F"), borderColor: alpha(tint, "40") }]}
+    >
+      <Text style={[styles.deltaChipText, { color: tint, fontFamily: MONO }]}>
+        {compact ? delta : t("homeDeltaMinutes", { delta })}
+      </Text>
+    </View>
+  );
+}
+
+const FIVE_MINUTES = 5 * 60_000;
+
+type TimelineLane = {
+  key: string;
+  label: string;
+  value: string;
+  note?: string;
+  from: number;
+  to: number;
+  mark: "band" | "dot" | "tick";
+  color: string;
+};
+
+/**
+ * Every time we have for one departure on one short time axis: our window and
+ * the usual window as bands, TTC's live estimate as a dot, the timetable as a tick.
+ */
+function TimeSourcesPanel({
+  sources,
+  color,
+  inset = true,
+}: {
+  sources: TimeSources;
+  color: string;
+  inset?: boolean;
+}) {
+  const colors = useAppColors();
+  const styles = useHomeStyles();
+  const { t } = useI18n();
+  const span = (from: number, to: number) => {
+    const a = transitTime(from);
+    const b = transitTime(to);
+    return a === b ? a : `${a}–${b}`;
+  };
+  const lanes: TimelineLane[] = [];
+  if (sources.ourLive) {
+    lanes.push({
+      key: "ours",
+      label: t("homeSourceOurLive"),
+      value: span(sources.ourLive.from, sources.ourLive.to),
+      note: t("homeSourceSeen", { seconds: sources.ourLive.seenSecondsAgo }),
+      from: sources.ourLive.from,
+      to: sources.ourLive.to,
+      mark: "band",
+      color,
+    });
+  }
+  if (sources.typical) {
+    lanes.push({
+      key: "usual",
+      label: t("homeSourceTypical"),
+      value: span(sources.typical.from, sources.typical.to),
+      note: t("homeSourceTrips", { count: sources.typical.samples }),
+      from: sources.typical.from,
+      to: sources.typical.to,
+      mark: "band",
+      color: alpha(color, "66"),
+    });
+  }
+  if (sources.ttcLive != null) {
+    lanes.push({
+      key: "ttc",
+      label: t("homeSourceTtcLive"),
+      value: transitTime(sources.ttcLive),
+      from: sources.ttcLive,
+      to: sources.ttcLive,
+      mark: "dot",
+      color: colors.live,
+    });
+  }
+  if (sources.timetable != null) {
+    lanes.push({
+      key: "timetable",
+      label: t("homeSourceTimetable"),
+      value: transitTime(sources.timetable),
+      from: sources.timetable,
+      to: sources.timetable,
+      mark: "tick",
+      color: colors.text,
+    });
+  }
+
+  const earliest = Math.min(...lanes.map((lane) => lane.from));
+  const latest = Math.max(...lanes.map((lane) => lane.to));
+  const start = Math.floor((earliest - 60_000) / FIVE_MINUTES) * FIVE_MINUTES;
+  const end = Math.max(start + 3 * FIVE_MINUTES, Math.ceil((latest + 60_000) / FIVE_MINUTES) * FIVE_MINUTES);
+  const step = end - start > 12 * FIVE_MINUTES ? 4 * FIVE_MINUTES : end - start > 6 * FIVE_MINUTES ? 2 * FIVE_MINUTES : FIVE_MINUTES;
+  const ticks: number[] = [];
+  for (let at = start; at <= end; at += step) ticks.push(at);
+  const pct = (ms: number) => `${((ms - start) / (end - start)) * 100}%` as const;
+
+  return (
+    <View style={[styles.sources, inset && styles.sourcesInset]}>
+      <View style={styles.timelineAxis}>
+        <View style={styles.timelineCopy} />
+        <View style={styles.timelineTrack}>
+          {ticks.map((at) => (
+            <Text
+              key={at}
+              style={[
+                styles.timelineTickLabel,
+                // The label on the track's end would spill past the card.
+                at === end ? styles.timelineTickLabelEnd : { left: pct(at) },
+                { fontFamily: MONO },
+              ]}
+            >
+              {transitTime(at)}
+            </Text>
+          ))}
+        </View>
+      </View>
+      {lanes.map((lane) => (
+        <View key={lane.key} style={styles.timelineLane}>
+          <View style={styles.timelineCopy}>
+            <Text style={styles.sourceLabel} numberOfLines={1}>{lane.label}</Text>
+            <Text style={[styles.sourceValue, { fontFamily: MONO }]} numberOfLines={1}>{lane.value}</Text>
+            {lane.note ? <Text style={styles.sourceNote} numberOfLines={1}>{lane.note}</Text> : null}
+          </View>
+          <View style={styles.timelineTrack}>
+            {ticks.map((at) => (
+              <View key={at} style={[styles.timelineGrid, { left: pct(at) }]} />
+            ))}
+            {lane.mark === "band" ? (
+              <View
+                style={[
+                  styles.timelineBand,
+                  { left: pct(lane.from), width: pct(start + Math.max(lane.to - lane.from, 30_000)), backgroundColor: lane.color },
+                ]}
+              />
+            ) : lane.mark === "dot" ? (
+              <View style={[styles.timelineDot, { left: pct(lane.from), backgroundColor: lane.color }]} />
+            ) : (
+              <View style={[styles.timelineTick, { left: pct(lane.from), backgroundColor: lane.color }]} />
+            )}
+          </View>
+        </View>
+      ))}
+      {sources.timetable == null ? (
+        <View style={styles.timelineLane}>
+          <View style={styles.timelineCopy}>
+            <Text style={styles.sourceLabel} numberOfLines={1}>{t("homeSourceTimetable")}</Text>
+            <Text style={styles.sourceNote} numberOfLines={1}>{t("homeSourceNotListed")}</Text>
+          </View>
+        </View>
+      ) : null}
+    </View>
+  );
+}
+
+/** Left edge of the next card: solid when the bus is seen, dashed when only planned. */
+function AccentBar({ color, dashed }: { color: string; dashed: boolean }) {
+  const styles = useHomeStyles();
+  if (!dashed) {
+    return <View style={[styles.nextAccentBar, { backgroundColor: color }]} />;
+  }
+  return (
+    <View style={styles.nextAccentDashes}>
+      {/* Absolute, so the dashes never decide the card's height. */}
+      <View style={styles.nextAccentDashColumn}>
+        {Array.from({ length: 40 }, (_, i) => (
+          <View key={i} style={[styles.nextAccentDash, { backgroundColor: color }]} />
+        ))}
+      </View>
+    </View>
+  );
+}
+
+const APPROACH_RAIL_STOPS = 4;
+
+/** Where the live bus is: the stops it still has to pass before yours. */
+function ApproachTrack({
+  approach,
+  color,
+}: {
+  approach: ApproachingVehicle;
+  color: string;
+}) {
+  const colors = useAppColors();
+  const styles = useHomeStyles();
+  const { t, formatCount, localizedStopName } = useI18n();
+  const stop = localizedStopName(approach.nextStop.id, approach.nextStop.name);
+  const distance =
+    approach.stopsAway === 0
+      ? t("homeYourStopNext")
+      : t("homeStopsAway", { stops: formatCount("stops", approach.stopsAway) });
+  const railStops = Math.min(approach.stopsAway, APPROACH_RAIL_STOPS);
+
+  return (
+    <View
+      accessible
+      accessibilityLabel={t("homeApproachA11y", { distance, stop })}
+      style={[styles.approach, { borderTopColor: alpha(colors.border, "AA") }]}
+    >
+      <View style={styles.approachRail}>
+        <View style={[styles.approachBus, { backgroundColor: color }]}>
+          <MaterialCommunityIcons name="bus" size={13} color={colors.bg} />
+        </View>
+        {Array.from({ length: railStops }, (_, i) => (
+          <React.Fragment key={i}>
+            <View style={[styles.approachLine, { backgroundColor: alpha(color, "66") }]} />
+            <View style={[styles.approachStop, { borderColor: alpha(color, "AA") }]} />
+          </React.Fragment>
+        ))}
+        {approach.stopsAway > APPROACH_RAIL_STOPS ? (
+          <Text style={[styles.approachMore, { color: alpha(color, "AA") }]}>···</Text>
+        ) : null}
+        <View style={[styles.approachLine, { backgroundColor: alpha(color, "66") }]} />
+        <View style={[styles.approachYou, { borderColor: color }]}>
+          <View style={[styles.approachYouDot, { backgroundColor: colors.text }]} />
+        </View>
+      </View>
+      <View style={styles.approachCopy}>
+        <Text style={styles.approachDistance} numberOfLines={1}>
+          {distance}
+        </Text>
+        {approach.stopsAway > 0 ? (
+          <Text style={styles.approachNext} numberOfLines={1}>
+            {t("homeHeadingTo", { stop })}
+          </Text>
+        ) : null}
       </View>
     </View>
   );
@@ -476,16 +739,42 @@ function NextCard({
   accentColor,
   isLoading,
   serviceBoundary,
+  firstBusTitle,
+  approach,
+  passed,
 }: {
   dep: Departure | undefined;
   trip: Favorite;
   accentColor: string;
   isLoading: boolean;
   serviceBoundary: DepartureServiceBoundary;
+  /** Set when today is over and `dep` opens a later service day. */
+  firstBusTitle: string | null;
+  approach: ApproachingVehicle | null;
+  passed: PassedEarlyCard[];
 }) {
   const colors = useAppColors();
   const styles = useHomeStyles();
-  const { t, formatDuration, formatRelativeDuration, resolvedLanguage } = useI18n();
+  const { t, formatDuration, formatRelativeDuration } = useI18n();
+  const [compareOpen, setCompareOpen] = useState(false);
+  if (!dep && passed.length > 0) {
+    // The slot the timetable promised is gone; say so before anything else.
+    return (
+      <>
+        {passed.map((card) => <PassedEarlyNotice key={card.id} card={card} variant="card" />)}
+        <NextCard
+          dep={dep}
+          trip={trip}
+          accentColor={accentColor}
+          isLoading={isLoading}
+          serviceBoundary={serviceBoundary}
+          firstBusTitle={firstBusTitle}
+          approach={approach}
+          passed={[]}
+        />
+      </>
+    );
+  }
   if (isLoading && !dep) {
     return (
       <View style={[styles.nextCard, styles.centered]}>
@@ -494,31 +783,6 @@ function NextCard({
     );
   }
   if (!dep) {
-    if (serviceBoundary.nextServiceDeparture) {
-      const when = formatNextServiceWhen(serviceBoundary.nextServiceDeparture, t, resolvedLanguage);
-      return (
-        <View style={[styles.nextCard, { borderColor: alpha(accentColor, "30") }]}>
-          <View style={[styles.nextAccentBar, { backgroundColor: accentColor }]} />
-          <View style={styles.nextContent}>
-            <Text style={styles.nextEyebrow}>{t("homeNextService")}</Text>
-            <Text style={styles.serviceTitle}>
-              {serviceBoundary.serviceEndedToday
-                ? t("homeServiceEndedTitle")
-                : t("homeNoServiceTodayTitle")}
-            </Text>
-            <Text style={styles.serviceDetail}>
-              {t("homeNextServiceDetail", { when })}
-            </Text>
-            <View style={[styles.servicePill, { borderColor: alpha(accentColor, "38"), backgroundColor: alpha(accentColor, "12") }]}>
-              <BusTag route={serviceBoundary.nextServiceDeparture.route} trip={trip} />
-              <Text style={[styles.servicePillText, { color: accentColor, fontFamily: MONO }]}>
-                {serviceBoundary.nextServiceDeparture.time}
-              </Text>
-            </View>
-          </View>
-        </View>
-      );
-    }
     return <EmptyState message={t("homeNoDepartures")} />;
   }
   const minsLabel = (() => {
@@ -548,24 +812,29 @@ function NextCard({
         backgroundColor: alpha(colors.surfaceHigh, "55"),
         borderColor: alpha(colors.borderStrong, "55"),
       };
-  const scheduledTime = isLiveDeparture ? dep.scheduledTime : dep.scheduledTime ?? dep.time;
+  const scheduledTime = dep.scheduledTime;
+  const differsFromTimetable = Boolean(scheduledTime) && scheduledTime !== dep.time;
+  const basisLabel =
+    dep.basis === "ours_live"
+      ? t("homeSourceOurLive")
+      : dep.basis === "ttc_live"
+        ? t("homeSourceTtcLive")
+        : dep.basis === "typical"
+          ? t("homeBasisUsual")
+          : null;
   const countdownParts = splitCountdownLabel(minsLabel);
-  const driftLabel = !isLiveDeparture || dep.driftMinutes == null
-    ? null
-    : dep.driftMinutes > 0
-      ? t("homeDriftLate", { minutes: dep.driftMinutes })
-      : dep.driftMinutes < 0
-        ? t("homeDriftEarly", { minutes: Math.abs(dep.driftMinutes) })
-        : t("liveOnTime");
   return (
     <View style={styles.nextBlock}>
       <View
         style={[styles.nextCard, { borderColor: alpha(highlightColor, "30") }]}
       >
-        <View
-          style={[styles.nextAccentBar, { backgroundColor: highlightColor }]}
-        />
+        <AccentBar color={highlightColor} dashed={!isLiveDeparture} />
         <View style={styles.nextContent}>
+          {passed.length > 0 ? (
+            <View style={styles.nextPassed}>
+              {passed.map((card) => <PassedEarlyNotice key={card.id} card={card} />)}
+            </View>
+          ) : null}
           <View style={styles.nextHeaderRow}>
             <View style={styles.nextHeaderLeft}>
               <View
@@ -587,30 +856,24 @@ function NextCard({
                 </Text>
               </View>
               <View style={styles.nextHeaderCopy}>
-                <Text style={styles.nextTitle} numberOfLines={1}>
-                  {serviceBoundary.nextDepartureIsFinal ? t("homeLastDeparture") : t("homeNextDeparture")}
-                </Text>
-                <Text style={styles.nextSubtitle} numberOfLines={1}>
-                  {t("commonRoute")}
+                <Text
+                  style={styles.nextTitle}
+                  numberOfLines={1}
+                  adjustsFontSizeToFit
+                  minimumFontScale={0.8}
+                >
+                  {firstBusTitle ??
+                    (serviceBoundary.nextDepartureIsFinal
+                      ? t("homeLastDeparture")
+                      : t("homeNextDeparture"))}
                 </Text>
               </View>
             </View>
-            {realtimeStatus ? (
-              <View
-                accessible
-                accessibilityLabel={`${t("homeArrivalSignal")} ${dep.time || ""}`.trim()}
-                style={[styles.nextStatusPill, statusPillStyle]}
-              >
-                <LiveDot color={realtimeStatus.textColor} />
-                <Text
-                  style={[
-                    styles.nextStatusText,
-                    { color: statusColor },
-                    dep.time ? { fontFamily: MONO, fontSize: 12, letterSpacing: 0.3 } : null,
-                  ]}
-                  numberOfLines={1}
-                >
-                  {dep.time || t("homeArrivalSignal")}
+            {basisLabel ? (
+              <View style={[styles.nextStatusPill, statusPillStyle]}>
+                {dep.live ? <LiveDot color={statusColor} /> : null}
+                <Text style={[styles.nextStatusText, { color: statusColor }]} numberOfLines={1}>
+                  {basisLabel}
                 </Text>
               </View>
             ) : null}
@@ -640,7 +903,7 @@ function NextCard({
                 adjustsFontSizeToFit
                 minimumFontScale={0.76}
               >
-                {scheduledTime}
+                {dep.time}
               </Text>
             )}
           </View>
@@ -649,45 +912,19 @@ function NextCard({
           <View style={styles.nextMetaRow}>
             {isLiveDeparture ? (
               <>
-                <ScheduledTimeHint
-                  time={scheduledTime}
-                  showLabel
-                  prominent
-                  highlightColor={busColor}
-                />
-                {realtimeStatus && driftLabel ? (
-                  <View
-                    style={[
-                      styles.nextDriftChip,
-                      {
-                        backgroundColor: realtimeStatus.backgroundColor,
-                        borderColor: realtimeStatus.borderColor,
-                      },
-                    ]}
-                  >
-                    <Text
-                      style={[
-                        styles.nextDriftChipText,
-                        { color: realtimeStatus.textColor },
-                      ]}
-                      numberOfLines={1}
-                    >
-                      {driftLabel}
-                    </Text>
-                  </View>
+                <Text style={[styles.nextMetaStatus, styles.nextMetaCountdown, { color: busColor, fontFamily: MONO }]}>
+                  {dep.time}
+                </Text>
+                <DeltaChip minutes={dep.driftMinutes} live />
+                {scheduledTime ? (
+                  <>
+                    <Text style={styles.nextMetaDot}>·</Text>
+                    <ScheduledTimeHint time={scheduledTime} showLabel />
+                  </>
                 ) : null}
               </>
             ) : (
               <>
-                <MaterialCommunityIcons
-                  name="calendar-clock"
-                  size={16}
-                  color={colors.textDim}
-                />
-                <Text style={[styles.nextMetaStatus, styles.nextMetaLabel]} numberOfLines={1}>
-                  {t("homeScheduledDeparture")}
-                </Text>
-                <Text style={styles.nextMetaDot}>•</Text>
                 <Text
                   style={[
                     styles.nextMetaStatus,
@@ -696,12 +933,43 @@ function NextCard({
                   ]}
                   numberOfLines={1}
                 >
-                  {minsLabel}
+                  {t("homeApproxIn", { countdown: minsLabel })}
                 </Text>
+                <Text style={styles.nextMetaDot}>·</Text>
+                {dep.basis === "typical" && differsFromTimetable ? (
+                  <>
+                    <DeltaChip minutes={dep.driftMinutes} live={false} />
+                    <ScheduledTimeHint time={scheduledTime} showLabel />
+                  </>
+                ) : (
+                  <Text style={[styles.nextMetaStatus, styles.nextMetaLabel]} numberOfLines={1}>
+                    {dep.basis === "typical" ? t("homeUsualTime") : t("homeNoLiveData")}
+                  </Text>
+                )}
               </>
             )}
           </View>
           )}
+          {dep.basis !== "timetable" ? (
+            <Pressable
+              accessibilityRole="button"
+              accessibilityState={{ expanded: compareOpen }}
+              onPress={() => setCompareOpen((open) => !open)}
+              style={styles.compareToggle}
+              hitSlop={8}
+            >
+              <Text style={styles.compareToggleText}>{t("homeCompareTimes")}</Text>
+              <MaterialCommunityIcons
+                name={compareOpen ? "chevron-up" : "chevron-down"}
+                size={18}
+                color={colors.textDim}
+              />
+            </Pressable>
+          ) : null}
+          {compareOpen ? <TimeSourcesPanel sources={dep.sources} color={busColor} inset={false} /> : null}
+          {isLiveDeparture && approach ? (
+            <ApproachTrack approach={approach} color={busColor} />
+          ) : null}
         </View>
       </View>
     </View>
@@ -722,7 +990,7 @@ function TripDeparturesView({
 }) {
   const colors = useAppColors();
   const styles = useHomeStyles();
-  const { t } = useI18n();
+  const { t, resolvedLanguage } = useI18n();
   const copy = useTransitCopy();
   const stopNames = useStopNames();
   const { setStop } = useFavorites();
@@ -743,24 +1011,35 @@ function TripDeparturesView({
     closestStopStatus === "available" && closestStop ? closestStop.id : null;
 
   const data = useFavoriteDepartures(trip, isActive, now);
-  const { today, boundary: serviceBoundary } = splitServiceDay(
-    data.rows,
-    data.servedToday,
-    now,
-  );
+  const { today, carryOver } = departureWindow(data.rows, now);
+  const serviceBoundary: DepartureServiceBoundary = {
+    nextDepartureIsFinal: today.length === 1,
+  };
   const { next, upcoming } = getDisplayedDepartures(
-    today.map((dep) => toDeparture(dep, now)),
+    [...today, ...carryOver].map((dep) => toDeparture(dep, now)),
   );
+  const carryOverKeys = new Set(carryOver.map((dep) => dep.key));
+  const upcomingToday = upcoming.filter((dep) => !carryOverKeys.has(dep.key));
+  const upcomingNextDay = upcoming.filter((dep) => carryOverKeys.has(dep.key));
+  const firstCarryOver = carryOver[0];
+  // Tonight is over: the hero card opens the next service day.
+  const opensNextDay = today.length === 0 && Boolean(firstCarryOver);
+  const firstBus =
+    opensNextDay && firstCarryOver
+      ? firstBusTitle(firstCarryOver.epochMs, now, t, resolvedLanguage)
+      : null;
+  const nextDayLabel =
+    firstCarryOver && !opensNextDay
+      ? formatServiceDay(firstCarryOver.epochMs, now, t, resolvedLanguage)
+      : null;
   const isLoading = data.loading && !data.hasSchedule;
   const isError = !data.hasSchedule && !data.loading && data.failedCount > 0;
-  const hasNextServiceCard = !next && Boolean(serviceBoundary.nextServiceDeparture);
   // With nothing next, the next card already says so.
   const showUpcomingEmpty =
     Boolean(next) &&
     !isLoading &&
     upcoming.length === 0 &&
-    !serviceBoundary.nextDepartureIsFinal &&
-    !hasNextServiceCard;
+    !serviceBoundary.nextDepartureIsFinal;
 
   async function handleRefresh() {
     if (isRefreshing) return;
@@ -810,36 +1089,39 @@ function TripDeparturesView({
             <ErrorBanner message={copy("stopsChanged")} />
           ) : null}
 
-          <EtaPreviewCard {...data.etaPreview} />
-          {data.passedEarlyCards.map(card => <PassedEarlyCard key={card.id} card={card} />)}
-          <SectionDivider label={t("homeNext")} style={styles.nextDivider} />
+          <View style={styles.nextGap} />
           <NextCard
             dep={next}
             trip={trip}
             accentColor={accentColor}
             isLoading={isLoading}
             serviceBoundary={serviceBoundary}
+            firstBusTitle={firstBus}
+            approach={next ? data.approaches[next.route.id] ?? null : null}
+            passed={data.passedEarlyCards}
           />
         </View>
 
-        <SectionDivider
-          label={t("homeUpcoming")}
-          style={styles.dividerPadded}
-        />
-
-        {upcoming.length > 0 ? (
-          <View style={[styles.list, styles.listSection]}>
-            {upcoming.map((dep, i) => (
-              <DepartureRow
-                key={dep.key}
-                dep={dep}
-                trip={trip}
-                isLast={i === upcoming.length - 1}
-              />
-            ))}
-          </View>
+        {upcomingToday.length > 0 || showUpcomingEmpty ? (
+          <SectionDivider
+            label={t("homeUpcoming")}
+            style={styles.dividerPadded}
+          />
+        ) : null}
+        {upcomingToday.length > 0 ? (
+          <DepartureList departures={upcomingToday} trip={trip} />
         ) : showUpcomingEmpty ? (
           <EmptyState message={t("homeNoDepartures")} />
+        ) : null}
+
+        {upcomingNextDay.length > 0 ? (
+          <>
+            <SectionDivider
+              label={nextDayLabel ? nextDayLabel.toLocaleUpperCase() : t("homeUpcoming")}
+              style={styles.dividerPadded}
+            />
+            <DepartureList departures={upcomingNextDay} trip={trip} />
+          </>
         ) : null}
       </ScrollView>
     </View>
@@ -1021,7 +1303,6 @@ function createStyles(C: AppColors) {
       lineHeight: 30,
       fontWeight: "700",
       textAlign: "center",
-      fontFamily: Platform.select({ android: "serif", ios: "Georgia", default: "serif" }),
     },
     noTripsText: {
       color: C.textDim,
@@ -1048,21 +1329,19 @@ function createStyles(C: AppColors) {
     dividerPadded: { paddingHorizontal: CONTENT_SIDE },
 
     divider: {
-      flexDirection: "row",
-      alignItems: "center",
-      gap: 10,
-      paddingVertical: SECTION_SPACE,
+      paddingTop: SECTION_SPACE + 4,
+      paddingBottom: 8,
+      paddingHorizontal: 4,
     },
-    nextDivider: { paddingTop: SECTION_SPACE, paddingBottom: SECTION_SPACE },
-    dividerLine: { flex: 1, height: 1, backgroundColor: C.border },
     dividerLabel: {
       color: C.textFaint,
-      fontSize: 10,
-      fontWeight: "700",
-      letterSpacing: 2.5,
+      fontSize: 11,
+      fontWeight: "800",
+      letterSpacing: 1.6,
     },
 
     nextBlock: { gap: 10 },
+    nextGap: { height: SECTION_SPACE + 4 },
     nextCard: {
       flexDirection: "row",
       backgroundColor: C.surface,
@@ -1073,11 +1352,68 @@ function createStyles(C: AppColors) {
     },
     centered: { justifyContent: "center" },
     nextAccentBar: { width: 4, alignSelf: "stretch" },
+    nextAccentDashes: { width: 4, alignSelf: "stretch", overflow: "hidden" },
+    nextAccentDashColumn: {
+      position: "absolute",
+      top: 2,
+      left: 0,
+      right: 0,
+      gap: 5,
+    },
+    nextAccentDash: { width: 4, height: 7, borderRadius: 2 },
+    approach: {
+      borderTopWidth: StyleSheet.hairlineWidth,
+      paddingTop: 12,
+      gap: 9,
+    },
+    approachRail: { flexDirection: "row", alignItems: "center" },
+    approachBus: {
+      width: 24,
+      height: 24,
+      borderRadius: 12,
+      alignItems: "center",
+      justifyContent: "center",
+    },
+    approachLine: { flex: 1, height: 2, borderRadius: 1, marginHorizontal: 3 },
+    approachStop: {
+      width: 8,
+      height: 8,
+      borderRadius: 4,
+      borderWidth: 2,
+      backgroundColor: C.surface,
+    },
+    approachMore: { fontSize: 12, fontWeight: "900", letterSpacing: 1 },
+    approachYou: {
+      width: 18,
+      height: 18,
+      borderRadius: 9,
+      borderWidth: 2.5,
+      alignItems: "center",
+      justifyContent: "center",
+    },
+    approachYouDot: { width: 6, height: 6, borderRadius: 3 },
+    approachCopy: { gap: 2 },
+    approachDistance: {
+      color: C.text,
+      fontSize: 15,
+      lineHeight: 19,
+      fontWeight: "800",
+      flexShrink: 0,
+    },
+    approachNext: {
+      color: C.textDim,
+      fontSize: 12,
+      lineHeight: 16,
+      fontWeight: "600",
+    },
     nextContent: {
       flex: 1,
       paddingHorizontal: 16,
       paddingVertical: 14,
       gap: 13,
+    },
+    nextPassed: {
+      gap: 8,
     },
     nextHeaderRow: {
       flexDirection: "row",
@@ -1103,18 +1439,6 @@ function createStyles(C: AppColors) {
       lineHeight: 20,
       fontWeight: "700",
       letterSpacing: 0,
-    },
-    nextSubtitle: {
-      color: C.textDim,
-      fontSize: 12,
-      lineHeight: 15,
-      fontWeight: "600",
-    },
-    nextEyebrow: {
-      color: alpha(C.text, "B8"),
-      fontSize: 10,
-      fontWeight: "700",
-      letterSpacing: 1.8,
     },
     nextHero: {
       justifyContent: "center",
@@ -1159,7 +1483,7 @@ function createStyles(C: AppColors) {
       flexDirection: "row",
       alignItems: "center",
       gap: 6,
-      maxWidth: 104,
+      maxWidth: 150,
       paddingHorizontal: 10,
       paddingVertical: 7,
       borderRadius: 999,
@@ -1174,24 +1498,12 @@ function createStyles(C: AppColors) {
     },
     nextMetaRow: {
       flexDirection: "row",
-      flexWrap: "nowrap",
+      flexWrap: "wrap",
       alignItems: "center",
-      gap: 6,
+      columnGap: 6,
+      rowGap: 4,
       justifyContent: "center",
       minHeight: 22,
-    },
-    nextDriftChip: {
-      borderRadius: 999,
-      borderWidth: 1,
-      paddingHorizontal: 8,
-      paddingVertical: 2,
-      flexShrink: 0,
-    },
-    nextDriftChipText: {
-      fontSize: 12,
-      lineHeight: 16,
-      fontWeight: "800",
-      letterSpacing: 0.2,
     },
     nextMetaDot: {
       color: C.textFaint,
@@ -1216,34 +1528,6 @@ function createStyles(C: AppColors) {
       fontWeight: "800",
       flexShrink: 0,
     },
-    serviceTitle: {
-      color: C.text,
-      fontSize: 23,
-      lineHeight: 28,
-      fontWeight: "800",
-      letterSpacing: -0.4,
-    },
-    serviceDetail: {
-      color: C.textDim,
-      fontSize: 14,
-      lineHeight: 20,
-      fontWeight: "600",
-    },
-    servicePill: {
-      alignSelf: "flex-start",
-      flexDirection: "row",
-      alignItems: "center",
-      gap: 10,
-      borderRadius: 999,
-      borderWidth: 1,
-      paddingHorizontal: 10,
-      paddingVertical: 8,
-    },
-    servicePillText: {
-      fontSize: 18,
-      fontWeight: "800",
-      letterSpacing: -0.2,
-    },
     badge: {
       paddingHorizontal: 12,
       paddingVertical: 7,
@@ -1260,7 +1544,7 @@ function createStyles(C: AppColors) {
       minWidth: 46,
       alignItems: "center",
     },
-    busTagText: { fontSize: 14, fontWeight: "700", letterSpacing: 0.5 },
+    busTagText: { fontSize: 14, fontWeight: "800", letterSpacing: 0.5 },
 
     list: {
       backgroundColor: C.surface,
@@ -1274,11 +1558,61 @@ function createStyles(C: AppColors) {
       flexDirection: "row",
       alignItems: "center",
       paddingHorizontal: 20,
-      paddingVertical: 15,
+      paddingVertical: 12,
       gap: 14,
     },
     rowDivider: { borderBottomWidth: 1, borderBottomColor: C.border },
-    rowMain: { flex: 1, minWidth: 74, gap: 3 },
+    rowPressed: { backgroundColor: alpha(C.surfaceHigh, "80") },
+    sources: {
+      paddingTop: 10,
+      gap: 8,
+      borderTopWidth: StyleSheet.hairlineWidth,
+      borderTopColor: C.border,
+    },
+    sourcesInset: { marginHorizontal: 20, marginBottom: 14 },
+    compareToggle: {
+      flexDirection: "row",
+      alignItems: "center",
+      alignSelf: "flex-start",
+      gap: 2,
+      marginTop: 10,
+    },
+    compareToggleText: { color: C.textDim, fontSize: 13, fontWeight: "600" },
+    deltaChip: {
+      borderRadius: 999,
+      borderWidth: 1,
+      paddingHorizontal: 7,
+      paddingVertical: 2,
+    },
+    deltaChipText: { fontSize: 12, fontWeight: "700" },
+    timelineAxis: { flexDirection: "row", gap: 10, height: 14 },
+    timelineLane: { flexDirection: "row", alignItems: "center", gap: 10, minHeight: 38 },
+    timelineCopy: { width: 136 },
+    timelineTrack: { flex: 1, height: 22, position: "relative" },
+    timelineTickLabelEnd: { right: 0, marginLeft: 0, textAlign: "right" },
+    timelineTickLabel: {
+      position: "absolute",
+      top: 0,
+      width: 40,
+      marginLeft: -20,
+      textAlign: "center",
+      color: C.textDim,
+      fontSize: 10,
+    },
+    timelineGrid: {
+      position: "absolute",
+      top: 0,
+      bottom: 0,
+      width: StyleSheet.hairlineWidth,
+      backgroundColor: C.border,
+    },
+    timelineBand: { position: "absolute", top: 6, height: 10, borderRadius: 5 },
+    timelineDot: { position: "absolute", top: 5, width: 12, height: 12, marginLeft: -6, borderRadius: 6 },
+    timelineTick: { position: "absolute", top: 2, width: 3, height: 18, marginLeft: -1.5, borderRadius: 1.5 },
+    sourceLabel: { color: C.text, fontSize: 13, fontWeight: "600" },
+    sourceNote: { color: C.textDim, fontSize: 12 },
+    sourceValue: { color: C.text, fontSize: 12, fontWeight: "600" },
+    rowMain: { flexShrink: 0, flexDirection: "row", alignItems: "center", gap: 10 },
     rowTime: {
       color: C.text,
       fontSize: 22,
@@ -1287,15 +1621,15 @@ function createStyles(C: AppColors) {
       minWidth: 0,
     },
     rowMeta: {
-      maxWidth: "62%",
-      flexShrink: 1,
+      flex: 1,
       minWidth: 0,
-      alignItems: "flex-end",
-      justifyContent: "center",
-      gap: 7,
+      flexDirection: "row",
+      alignItems: "center",
+      justifyContent: "flex-end",
+      gap: 6,
     },
-    rowMetaBadge: { alignSelf: "flex-end", maxWidth: "100%" },
     rowCountdown: {
+      flexShrink: 1,
       color: C.textDim,
       fontSize: 13,
       lineHeight: 17,
@@ -1313,21 +1647,6 @@ function createStyles(C: AppColors) {
       borderWidth: 1,
     },
     liveBadgeText: { fontSize: 11, fontWeight: "800", letterSpacing: 0.6 },
-    liveBadgeSmall: {
-      flexDirection: "row",
-      alignItems: "center",
-      gap: 5,
-      paddingHorizontal: 10,
-      paddingVertical: 5,
-      borderRadius: 999,
-      borderWidth: 1,
-    },
-    liveBadgeSmallText: {
-      flexShrink: 1,
-      fontSize: 11,
-      fontWeight: "700",
-      letterSpacing: 0.2,
-    },
     scheduledHint: {
       flexDirection: "row",
       alignItems: "center",

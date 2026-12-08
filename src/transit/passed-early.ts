@@ -44,8 +44,12 @@ export function selectPassedEarly(response:PassedEarlyResponse|undefined,isError
   return now<card.hideAt&&slot?[{...card,departureKey:slot.key}]:[];
  });
 }
-export function removePassedSlots(rows:TransitDeparture[],cards:PassedEarlyCard[]) {
+export function removePassedSlots<T extends TransitDeparture>(rows:T[],cards:PassedEarlyCard[]):T[] {
  return rows.filter(row=>!cards.some(card=>card.departureKey===row.key&&row.boarding.route.id===card.boarding.route.id&&row.boarding.pattern.patternSuffix===card.boarding.pattern.patternSuffix&&row.boarding.stop.id===card.boarding.stop.id));
+}
+/** Minutes the bus ran ahead of the timetable, from the middle of the observed crossing interval. */
+export function minutesEarly(card:Pick<PassedEarlyCard,'scheduledAt'|'passedFrom'|'passedTo'>) {
+ return Math.round((card.scheduledAt-(card.passedFrom+card.passedTo)/2)/60000);
 }
 
 export {watchDeadline as watchPassedEarlyExpiry} from './deadline';

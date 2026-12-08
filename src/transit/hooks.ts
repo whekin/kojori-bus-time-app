@@ -1,5 +1,7 @@
 import {etaPreviewEnabled,etaPreviewBoardingEnabled,fetchEtaPreview,selectEtaPreview} from './eta-preview';
 import {watchDeadline,displayNow} from './deadline';
+import {withOurTimes,withRecentSlots} from './our-times';
+import {fetchTypical,typicalBoardingEnabled} from './typical';
 import { useQueries } from "@tanstack/react-query";
 import { useEffect, useState } from "react";
 import { AppState } from "react-native";
@@ -16,16 +18,20 @@ import {
 } from "./data";
 import {
   activeBoardings,
+  approachingVehicle,
   boardingKey,
+  type ApproachingVehicle,
   lookupStopId,
   mergeTransitArrivals,
   patternKey,
   requiresVehicleEvidence,
   upstreamVehicleCount,
   scheduledDepartures,
-  serviceDayBounds,
   type Favorite,
 } from "./model";
+
+/** How far back a timetable slot may still be waiting for a late bus; matches the largest usual offset typical.ts accepts. */
+const RECENT_SLOT_LOOKBACK_MS = 90 * 60_000;
 
 export function useTransitNow(active: boolean) {
   const [now, setNow] = useState(Date.now);
@@ -117,7 +123,23 @@ export function useFavoriteDepartures(
               now + 7 * 86_400_000,
             )
       ).slice(0, 32);
-      return { boarding, scheduled, arrival, vehicleCount, evidenceAt: vehicles?.isError ? 0 : vehicles?.dataUpdatedAt ?? 0 };
+      const freshVehicles =
+        vehicles?.data &&
+        !vehicles.isError &&
+        now - vehicles.dataUpdatedAt <= 90_000
+          ? vehicles.data
+          : null;
+      const approach = freshVehicles
+        ? approachingVehicle(boarding, schedule?.data ?? [], freshVehicles, now)
+        : null;
+      // Slots whose timetable time just passed: a bus that usually runs late may still serve them.
+      const recent = scheduledDepartures(
+        boarding,
+        schedule?.data ?? [],
+        now - RECENT_SLOT_LOOKBACK_MS,
+        now + 60_000,
+      );
+      return { boarding, scheduled, recent, arrival, vehicleCount, approach, evidenceAt: vehicles?.isError ? 0 : vehicles?.dataUpdatedAt ?? 0 };
     });
   const backend = useQueries({
     queries: contexts.map(({ boarding, scheduled, vehicleCount, evidenceAt }) => ({
@@ -142,15 +164,17 @@ export function useFavoriteDepartures(
   const etaEnabled=active&&etaPreviewEnabled&&arrivalSource==='ttc'&&boardings.some(etaPreviewBoardingEnabled);
   const eta=useQueries({queries:boardings.map(boarding=>({
     queryKey:['gzaap','eta-preview',boardingKey(boarding)],
-    enabled:etaEnabled&&etaPreviewBoardingEnabled(boarding),retry:false,staleTime:8000,
-    refetchInterval:etaEnabled&&etaPreviewBoardingEnabled(boarding)?15000:false as const,
+    // A forecast lives 12-30 s after it arrives, so it is refreshed well inside that.
+    enabled:etaEnabled&&etaPreviewBoardingEnabled(boarding),retry:false,staleTime:4000,
+    refetchInterval:etaEnabled&&etaPreviewBoardingEnabled(boarding)?8000:false as const,
     queryFn:({signal}:{signal:AbortSignal})=>fetchEtaPreview(boarding,signal),
   }))});
   const [expiryClock, setExpiryClock] = useState(0);
   const cardNow = displayNow(now, expiryClock);
   const passedEarlyCards = active && passedEarlyEnabled ? contexts.flatMap(({ boarding, scheduled }, index) =>
     !passedEarlyBoardingEnabled(boarding) ? [] : selectPassedEarly(passed[index]?.data, passed[index]?.isError ?? false, scheduled, cardNow)) : [];
-  const etaPredictions=etaEnabled?boardings.flatMap((boarding,index)=>etaPreviewBoardingEnabled(boarding)?selectEtaPreview(eta[index]?.data,eta[index]?.isError??false,cardNow):[]):[];
+  // The screen clock ticks every 15 s; a forecast that arrived since then is judged from its arrival, not from the older tick.
+  const etaPredictions=etaEnabled?boardings.flatMap((boarding,index)=>etaPreviewBoardingEnabled(boarding)?selectEtaPreview(eta[index]?.data,eta[index]?.isError??false,Math.max(cardNow,eta[index]?.data?.receivedAt??0)):[]):[];
   const passedExpiry = passedEarlyCards.length ? Math.min(...passedEarlyCards.map(c => c.hideAt), ...passed.map(q => q.data?.validUntil ?? Infinity).filter(deadline => deadline > cardNow)) : 0;
   const etaExpiry=etaPredictions.length?Math.min(...etaPredictions.map(p=>p.hideAt)):0;
   const nextExpiry=Math.min(...[passedExpiry,etaExpiry].filter(t=>t>cardNow),Infinity);
@@ -158,11 +182,29 @@ export function useFavoriteDepartures(
     if (!active || !Number.isFinite(nextExpiry)) return;
     return watchDeadline(nextExpiry, setExpiryClock);
   }, [active, nextExpiry]);
-  const rows = removePassedSlots(contexts.flatMap(({ boarding, scheduled, arrival, vehicleCount }, index) => {
+  const typical = useQueries({
+    queries: boardings.map((boarding) => ({
+      queryKey: ['gzaap', 'typical', boardingKey(boarding)],
+      enabled: active && typicalBoardingEnabled(boarding),
+      staleTime: 30 * 60_000,
+      retry: 1,
+      queryFn: ({ signal }: { signal: AbortSignal }) => fetchTypical(boarding, signal),
+    })),
+  });
+  const typicalModels = new Map(boardings.map((boarding, index) => {
+    const model = typical[index]?.data;
+    return [boardingKey(boarding), model && model.validUntil > now ? model : null] as const;
+  }));
+  // Our times move rows, so the past is cut after they are applied.
+  // The source merges drop a slot once its timetable time passes; it comes back
+  // so a usual-time window can keep it on screen until the window closes.
+  const rows = removePassedSlots(withOurTimes(contexts.flatMap(({ boarding, scheduled, recent, arrival, vehicleCount }, index) => {
     if (!active) return [];
-    if (arrivalSource === 'gzaap') return backendRows(backend[index]?.data, backend[index]?.isError ?? false, scheduled, now);
-    return mergeTransitArrivals(boarding, scheduled, arrival?.data ?? [], now, arrival?.dataUpdatedAt ?? 0, vehicleCount);
-  }).filter(row => row.epochMs > cardNow), passedEarlyCards).sort((a, b) => a.epochMs - b.epochMs);
+    const merged = arrivalSource === 'gzaap'
+      ? backendRows(backend[index]?.data, backend[index]?.isError ?? false, scheduled, now)
+      : mergeTransitArrivals(boarding, scheduled, arrival?.data ?? [], now, arrival?.dataUpdatedAt ?? 0, vehicleCount);
+    return withRecentSlots(merged, recent, now);
+  }), typicalModels, etaPredictions).filter(row => row.window.to > cardNow), passedEarlyCards);
   const missingStops = boardings.filter((boarding) => {
     const schedule =
       schedules[
@@ -176,24 +218,20 @@ export function useFavoriteDepartures(
       )
     );
   });
-  const { start: dayStart } = serviceDayBounds(now);
-  const servedToday = boardings.some((boarding) => {
-    const schedule =
-      schedules[
-        patterns.findIndex((b) => patternKey(b) === patternKey(boarding))
-      ];
-    return (
-      scheduledDepartures(boarding, schedule?.data ?? [], dayStart, now)
-        .length > 0
-    );
-  });
   const sourceQueries = arrivalSource === "gzaap" ? backend : arrivals;
   const liveQueries = sourceQueries.filter((query) => query.dataUpdatedAt > 0);
+  // Keyed by route: the home card only knows which route its departure runs.
+  const approaches: Record<string, ApproachingVehicle> = {};
+  for (const { boarding, approach } of contexts) {
+    const current = approaches[boarding.route.id];
+    if (approach && (!current || approach.stopsAway < current.stopsAway)) {
+      approaches[boarding.route.id] = approach;
+    }
+  }
   return {
     rows,
+    approaches,
     passedEarlyCards,
-    etaPreview:{enabled:etaEnabled,predictions:etaPredictions,now:cardNow,loading:etaEnabled&&eta.some((q,i)=>etaPreviewBoardingEnabled(boardings[i])&&q.isLoading)},
-    servedToday,
     missingStops,
     loading: schedules.some((query) => query.isLoading),
     refreshing: [...schedules, ...sourceQueries].some((query) => query.isFetching),

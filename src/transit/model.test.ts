@@ -2,7 +2,9 @@
 import { describe, expect, it } from "bun:test";
 import type { SchedulePeriod } from "@/services/ttc";
 import {
+  approachingVehicle,
   boardingKey,
+  departureWindow,
   nearbyFavorite,
   upstreamVehicleCount,
   mergeTransitArrivals,
@@ -241,6 +243,35 @@ describe("TTC calendars and live data", () => {
       ),
     ).toBe(1);
   });
+  it("reports the closest vehicle still heading to the boarding stop", () => {
+    const period: SchedulePeriod = {
+      ...weekday,
+      stops: ["A", "B", "C", "D", "E"].map((name, i) => ({
+        id: `1:${i}`,
+        name,
+        position: i + 1,
+        arrivalTimes: "10:00",
+      })),
+    };
+    const at = (id: string) => ({ ...boarding, stop: { id, label: id } });
+    const now = Date.parse("2026-10-29T09:00:00+04:00");
+    const positions = [
+      { vehicleId: "far", nextStopId: "1:1" },
+      { vehicleId: "near", nextStopId: "1:2" },
+      { vehicleId: "passed", nextStopId: "1:4" },
+    ];
+    expect(approachingVehicle(at("1:3"), [period], positions, now)).toEqual({
+      vehicleId: "near",
+      stopsAway: 1,
+      nextStop: { id: "1:2", name: "C" },
+    });
+    expect(
+      approachingVehicle(at("1:2"), [period], positions, now)?.stopsAway,
+    ).toBe(0);
+    // At the first stop a terminal wait and an approach look the same.
+    expect(approachingVehicle(at("1:0"), [period], positions, now)).toBeNull();
+    expect(approachingVehicle(at("1:3"), [period], [], now)).toBeNull();
+  });
   it("uses Tbilisi service dates even if the device runs in another timezone", () => {
     expect(transitDate(Date.parse("2026-10-30T21:00:00Z"))).toBe("2026-10-31");
     expect(transitTime(Date.parse("2026-10-30T21:00:00Z"))).toBe("01:00");
@@ -398,4 +429,44 @@ it("gives each route in a trip its own accent while 380 and 316 keep theirs", ()
   expect(tripRouteAccentIndex("1:R1", mixed)).toBe(1);
   expect(tripRouteAccentIndex("1:R2", mixed)).toBe(2);
   expect(tripRouteAccentIndex("1:R98445", mixed)).toBe(1);
+});
+
+describe("departureWindow", () => {
+  const at = (iso: string) => Date.parse(iso);
+  const row = (iso: string) => ({
+    key: iso,
+    boarding,
+    epochMs: at(iso),
+    scheduledEpochMs: at(iso),
+    live: false,
+    confirmed: true,
+  });
+  const morning = [
+    "2026-11-26T07:00:00+04:00",
+    "2026-11-26T07:44:00+04:00",
+    "2026-11-26T23:30:00+04:00",
+    "2026-11-27T00:40:00+04:00",
+    "2026-11-27T07:00:00+04:00",
+  ].map(row);
+
+  it("shows the next service day once tonight is over", () => {
+    const { today, carryOver } = departureWindow(morning, at("2026-11-26T02:08:00+04:00"));
+    expect(today).toEqual([]);
+    // 00:40 still belongs to the 26th's service day; the 27th's 07:00 does not.
+    expect(carryOver.map((dep) => dep.key)).toEqual(morning.slice(0, 4).map((dep) => dep.key));
+  });
+
+  it("runs a thin evening on into tomorrow", () => {
+    const rows = [row("2026-11-26T22:00:00+04:00"), ...morning.slice(4)];
+    const { today, carryOver } = departureWindow(rows, at("2026-11-26T21:00:00+04:00"));
+    expect(today.map((dep) => dep.key)).toEqual([rows[0]!.key]);
+    expect(carryOver.map((dep) => dep.key)).toEqual([rows[1]!.key]);
+  });
+
+  it("keeps a busy day to itself", () => {
+    const busy = Array.from({ length: 6 }, (_, i) => row(`2026-11-26T1${i}:00:00+04:00`));
+    const { today, carryOver } = departureWindow([...busy, ...morning.slice(4)], at("2026-11-26T09:00:00+04:00"));
+    expect(today).toHaveLength(6);
+    expect(carryOver).toEqual([]);
+  });
 });

@@ -5,7 +5,7 @@ import {
   ActivityIndicator,
   Platform,
   Pressable,
-  SectionList,
+  ScrollView,
   StyleSheet,
   Text,
   View,
@@ -17,9 +17,8 @@ import {
   boardingRoutes,
   dateLocale,
   dayConfirmation,
-  groupByDayPart,
+  groupByHour,
   timetableRows,
-  type DayPart,
   type PeriodsByPattern,
   type TimetableRow,
 } from "@/components/timetable-rows";
@@ -113,6 +112,49 @@ function RouteTag({ route, color }: { route: TransitRoute; color: string }) {
       >
         {route.shortName}
       </Text>
+    </View>
+  );
+}
+
+function MinuteChip({
+  row,
+  color,
+  showRoute,
+  past,
+  next,
+  accessibilityLabel,
+}: {
+  row: TimetableRow;
+  color: string;
+  showRoute: boolean;
+  past: boolean;
+  next: boolean;
+  accessibilityLabel: string;
+}) {
+  const colors = useAppColors();
+  const styles = useTimetableStyles();
+  const ink = next ? colors.bg : color;
+  return (
+    <View
+      accessible
+      accessibilityLabel={accessibilityLabel}
+      style={[
+        styles.minuteChip,
+        { borderBottomColor: color, backgroundColor: alpha(color, next ? "FF" : "1F") },
+        past && styles.minuteChipPast,
+      ]}
+    >
+      <Text style={[styles.minuteText, { color: next ? ink : colors.text, fontFamily: MONO }]}>
+        :{String(row.minsFromMidnight % 60).padStart(2, "0")}
+      </Text>
+      {showRoute ? (
+        <Text
+          style={[styles.minuteRouteText, { color: next ? ink : alpha(color, "DD"), fontFamily: MONO }]}
+          numberOfLines={1}
+        >
+          {row.boarding.route.shortName}
+        </Text>
+      ) : null}
     </View>
   );
 }
@@ -224,6 +266,7 @@ export default function TimetableScreen({
   const [routeFilter, setRouteFilter] = useState<string | null>(null);
   const [pickedDate, setPickedDate] = useState<string | null>(null);
   const [pickerOpen, setPickerOpen] = useState(false);
+  const [showEarlier, setShowEarlier] = useState(false);
   const now = useMinuteClock(isActive);
 
   const stops = (trip ? tripStops(trip) : []).map((stop) => ({
@@ -265,15 +308,30 @@ export default function TimetableScreen({
 
   const rows = timetableRows(boardings, periods, date, filter);
   const confirmation = dayConfirmation(boardings, periods, date);
-  const partTitles: Record<DayPart, string> = {
-    morning: t("timetableMorning"),
-    afternoon: t("timetableAfternoon"),
-    evening: t("timetableEvening"),
-  };
-  const sections = groupByDayPart(rows).map((section) => ({
-    title: partTitles[section.part],
-    data: section.data,
-  }));
+  const hours = groupByHour(rows);
+  const isPast = (row: TimetableRow) => row.epochMs < now - MINUTE_MS;
+  const nextRow = rows.find((row) => !isPast(row));
+  // Today, hours that are entirely behind us fold away so the grid opens on now.
+  const earlierHours =
+    date === today && nextRow
+      ? hours.filter((hour) => hour.data.every(isPast))
+      : [];
+  const earlierCount = earlierHours.reduce((sum, hour) => sum + hour.data.length, 0);
+  const visibleHours = showEarlier
+    ? hours
+    : hours.filter((hour) => !earlierHours.includes(hour));
+  const nextMinsUntil = nextRow
+    ? Math.round((nextRow.epochMs - now) / MINUTE_MS)
+    : null;
+  const nextHint =
+    nextMinsUntil !== null && nextMinsUntil < 24 * 60
+      ? formatRelativeTimeHint(
+          nextMinsUntil,
+          t,
+          formatDuration,
+          formatRelativeDuration,
+        )
+      : null;
   const allLabel = routes.every((r) => r.mode === "BUS")
     ? t("timetableAllBuses")
     : copy("allModes");
@@ -282,79 +340,15 @@ export default function TimetableScreen({
     setPickedDate(next === today ? null : next);
   }
 
-  function renderItem({
-    item,
-    index,
-    section,
-  }: {
-    item: TimetableRow;
-    index: number;
-    section: { data: TimetableRow[] };
-  }) {
-    const minsUntil = Math.round((item.epochMs - now) / MINUTE_MS);
-    const relativeHint =
-      minsUntil < 24 * 60
-        ? formatRelativeTimeHint(
-            minsUntil,
-            t,
-            formatDuration,
-            formatRelativeDuration,
-          )
-        : null;
-    const isSoon = minsUntil >= -1 && minsUntil <= 30;
-
-    return (
-      <View
-        style={[
-          styles.timeRow,
-          index === 0 && styles.timeRowFirst,
-          index < section.data.length - 1
-            ? styles.timeRowDivider
-            : styles.timeRowLast,
-          isSoon && {
-            borderColor: alpha(accentColor, "55"),
-            backgroundColor: alpha(accentColor, "0D"),
-          },
-        ]}
-      >
-        <RouteTag
-          route={item.boarding.route}
-          color={routeColor(item.boarding.route.id, colors, trip)}
-        />
-        <View style={styles.timeMain}>
-          <Text
-            style={[styles.timeText, { fontFamily: MONO }]}
-            numberOfLines={1}
-          >
-            {transitTime(item.epochMs)}
-          </Text>
-        </View>
-        <View style={styles.timeMeta}>
-          {relativeHint ? (
-            <Text
-              style={[styles.relativeText, isSoon && { color: accentColor }]}
-              numberOfLines={2}
-            >
-              {relativeHint}
-            </Text>
-          ) : null}
-        </View>
-      </View>
-    );
-  }
-
   return (
     <View style={[styles.screen, { paddingTop: insets.top }]}>
-      <SectionList
-        sections={sections}
-        keyExtractor={(item) => item.key}
+      <ScrollView
         showsVerticalScrollIndicator={false}
-        stickySectionHeadersEnabled={false}
         contentContainerStyle={[
           styles.listContent,
           { paddingBottom: insets.bottom + BottomTabInset + 24 },
         ]}
-        ListHeaderComponent={
+      >
           <View>
             <View style={styles.stopSelectorWrap}>
               <StopSelector
@@ -456,35 +450,91 @@ export default function TimetableScreen({
             ) : null}
             <View style={styles.headerSpacer} />
           </View>
-        }
-        ListEmptyComponent={
-          isLoading ? (
-            <View style={styles.loadingCenter}>
-              <ActivityIndicator color={accentColor} size="large" />
-            </View>
-          ) : (
-            <View style={styles.emptyState}>
-              <Text style={styles.emptyText}>
-                {isError
-                  ? copy("unavailable")
-                  : filter
-                    ? t("timetableNoEntries")
-                    : copy("noDayTrips")}
-              </Text>
-            </View>
-          )
-        }
-        renderSectionHeader={({ section }) => (
-          <View style={styles.sectionHeader}>
-            <View style={styles.sectionHeaderLine} />
-            <Text style={styles.sectionHeaderText}>
-              {section.title.toUpperCase()}
+
+        {nextRow && nextHint ? (
+          <View style={[styles.nextRow, { borderColor: alpha(accentColor, "55"), backgroundColor: alpha(accentColor, "0D") }]}>
+            <RouteTag
+              route={nextRow.boarding.route}
+              color={routeColor(nextRow.boarding.route.id, colors, trip)}
+            />
+            <Text style={[styles.timeText, { fontFamily: MONO }]} numberOfLines={1}>
+              {transitTime(nextRow.epochMs)}
             </Text>
-            <View style={styles.sectionHeaderLine} />
+            <Text style={[styles.relativeText, { color: accentColor }]} numberOfLines={2}>
+              {nextHint}
+            </Text>
+          </View>
+        ) : null}
+
+        {earlierCount > 0 ? (
+          <Pressable
+            accessibilityRole="button"
+            accessibilityState={{ expanded: showEarlier }}
+            onPress={() => setShowEarlier((shown) => !shown)}
+            style={styles.earlierRow}
+          >
+            <MaterialCommunityIcons
+              name={showEarlier ? "chevron-up" : "chevron-down"}
+              size={16}
+              color={colors.textDim}
+            />
+            <Text style={styles.earlierText}>
+              {showEarlier
+                ? t("timetableHideEarlier")
+                : t("timetableShowEarlier", { count: earlierCount })}
+            </Text>
+          </Pressable>
+        ) : null}
+
+        {visibleHours.length ? (
+          <View style={styles.grid}>
+            {visibleHours.map((hour, index) => (
+              <View
+                key={hour.hour}
+                style={[styles.hourRow, index > 0 && styles.hourRowDivider]}
+              >
+                <Text
+                  style={[
+                    styles.hourText,
+                    { fontFamily: MONO },
+                    nextRow && hour.data.includes(nextRow) && { color: accentColor },
+                    hour.data.every(isPast) && styles.hourTextPast,
+                  ]}
+                >
+                  {String(hour.hour).padStart(2, "0")}
+                </Text>
+                <View style={styles.minutes}>
+                  {hour.data.map((row) => (
+                    <MinuteChip
+                      key={row.key}
+                      row={row}
+                      color={routeColor(row.boarding.route.id, colors, trip)}
+                      showRoute={routes.length > 1 && !filter}
+                      past={date === today && isPast(row)}
+                      next={row === nextRow && nextHint !== null}
+                      accessibilityLabel={`${t("commonRoute")} ${row.boarding.route.shortName}, ${transitTime(row.epochMs)}`}
+                    />
+                  ))}
+                </View>
+              </View>
+            ))}
+          </View>
+        ) : isLoading ? (
+          <View style={styles.loadingCenter}>
+            <ActivityIndicator color={accentColor} size="large" />
+          </View>
+        ) : (
+          <View style={styles.emptyState}>
+            <Text style={styles.emptyText}>
+              {isError
+                ? copy("unavailable")
+                : filter
+                  ? t("timetableNoEntries")
+                  : copy("noDayTrips")}
+            </Text>
           </View>
         )}
-        renderItem={renderItem}
-      />
+      </ScrollView>
       {pickerOpen ? (
         <TransitDatePicker
           value={date}
@@ -565,55 +615,75 @@ function createStyles(C: AppColors) {
     emptyText: { color: C.textDim, fontSize: 14, textAlign: "center" },
 
     listContent: { paddingHorizontal: 20 },
-    sectionHeader: {
-      flexDirection: "row",
-      alignItems: "center",
-      gap: 10,
-      paddingTop: 10,
-      paddingBottom: 14,
-    },
-    sectionHeaderText: {
-      color: C.textFaint,
-      fontSize: 10,
-      fontWeight: "700",
-      letterSpacing: 2.5,
-    },
-    sectionHeaderLine: { flex: 1, height: 1, backgroundColor: C.border },
-    timeRow: {
+    nextRow: {
       flexDirection: "row",
       alignItems: "center",
       gap: 14,
-      backgroundColor: C.surface,
       paddingHorizontal: 20,
-      paddingVertical: 15,
-      borderLeftWidth: 1,
-      borderRightWidth: 1,
+      paddingVertical: 13,
+      borderWidth: 1,
+      borderRadius: 18,
+      marginTop: 8,
+    },
+    earlierRow: {
+      flexDirection: "row",
+      alignItems: "center",
+      gap: 6,
+      minHeight: 44,
+      paddingHorizontal: 4,
+      marginTop: 4,
+    },
+    earlierText: { color: C.textDim, fontSize: 13, fontWeight: "500" },
+    grid: {
+      backgroundColor: C.surface,
+      borderWidth: 1,
       borderColor: C.border,
+      borderRadius: 18,
+      paddingHorizontal: 16,
+      marginTop: 8,
     },
-    timeRowFirst: {
-      borderTopWidth: 1,
-      borderTopLeftRadius: 18,
-      borderTopRightRadius: 18,
+    hourRow: {
+      flexDirection: "row",
+      alignItems: "flex-start",
+      gap: 14,
+      paddingVertical: 12,
     },
-    timeRowLast: {
-      borderBottomWidth: 1,
-      borderBottomLeftRadius: 18,
-      borderBottomRightRadius: 18,
-      marginBottom: 6,
+    hourRowDivider: { borderTopWidth: 1, borderTopColor: C.border },
+    hourText: {
+      width: 34,
+      color: C.text,
+      fontSize: 22,
+      lineHeight: 34,
+      fontWeight: "600",
+      letterSpacing: -0.3,
     },
-    timeRowDivider: { borderBottomWidth: 1, borderBottomColor: C.border },
-    timeMain: { flex: 1, minWidth: 0 },
+    hourTextPast: { color: C.textFaint },
+    minutes: { flex: 1, flexDirection: "row", flexWrap: "wrap", gap: 8 },
+    minuteChip: {
+      minWidth: 46,
+      height: 34,
+      flexDirection: "row",
+      alignItems: "baseline",
+      justifyContent: "center",
+      gap: 4,
+      paddingHorizontal: 8,
+      paddingTop: 7,
+      borderBottomWidth: 2.5,
+      borderRadius: 8,
+    },
+    minuteChipPast: { opacity: 0.38 },
+    minuteText: { fontSize: 15, lineHeight: 18, fontWeight: "700", letterSpacing: 0.2 },
+    minuteRouteText: {
+      fontSize: 10,
+      lineHeight: 12,
+      fontWeight: "800",
+      letterSpacing: 0.3,
+    },
     timeText: {
       color: C.text,
       fontSize: 22,
       fontWeight: "600",
       letterSpacing: -0.3,
-    },
-    timeMeta: {
-      minWidth: 0,
-      maxWidth: "55%",
-      flexShrink: 1,
-      alignItems: "flex-end",
     },
     relativeText: {
       color: C.textDim,
@@ -622,6 +692,7 @@ function createStyles(C: AppColors) {
       fontWeight: "500",
       letterSpacing: 0.1,
       textAlign: "right",
+      flex: 1,
     },
 
     busTag: {
