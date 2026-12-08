@@ -939,3 +939,37 @@ describe('schedule period fallback past serviceDates', () => {
     });
   });
 });
+
+describe('mergeArrivalsIntoSchedule live timing', () => {
+  it('keeps an unchanged live estimate steady between ticks with exact elapsed time', () => {
+    const fetchedAt = new Date('2026-04-15T17:00:00+04:00').getTime();
+    const departures = [makeDeparture('380', 20, '17:20')];
+    const counts = { liveVehicleCounts: { '380': 1 } as const, exactElapsed: true };
+    const at = (seconds: number) => new Date(fetchedAt + seconds * 1000);
+    const first = mergeArrivalsIntoSchedule(departures, [makeArrival('380', 22, 20)], at(10), fetchedAt, counts)
+      .find(dep => dep.live)!;
+    const later = mergeArrivalsIntoSchedule(
+      departures.map(dep => ({ ...dep, minsUntil: dep.minsUntil - 50 / 60 })),
+      [makeArrival('380', 22, 20)],
+      at(60),
+      fetchedAt,
+      counts,
+    ).find(dep => dep.live)!;
+    const absolute = (dep: Departure, now: Date) => now.getTime() + dep.minsUntil * 60_000;
+    expect(Math.abs(absolute(first, at(10)) - absolute(later, at(60)))).toBeLessThan(1000);
+  });
+
+  it('gives an unmatched live bus the same key on every refresh', () => {
+    const fetchedAt = new Date('2026-04-15T17:00:00+04:00').getTime();
+    const options = { liveVehicleCounts: { '380': 1 } as const, exactElapsed: true };
+    const keyAt = (seconds: number) => mergeArrivalsIntoSchedule(
+      [],
+      [makeArrival('380', 12, 12)],
+      new Date(fetchedAt + seconds * 1000),
+      fetchedAt,
+      options,
+    )[0]?.key;
+    expect(keyAt(5)).toBeDefined();
+    expect(keyAt(5)).toBe(keyAt(50));
+  });
+});

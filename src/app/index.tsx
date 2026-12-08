@@ -18,6 +18,7 @@ import {
 } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 
+import { OverdueNotice } from "@/components/overdue-notice";
 import { PassedEarlyNotice } from "@/components/passed-early-card";
 import type { PassedEarlyCard } from "@/transit/passed-early";
 import { StopSelector } from "@/components/stop-selector";
@@ -33,6 +34,7 @@ import { useTransitCopy } from "@/transit/copy";
 import { useFavorites } from "@/transit/favorites";
 import { useFavoriteDepartures } from "@/transit/hooks";
 import {
+  boardingKey,
   departureWindow,
   transitDate,
   transitTime,
@@ -42,7 +44,13 @@ import {
   type Favorite,
   type TransitRoute,
 } from "@/transit/model";
-import type { EstimatedDeparture, TimeBasis } from "@/transit/our-times";
+import {
+  riderCountdown,
+  riderPhase,
+  type EstimatedDeparture,
+  type RiderPhase,
+  type TimeBasis,
+} from "@/transit/our-times";
 import { useTripUi } from "@/transit/trip-ui";
 import { routeColor, transitModeIcon, tripAccent } from "@/transit/ui";
 
@@ -57,10 +65,22 @@ const SECTION_SPACE = 12;
 /** A departure as the home screen draws it. */
 type Departure = {
   key: string;
+  boardingKey: string;
   route: TransitRoute;
   /** Our best time: our live window, TTC live, the usual time, or the timetable. */
   time: string;
+  /** Whole minutes until the window opens (rounded down). */
   minsUntil: number;
+  /** Whole minutes until the window closes (rounded up). */
+  minsUntilEnd: number;
+  phase: RiderPhase;
+  /** Window start, and its end when the window is wide enough to show as a range. */
+  fromTime: string;
+  toTime: string | null;
+  /** The vehicle our model sees for this departure. */
+  vehicleId: string | null;
+  /** The next slot's timetable time when our sighting could be either bus. */
+  altScheduledTime?: string;
   /** TTC's official timetable time; absent for a bus that fits no slot. */
   scheduledTime?: string;
   live: boolean;
@@ -81,13 +101,26 @@ type DepartureServiceBoundary = {
   nextDepartureIsFinal: boolean;
 };
 
+/** Windows narrower than this read as a single time. */
+const RANGE_MIN_MS = 2 * 60_000;
+
 function toDeparture(dep: EstimatedDeparture, now: number): Departure {
   const scheduledTime = dep.unscheduled ? undefined : transitTime(dep.scheduledEpochMs);
+  const countdown = riderCountdown(dep, now);
+  const isRange = dep.window.to - dep.window.from >= RANGE_MIN_MS;
   return {
     key: dep.key,
+    boardingKey: boardingKey(dep.boarding),
     route: dep.boarding.route,
     time: transitTime(dep.epochMs),
-    minsUntil: Math.max(0, Math.round((dep.epochMs - now) / 60_000)),
+    minsUntil: countdown.from,
+    minsUntilEnd: countdown.to,
+    phase: riderPhase(dep, now),
+    fromTime: transitTime(dep.window.from),
+    toTime: isRange ? transitTime(dep.window.to) : null,
+    vehicleId: dep.ourLive?.vehicleId ?? null,
+    altScheduledTime:
+      dep.altScheduledEpochMs != null ? transitTime(dep.altScheduledEpochMs) : undefined,
     scheduledTime,
     live: dep.live,
     driftMinutes:
@@ -131,6 +164,24 @@ function formatMins(
     hours: formatDuration("hour", hours),
     minutes: formatDuration("minute", minutes),
   });
+}
+
+/**
+ * The rider-facing countdown: "any minute" inside the window, a range while
+ * the window is wide, otherwise one value. Counted from the window start, so
+ * a bus that may come early is never shown as further away than it is.
+ */
+function riderCountdownLabel(
+  dep: Departure,
+  t: ReturnType<typeof useI18n>["t"],
+  formatDuration: ReturnType<typeof useI18n>["formatDuration"],
+  formatRelativeDuration: ReturnType<typeof useI18n>["formatRelativeDuration"],
+) {
+  if (dep.phase !== "upcoming" || dep.minsUntil < 1) return t("homeDueNow");
+  if (dep.toTime && dep.minsUntilEnd - dep.minsUntil >= 2 && dep.minsUntilEnd < 60) {
+    return t("homeInRange", { from: dep.minsUntil, to: dep.minsUntilEnd });
+  }
+  return formatMins(dep.minsUntil, t, formatDuration, formatRelativeDuration);
 }
 
 function getRealtimeStatus(
@@ -223,7 +274,7 @@ function firstBusTitle(
 
 function splitCountdownLabel(label: string) {
   const displayLabel = label.charAt(0).toLocaleUpperCase() + label.slice(1);
-  const match = displayLabel.match(/(\d+)/);
+  const match = displayLabel.match(/(\d+(?:–\d+)?)/);
   if (!match || match.index == null) {
     return { before: "", value: displayLabel, after: "" };
   }
@@ -445,9 +496,11 @@ function DepartureRow({
   const colors = useAppColors();
   const styles = useHomeStyles();
   const { t, formatDuration, formatRelativeDuration } = useI18n();
-  const minutes = formatMins(dep.minsUntil, t, formatDuration, formatRelativeDuration);
+  const minutes = riderCountdownLabel(dep, t, formatDuration, formatRelativeDuration);
   const [compareOpen, setCompareOpen] = useState(false);
   const busColor = routeColor(dep.route.id, colors, trip);
+  // A window shows both ends; the timetable chip would only repeat what the range says.
+  const showsRange = Boolean(dep.toTime);
 
   return (
     <Pressable
@@ -461,9 +514,14 @@ function DepartureRow({
       <BusTag route={dep.route} trip={trip} />
       <View style={styles.rowMain}>
         <Text style={[styles.rowTime, { fontFamily: MONO }]} numberOfLines={1}>
-          {dep.time}
+          {dep.fromTime}
+          {showsRange ? (
+            <Text style={styles.rowTimeTail}>{`–${dep.toTime}`}</Text>
+          ) : null}
         </Text>
-        <DeltaChip minutes={dep.driftMinutes} live={dep.live} compact />
+        {showsRange ? null : (
+          <DeltaChip minutes={dep.driftMinutes} live={dep.live} compact />
+        )}
       </View>
       <View style={styles.rowMeta}>
         {dep.live ? <LiveDot color={colors.live} /> : null}
@@ -750,7 +808,8 @@ function NextCard({
   serviceBoundary: DepartureServiceBoundary;
   /** Set when today is over and `dep` opens a later service day. */
   firstBusTitle: string | null;
-  approach: ApproachingVehicle | null;
+  /** Vehicles heading to this departure's stop, closest first. */
+  approach: ApproachingVehicle[];
   passed: PassedEarlyCard[];
 }) {
   const colors = useAppColors();
@@ -785,19 +844,6 @@ function NextCard({
   if (!dep) {
     return <EmptyState message={t("homeNoDepartures")} />;
   }
-  const minsLabel = (() => {
-    if (dep.minsUntil < 1) return t("commonNow");
-    if (dep.minsUntil < 60) return formatRelativeDuration("future", "minute", dep.minsUntil);
-
-    const hours = Math.floor(dep.minsUntil / 60);
-    const minutes = dep.minsUntil % 60;
-    if (minutes === 0) return formatRelativeDuration("future", "hour", hours);
-
-    return t("timeInHours", {
-      hours: formatDuration("hour", hours),
-      minutes: formatDuration("minute", minutes),
-    });
-  })();
   const realtimeStatus = getRealtimeStatus(dep, colors, t);
   const busColor = routeColor(dep.route.id, colors, trip);
   const highlightColor = busColor;
@@ -813,7 +859,8 @@ function NextCard({
         borderColor: alpha(colors.borderStrong, "55"),
       };
   const scheduledTime = dep.scheduledTime;
-  const differsFromTimetable = Boolean(scheduledTime) && scheduledTime !== dep.time;
+  const differsFromTimetable =
+    Boolean(scheduledTime) && (scheduledTime !== dep.fromTime || Boolean(dep.toTime));
   const basisLabel =
     dep.basis === "ours_live"
       ? t("homeSourceOurLive")
@@ -822,7 +869,26 @@ function NextCard({
         : dep.basis === "typical"
           ? t("homeBasisUsual")
           : null;
-  const countdownParts = splitCountdownLabel(minsLabel);
+  const countdownLabel = riderCountdownLabel(dep, t, formatDuration, formatRelativeDuration);
+  const countdownParts = splitCountdownLabel(countdownLabel);
+  // Clock times always show the window start, so a narrow window never reads later than it opens.
+  const windowLabel = dep.toTime ? `${dep.fromTime}–${dep.toTime}` : dep.fromTime;
+  // The stop track follows the vehicle this departure rests on: our model's
+  // sighting, or for a TTC estimate the closest bus on the way.
+  const vehicle = dep.vehicleId
+    ? approach.find((candidate) => candidate.vehicleId === dep.vehicleId) ?? null
+    : dep.basis === "ttc_live"
+      ? approach[0] ?? null
+      : null;
+  const scheduledLine = scheduledTime ? (
+    dep.altScheduledTime ? (
+      <Text style={[styles.nextMetaStatus, styles.nextMetaLabel]} numberOfLines={1}>
+        {t("homeScheduledEither", { first: scheduledTime, second: dep.altScheduledTime })}
+      </Text>
+    ) : (
+      <ScheduledTimeHint time={scheduledTime} showLabel />
+    )
+  ) : null;
   return (
     <View style={styles.nextBlock}>
       <View
@@ -901,25 +967,24 @@ function NextCard({
                 ]}
                 numberOfLines={1}
                 adjustsFontSizeToFit
-                minimumFontScale={0.76}
+                minimumFontScale={0.5}
               >
-                {dep.time}
+                {windowLabel}
               </Text>
             )}
           </View>
 
-          {isLiveDeparture && !scheduledTime ? null : (
           <View style={styles.nextMetaRow}>
             {isLiveDeparture ? (
               <>
                 <Text style={[styles.nextMetaStatus, styles.nextMetaCountdown, { color: busColor, fontFamily: MONO }]}>
-                  {dep.time}
+                  {windowLabel}
                 </Text>
-                <DeltaChip minutes={dep.driftMinutes} live />
-                {scheduledTime ? (
+                {dep.toTime ? null : <DeltaChip minutes={dep.driftMinutes} live />}
+                {scheduledLine ? (
                   <>
                     <Text style={styles.nextMetaDot}>·</Text>
-                    <ScheduledTimeHint time={scheduledTime} showLabel />
+                    {scheduledLine}
                   </>
                 ) : null}
               </>
@@ -933,14 +998,13 @@ function NextCard({
                   ]}
                   numberOfLines={1}
                 >
-                  {t("homeApproxIn", { countdown: minsLabel })}
+                  {dep.basis === "typical"
+                    ? countdownLabel
+                    : t("homeApproxIn", { countdown: countdownLabel })}
                 </Text>
                 <Text style={styles.nextMetaDot}>·</Text>
                 {dep.basis === "typical" && differsFromTimetable ? (
-                  <>
-                    <DeltaChip minutes={dep.driftMinutes} live={false} />
-                    <ScheduledTimeHint time={scheduledTime} showLabel />
-                  </>
+                  scheduledLine
                 ) : (
                   <Text style={[styles.nextMetaStatus, styles.nextMetaLabel]} numberOfLines={1}>
                     {dep.basis === "typical" ? t("homeUsualTime") : t("homeNoLiveData")}
@@ -949,7 +1013,6 @@ function NextCard({
               </>
             )}
           </View>
-          )}
           {dep.basis !== "timetable" ? (
             <Pressable
               accessibilityRole="button"
@@ -967,8 +1030,8 @@ function NextCard({
             </Pressable>
           ) : null}
           {compareOpen ? <TimeSourcesPanel sources={dep.sources} color={busColor} inset={false} /> : null}
-          {isLiveDeparture && approach ? (
-            <ApproachTrack approach={approach} color={busColor} />
+          {isLiveDeparture && vehicle ? (
+            <ApproachTrack approach={vehicle} color={busColor} />
           ) : null}
         </View>
       </View>
@@ -1018,6 +1081,15 @@ function TripDeparturesView({
   const { next, upcoming } = getDisplayedDepartures(
     [...today, ...carryOver].map((dep) => toDeparture(dep, now)),
   );
+  // A TTC estimate does not name its vehicle. The closest bus on the way is
+  // only taken to be it when no earlier bus of that boarding is unconfirmed,
+  // since that earlier bus may be the one still on the way.
+  const nextApproach = next
+    ? next.vehicleId ||
+      !data.overdue.some((dep) => boardingKey(dep.boarding) === next.boardingKey)
+      ? data.approaches[next.boardingKey] ?? []
+      : []
+    : [];
   const carryOverKeys = new Set(carryOver.map((dep) => dep.key));
   const upcomingToday = upcoming.filter((dep) => !carryOverKeys.has(dep.key));
   const upcomingNextDay = upcoming.filter((dep) => carryOverKeys.has(dep.key));
@@ -1090,6 +1162,7 @@ function TripDeparturesView({
           ) : null}
 
           <View style={styles.nextGap} />
+          {data.overdue.map((dep) => <OverdueNotice key={dep.key} dep={dep} />)}
           <NextCard
             dep={next}
             trip={trip}
@@ -1097,7 +1170,7 @@ function TripDeparturesView({
             isLoading={isLoading}
             serviceBoundary={serviceBoundary}
             firstBusTitle={firstBus}
-            approach={next ? data.approaches[next.route.id] ?? null : null}
+            approach={next ? nextApproach : []}
             passed={data.passedEarlyCards}
           />
         </View>
@@ -1619,6 +1692,12 @@ function createStyles(C: AppColors) {
       fontWeight: "600",
       letterSpacing: -0.3,
       minWidth: 0,
+    },
+    rowTimeTail: {
+      color: C.textDim,
+      fontSize: 15,
+      fontWeight: "500",
+      letterSpacing: -0.2,
     },
     rowMeta: {
       flex: 1,

@@ -25,6 +25,17 @@
 - The map credits on the web start folded into a small "i" instead of a banner across the map.
 
 ### Fixed
+- A late bus no longer vanishes from Departures at its timetable time. When buses in that slot usually run late, the bus stays on screen until its usual window ends; before, a 380 due 18:22 that usually comes at 18:28 disappeared at 18:22 while it was still on its way.
+- The countdown no longer promises more time than you have. Every departure now has a window, from the earliest the bus may come to the latest it is still expected, and the countdown runs from its start: "18:22–18:28 · in 3–9 mins" instead of "in 9 mins" from the middle. A bus that usually runs late still opens its window at the timetable time, so an on-time or early bus is covered. The next-bus card, the Later list and the start screen all use the same window, and buses are ordered by when you need to be at the stop.
+- Inside the window the card says "any minute". When the window closes without anything confirming the bus has gone, it turns into a short "380 due 18:22 · not confirmed — it may have passed, or it may still come" note above the next bus for 15 minutes, instead of disappearing as if it had left. On routes where the next bus comes within those 15 minutes the note is skipped. The start screen says "any minute" for such a bus too, rather than "now".
+- A bus the server saw pass early stays gone for three hours, instead of coming back as catchable once its notice expired or a poll failed, and TTC can no longer tie the next bus to that gone slot and hide it with it.
+- When our model sees a bus that could be either of two timetable trips, the card says "Scheduled at 18:22 or 18:29", and the line of stops follows that same vehicle rather than whichever bus is nearest.
+- When TTC data goes stale or drops a bus, its last live time is kept: an early bus stays early and a late one stays expected, instead of snapping back to the timetable.
+- A bus running far behind its timetable shows up as live on its own trip while TTC tracks it, instead of being dropped or pinned to the next trip.
+- TTC live times no longer creep up to a minute later between refreshes, and a live bus TTC cannot match to the timetable keeps the same place in the list as it approaches.
+- The start screen keeps an unconfirmed bus on its second line instead of quietly moving on to the next one.
+- After the day's last bus leaves, Departures moves on to the next service day straight away instead of waiting eight minutes.
+- Usual times are refreshed every 15 minutes and on pull-to-refresh, so they no longer lapse during a long session.
 - The PWA pauses all new TTC requests after HTTP 429, honors Retry-After, and keeps serving fresh cached data during the pause.
 - Icons on the web no longer show as empty boxes for a moment while their font loads.
 - The web app updates itself: a new version takes over as soon as it has downloaded and reloads open windows onto it, instead of waiting until every window is closed (which on an iPhone Home Screen app could mean days).

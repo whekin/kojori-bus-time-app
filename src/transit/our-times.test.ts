@@ -2,7 +2,7 @@
 import { describe, expect, it } from "bun:test";
 import type { EtaPreviewPrediction } from "./eta-preview";
 import { boardingKey, type Boarding, type TransitDeparture } from "./model";
-import { withOurTimes, withRecentSlots } from "./our-times";
+import { riderCountdown, riderPhase, withOurTimes, withRecentSlots } from "./our-times";
 import { decodeTypical, typicalSlotFor, type TypicalModel } from "./typical";
 
 const b: Boarding = {
@@ -266,6 +266,93 @@ describe("late-running slots", () => {
     expect(first!.window).toEqual({
       from: at("2026-12-08T18:31:00+04:00"),
       to: at("2026-12-08T18:33:00+04:00"),
+    });
+  });
+});
+
+describe("rider window", () => {
+  const late = new Map([[boardingKey(b), model([slot("18:22", 6)])]]);
+
+  it("counts down to the window start and to its end, never further than the rider has", () => {
+    const [first] = withOurTimes([row("2026-12-08T18:22:00+04:00")], late, []);
+    // Window 18:22-18:30 seen at 18:19:30.
+    expect(riderCountdown(first!, at("2026-12-08T18:19:30+04:00"))).toEqual({ from: 2, to: 11 });
+    expect(riderPhase(first!, at("2026-12-08T18:19:30+04:00"))).toBe("upcoming");
+    expect(riderPhase(first!, at("2026-12-08T18:24:00+04:00"))).toBe("due");
+    expect(riderPhase(first!, at("2026-12-08T18:30:00+04:00"))).toBe("overdue");
+  });
+
+  it("orders buses by when the rider must be ready", () => {
+    const other: Boarding = { ...b, route: { ...b.route, id: "1:R98445", shortName: "316" } };
+    const timetable = { ...row("2026-12-08T18:25:00+04:00"), boarding: other, key: "316/1825" };
+    const rows = withOurTimes([timetable, row("2026-12-08T18:22:00+04:00")], late, []);
+    // 380 usually comes 18:28 but may come from 18:22, so it goes first.
+    expect(rows.map((r) => r.boarding.route.shortName)).toEqual(["380", "316"]);
+  });
+
+  it("says a sighting could be either bus when the next slot fits it better", () => {
+    const [first, second] = withOurTimes(
+      [row("2026-12-08T18:22:00+04:00"), row("2026-12-08T18:29:00+04:00")],
+      new Map(),
+      [prediction("v1", "2026-12-08T18:28:00+04:00", "2026-12-08T18:30:00+04:00")],
+    );
+    expect(first!.basis).toBe("ours_live");
+    expect(first!.ourLive?.vehicleId).toBe("v1");
+    expect(first!.altScheduledEpochMs).toBe(at("2026-12-08T18:29:00+04:00"));
+    expect(second!.basis).toBe("timetable");
+  });
+
+  it("is sure of the match when the sighting fits the bound slot best", () => {
+    const [first] = withOurTimes(
+      [row("2026-12-08T18:22:00+04:00"), row("2026-12-08T18:40:00+04:00")],
+      new Map(),
+      [prediction("v1", "2026-12-08T18:23:00+04:00", "2026-12-08T18:25:00+04:00")],
+    );
+    expect(first!.altScheduledEpochMs).toBeNull();
+  });
+});
+
+describe("sighting alternatives", () => {
+  it("does not offer a following slot that another sighting took", () => {
+    const [first, second] = withOurTimes(
+      [row("2026-12-08T18:22:00+04:00"), row("2026-12-08T18:29:00+04:00")],
+      new Map(),
+      [
+        prediction("v1", "2026-12-08T18:27:00+04:00", "2026-12-08T18:29:00+04:00"),
+        prediction("v2", "2026-12-08T18:35:00+04:00", "2026-12-08T18:37:00+04:00"),
+      ],
+    );
+    expect(first!.ourLive?.vehicleId).toBe("v1");
+    expect(second!.ourLive?.vehicleId).toBe("v2");
+    expect(first!.altScheduledEpochMs).toBeNull();
+  });
+});
+
+describe("sightings and TTC", () => {
+  it("binds a sighting to the bus TTC already tracks instead of an earlier slot", () => {
+    // The late 18:22 bus is tracked by TTC on the 18:40 slot, due 18:37.
+    const tracked = row("2026-12-08T18:40:00+04:00", "2026-12-08T18:37:00+04:00");
+    const rows = withOurTimes(
+      [row("2026-12-08T18:22:00+04:00"), tracked],
+      new Map(),
+      [prediction("v1", "2026-12-08T18:36:00+04:00", "2026-12-08T18:38:00+04:00")],
+    );
+    expect(rows.filter((r) => r.live)).toHaveLength(1);
+    expect(rows.find((r) => r.ourLive)?.scheduledEpochMs).toBe(at("2026-12-08T18:40:00+04:00"));
+  });
+});
+
+describe("joined sources", () => {
+  it("keeps TTC's earlier estimate inside the window when our model sees the same bus", () => {
+    const tracked = row("2026-12-08T18:22:00+04:00", "2026-12-08T18:25:00+04:00");
+    const [first] = withOurTimes(
+      [tracked],
+      new Map(),
+      [prediction("v1", "2026-12-08T18:28:00+04:00", "2026-12-08T18:32:00+04:00")],
+    );
+    expect(first!.window).toEqual({
+      from: at("2026-12-08T18:25:00+04:00"),
+      to: at("2026-12-08T18:32:00+04:00"),
     });
   });
 });

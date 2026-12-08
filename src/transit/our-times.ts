@@ -10,7 +10,12 @@ export type EstimatedDeparture = TransitDeparture & {
   /** TTC's realtime estimate, when TTC tracks the bus. */
   ttcLiveMs: number | null;
   /** Our model's window for a bus it sees on the route. */
-  ourLive: { from: number; to: number; freshAt: number } | null;
+  ourLive: { from: number; to: number; freshAt: number; vehicleId: string } | null;
+  /**
+   * Set when our model's sighting could just as well be the next slot's bus:
+   * that slot's timetable time, so the screen can say the match is unsure.
+   */
+  altScheduledEpochMs: number | null;
   /** When buses in this timetable slot usually come, from past passages. */
   typical: { at: number; from: number; to: number; samples: number } | null;
   /** A bus our model sees that fits no timetable slot. */
@@ -70,7 +75,14 @@ export function withRecentSlots(
  * than the timetable; it closes when the usual range ends.
  */
 function arrivalWindow(row: Omit<EstimatedDeparture, "window">) {
-  if (row.ourLive) return { from: row.ourLive.from, to: row.ourLive.to };
+  if (row.ourLive) {
+    // When TTC tracks the same bus, its estimate stays inside the window, so
+    // joining the two never shows the bus later than either source.
+    if (row.ttcLiveMs != null) {
+      return { from: Math.min(row.ourLive.from, row.ttcLiveMs), to: Math.max(row.ourLive.to, row.ttcLiveMs) };
+    }
+    return { from: row.ourLive.from, to: row.ourLive.to };
+  }
   if (row.basis === "typical" && row.typical) {
     return {
       from: Math.min(row.scheduledEpochMs, row.typical.from),
@@ -112,6 +124,7 @@ export function withOurTimes(
       basis,
       ttcLiveMs: row.live ? row.epochMs : null,
       ourLive: null,
+      altScheduledEpochMs: null,
       typical: usual,
       unscheduled: false,
     };
@@ -133,9 +146,33 @@ export function withOurTimes(
     for (const prediction of [...predictions].sort((a, b) => a.fromLocal - b.fromLocal)) {
       const mid = (prediction.fromLocal + prediction.toLocal) / 2;
       while (next < candidates.length && candidates[next]!.epochMs < mid - BIND_WINDOW_MS) next += 1;
+      // A bus TTC already tracks this close to the sighting is the same bus;
+      // binding to an earlier slot instead would show it twice.
+      const tracked = candidates.findIndex(
+        (candidate, index) =>
+          index >= next &&
+          candidate.basis === "ttc_live" &&
+          !candidate.ourLive &&
+          Math.abs(candidate.epochMs - mid) <= LIVE_SLOT_MATCH_MS,
+      );
+      if (tracked >= 0) next = tracked;
       const row = candidates[next];
-      const window = { from: prediction.fromLocal, to: prediction.toLocal, freshAt: prediction.receivedPositionLocal };
+      const window = {
+        from: prediction.fromLocal,
+        to: prediction.toLocal,
+        freshAt: prediction.receivedPositionLocal,
+        vehicleId: prediction.vehicleId,
+      };
       if (row && row.epochMs <= mid + BIND_WINDOW_MS) {
+        // The model sees a vehicle, not a trip. When the following slot's
+        // expected time is closer to the sighting, either slot could be it.
+        const following = candidates[next + 1];
+        row.altScheduledEpochMs =
+          following &&
+          !following.unscheduled &&
+          Math.abs(following.epochMs - mid) < Math.abs(row.epochMs - mid)
+            ? following.scheduledEpochMs
+            : null;
         row.ourLive = window;
         row.basis = "ours_live";
         row.epochMs = mid;
@@ -152,6 +189,7 @@ export function withOurTimes(
           basis: "ours_live",
           ttcLiveMs: null,
           ourLive: window,
+          altScheduledEpochMs: null,
           typical: null,
           unscheduled: true,
         });
@@ -159,7 +197,53 @@ export function withOurTimes(
     }
   }
 
+  // A following slot that another seen bus (ours or TTC's) took is not a plausible alternative.
+  for (const row of estimated) {
+    if (row.altScheduledEpochMs == null) continue;
+    const alt = estimated.find(
+      (other) =>
+        (other.ourLive || other.live) &&
+        boardingKey(other.boarding) === boardingKey(row.boarding) &&
+        other.scheduledEpochMs === row.altScheduledEpochMs,
+    );
+    if (alt) row.altScheduledEpochMs = null;
+  }
+
+  // Ordered by when a rider must be ready, so a bus that may come first is never listed below one that comes later.
   return [...estimated, ...extra]
     .map((row) => ({ ...row, window: arrivalWindow(row) }))
-    .sort((a, b) => a.epochMs - b.epochMs);
+    .sort(
+      (a, b) =>
+        a.window.from - b.window.from ||
+        a.scheduledEpochMs - b.scheduledEpochMs ||
+        a.key.localeCompare(b.key),
+    );
+}
+
+/**
+ * Where a departure stands for the rider.
+ * - `upcoming`: the window has not opened; count down to its start.
+ * - `due`: inside the window; the bus can come any moment.
+ * - `overdue`: the window closed without the bus being confirmed gone; it may
+ *   still come, so the screen keeps a short notice instead of dropping it.
+ */
+export type RiderPhase = "upcoming" | "due" | "overdue";
+
+/** How long a bus stays as an "unconfirmed" notice after its window closes. */
+export const OVERDUE_HOLD_MS = 15 * 60_000;
+
+export function riderPhase(row: Pick<EstimatedDeparture, "window">, now: number): RiderPhase {
+  if (now < row.window.from) return "upcoming";
+  if (now < row.window.to) return "due";
+  return "overdue";
+}
+
+/**
+ * Whole minutes until the window opens and closes. The start is rounded down
+ * and the end up, so the rider is never told they have more time than they do.
+ */
+export function riderCountdown(row: Pick<EstimatedDeparture, "window">, now: number) {
+  const from = Math.max(0, Math.floor((row.window.from - now) / 60_000));
+  const to = Math.max(from, Math.ceil((row.window.to - now) / 60_000));
+  return { from, to };
 }

@@ -104,39 +104,50 @@ export type ApproachingVehicle = {
 };
 
 /**
- * The closest vehicle still heading to the boarding stop, read from the stop
- * TTC reports it is driving to. At the first stop of a pattern there is no
- * way to tell a bus on the way from one waiting at the terminal, so nothing
- * is reported there.
+ * Every vehicle still heading to the boarding stop, closest first, read from
+ * the stop TTC reports each is driving to. At the first stop of a pattern
+ * there is no way to tell a bus on the way from one waiting at the terminal,
+ * so nothing is reported there.
  */
+export function approachingVehicles(
+  boarding: Boarding,
+  periods: SchedulePeriod[],
+  positions: Pick<VehiclePosition, "vehicleId" | "nextStopId">[],
+  now: number,
+): ApproachingVehicle[] {
+  const { period } = periodForDate(periods, transitDate(now));
+  if (!period) return [];
+  const resolve = (id: string) =>
+    requiresVehicleEvidence(boarding) && id === "1:2994" ? "1:3932" : id;
+  const indexOf = (id: string) =>
+    period.stops.findIndex((stop) => resolve(stop.id) === resolve(id));
+  const selected = indexOf(boarding.stop.id);
+  if (selected <= 0) return [];
+  const found = new Map<string, ApproachingVehicle>();
+  for (const position of positions) {
+    const next = indexOf(position.nextStopId);
+    if (!position.vehicleId || next < 0 || next > selected) continue;
+    const stopsAway = selected - next;
+    const current = found.get(position.vehicleId);
+    if (current && current.stopsAway <= stopsAway) continue;
+    const stop = period.stops[next]!;
+    found.set(position.vehicleId, {
+      vehicleId: position.vehicleId,
+      stopsAway,
+      nextStop: { id: stop.id, name: stop.name },
+    });
+  }
+  return [...found.values()].sort((a, b) => a.stopsAway - b.stopsAway);
+}
+
+/** The closest vehicle still heading to the boarding stop; see approachingVehicles. */
 export function approachingVehicle(
   boarding: Boarding,
   periods: SchedulePeriod[],
   positions: Pick<VehiclePosition, "vehicleId" | "nextStopId">[],
   now: number,
 ): ApproachingVehicle | null {
-  const { period } = periodForDate(periods, transitDate(now));
-  if (!period) return null;
-  const resolve = (id: string) =>
-    requiresVehicleEvidence(boarding) && id === "1:2994" ? "1:3932" : id;
-  const indexOf = (id: string) =>
-    period.stops.findIndex((stop) => resolve(stop.id) === resolve(id));
-  const selected = indexOf(boarding.stop.id);
-  if (selected <= 0) return null;
-  let best: ApproachingVehicle | null = null;
-  for (const position of positions) {
-    const next = indexOf(position.nextStopId);
-    if (!position.vehicleId || next < 0 || next > selected) continue;
-    const stopsAway = selected - next;
-    if (best && best.stopsAway <= stopsAway) continue;
-    const stop = period.stops[next]!;
-    best = {
-      vehicleId: position.vehicleId,
-      stopsAway,
-      nextStop: { id: stop.id, name: stop.name },
-    };
-  }
-  return best;
+  return approachingVehicles(boarding, periods, positions, now)[0] ?? null;
 }
 
 /** Saved boarding stops of a trip, in the order the rider added them. */
@@ -534,6 +545,7 @@ export function mergeTransitArrivals(
       {
         stopId: boarding.stop.id,
         liveVehicleCounts: { [bus]: vehicleCount ?? 0 },
+        exactElapsed: true,
       },
     );
     return merged.map((dep) => ({

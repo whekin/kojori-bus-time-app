@@ -1,12 +1,13 @@
 import {etaPreviewEnabled,etaPreviewBoardingEnabled,fetchEtaPreview,selectEtaPreview} from './eta-preview';
 import {watchDeadline,displayNow} from './deadline';
 import {withOurTimes,withRecentSlots} from './our-times';
+import {emptySlotMemory,rememberSlots,settleRows,withLastLive,withoutPassed,type SlotMemory} from './slot-memory';
 import {fetchTypical,typicalBoardingEnabled} from './typical';
 import { useQueries } from "@tanstack/react-query";
 import { useEffect, useState } from "react";
 import { AppState } from "react-native";
 
-import { fetchPassedEarly, passedEarlyEnabled, passedEarlyBoardingEnabled, removePassedSlots, selectPassedEarly } from "./passed-early";
+import { fetchPassedEarly, passedEarlyEnabled, passedEarlyBoardingEnabled, selectPassedEarly } from "./passed-early";
 import { arrivalSource, backendRows, fetchBackendDepartures } from "./backend";
 import { useI18n } from "@/hooks/use-i18n";
 import {
@@ -18,7 +19,7 @@ import {
 } from "./data";
 import {
   activeBoardings,
-  approachingVehicle,
+  approachingVehicles,
   boardingKey,
   type ApproachingVehicle,
   lookupStopId,
@@ -32,6 +33,20 @@ import {
 
 /** How far back a timetable slot may still be waiting for a late bus; matches the largest usual offset typical.ts accepts. */
 const RECENT_SLOT_LOOKBACK_MS = 90 * 60_000;
+
+/**
+ * Live buses the merge could not tie to a slot are keyed by the minute TTC says
+ * they were due, which two buses can share. Rows key lists and the slot memory,
+ * so a repeat gets a suffix.
+ */
+function uniqueKeys<T extends { key: string }>(rows: T[]): T[] {
+  const seen = new Map<string, number>();
+  return rows.map((row) => {
+    const count = seen.get(row.key) ?? 0;
+    seen.set(row.key, count + 1);
+    return count ? { ...row, key: `${row.key}#${count + 1}` } : row;
+  });
+}
 
 export function useTransitNow(active: boolean) {
   const [now, setNow] = useState(Date.now);
@@ -113,8 +128,10 @@ export function useFavoriteDepartures(
         now - 8 * 60_000,
         now + 86_400_000,
       );
+      // Only a bus still to come today counts; one that left minutes ago must
+      // not stop the search from reaching the next service day.
       const scheduled = (
-        today.length
+        today.some((dep) => dep.epochMs > now)
           ? today
           : scheduledDepartures(
               boarding,
@@ -129,9 +146,9 @@ export function useFavoriteDepartures(
         now - vehicles.dataUpdatedAt <= 90_000
           ? vehicles.data
           : null;
-      const approach = freshVehicles
-        ? approachingVehicle(boarding, schedule?.data ?? [], freshVehicles, now)
-        : null;
+      const approaching = freshVehicles
+        ? approachingVehicles(boarding, schedule?.data ?? [], freshVehicles, now)
+        : [];
       // Slots whose timetable time just passed: a bus that usually runs late may still serve them.
       const recent = scheduledDepartures(
         boarding,
@@ -139,7 +156,7 @@ export function useFavoriteDepartures(
         now - RECENT_SLOT_LOOKBACK_MS,
         now + 60_000,
       );
-      return { boarding, scheduled, recent, arrival, vehicleCount, approach, evidenceAt: vehicles?.isError ? 0 : vehicles?.dataUpdatedAt ?? 0 };
+      return { boarding, scheduled, recent, arrival, vehicleCount, approaching, evidenceAt: vehicles?.isError ? 0 : vehicles?.dataUpdatedAt ?? 0 };
     });
   const backend = useQueries({
     queries: contexts.map(({ boarding, scheduled, vehicleCount, evidenceAt }) => ({
@@ -186,7 +203,10 @@ export function useFavoriteDepartures(
     queries: boardings.map((boarding) => ({
       queryKey: ['gzaap', 'typical', boardingKey(boarding)],
       enabled: active && typicalBoardingEnabled(boarding),
-      staleTime: 30 * 60_000,
+      staleTime: 15 * 60_000,
+      // A model lives at most an hour on the phone; refresh well before it lapses
+      // so an open usual-time window does not vanish mid-session.
+      refetchInterval: active && typicalBoardingEnabled(boarding) ? 15 * 60_000 : false as const,
       retry: 1,
       queryFn: ({ signal }: { signal: AbortSignal }) => fetchTypical(boarding, signal),
     })),
@@ -195,16 +215,42 @@ export function useFavoriteDepartures(
     const model = typical[index]?.data;
     return [boardingKey(boarding), model && model.validUntil > now ? model : null] as const;
   }));
-  // Our times move rows, so the past is cut after they are applied.
+  const [storedMemory, setMemory] = useState<SlotMemory>(emptySlotMemory);
+  const passedKeys = passedEarlyCards.flatMap((card) => card.departureKey ? [card.departureKey] : []);
   // The source merges drop a slot once its timetable time passes; it comes back
   // so a usual-time window can keep it on screen until the window closes.
-  const rows = removePassedSlots(withOurTimes(contexts.flatMap(({ boarding, scheduled, recent, arrival, vehicleCount }, index) => {
+  // Slots known to be gone (a passed-early card now or remembered from before)
+  // go before live sightings are matched, so a sighting is never spent on a bus
+  // that is already gone.
+  // Gone slots are also kept out of the merge itself, so TTC cannot tie a live
+  // bus to a slot that is then dropped along with it.
+  const notGone = (row: { key: string }) => storedMemory.passed[row.key] == null && !passedKeys.includes(row.key);
+  // Recent slots go into the merge too, so TTC can tie a bus running more than
+  // a few minutes late to its own slot by the timetable time it reports,
+  // instead of to the next slot or dropping it as implausible.
+  const merged = uniqueKeys(contexts.flatMap(({ boarding, scheduled, recent, arrival, vehicleCount }, index) => {
     if (!active) return [];
-    const merged = arrivalSource === 'gzaap'
-      ? backendRows(backend[index]?.data, backend[index]?.isError ?? false, scheduled, now)
-      : mergeTransitArrivals(boarding, scheduled, arrival?.data ?? [], now, arrival?.dataUpdatedAt ?? 0, vehicleCount);
-    return withRecentSlots(merged, recent, now);
-  }), typicalModels, etaPredictions).filter(row => row.window.to > cardNow), passedEarlyCards);
+    const open = scheduled.filter(notGone);
+    const openRecent = recent.filter(notGone);
+    const keys = new Set(open.map((row) => row.key));
+    const candidates = [...openRecent.filter((row) => !keys.has(row.key)), ...open];
+    const rows = arrivalSource === 'gzaap'
+      ? backendRows(backend[index]?.data, backend[index]?.isError ?? false, open, now)
+      : mergeTransitArrivals(boarding, candidates, arrival?.data ?? [], now, arrival?.dataUpdatedAt ?? 0, vehicleCount);
+    return withRecentSlots(rows, openRecent, now);
+  }));
+  const matched = withOurTimes(
+    // A live row stays even on a gone slot's key: a bus is still coming.
+    withoutPassed(merged.filter((row) => row.live || !passedKeys.includes(row.key)), storedMemory),
+    typicalModels,
+    etaPredictions,
+  );
+  // rememberSlots returns the same object when nothing changed, so the update
+  // during render settles after one pass.
+  const memory = rememberSlots(storedMemory, passedKeys, cardNow, matched);
+  if (memory !== storedMemory) setMemory(memory);
+  const estimated = withLastLive(matched, memory, cardNow);
+  const { catchable: rows, overdue } = settleRows(estimated, memory, cardNow);
   const missingStops = boardings.filter((boarding) => {
     const schedule =
       schedules[
@@ -220,16 +266,12 @@ export function useFavoriteDepartures(
   });
   const sourceQueries = arrivalSource === "gzaap" ? backend : arrivals;
   const liveQueries = sourceQueries.filter((query) => query.dataUpdatedAt > 0);
-  // Keyed by route: the home card only knows which route its departure runs.
-  const approaches: Record<string, ApproachingVehicle> = {};
-  for (const { boarding, approach } of contexts) {
-    const current = approaches[boarding.route.id];
-    if (approach && (!current || approach.stopsAway < current.stopsAway)) {
-      approaches[boarding.route.id] = approach;
-    }
-  }
+  // Keyed by boarding, closest first; the card picks the vehicle its departure rests on.
+  const approaches: Record<string, ApproachingVehicle[]> = {};
+  for (const { boarding, approaching } of contexts) approaches[boardingKey(boarding)] = approaching;
   return {
     rows,
+    overdue,
     approaches,
     passedEarlyCards,
     missingStops,
@@ -243,7 +285,7 @@ export function useFavoriteDepartures(
       : 0,
     refresh: () =>
       Promise.all(
-        [...schedules, ...sourceQueries, ...evidence, ...(etaEnabled?eta.filter((_,i)=>etaPreviewBoardingEnabled(boardings[i])):[]), ...(passedEarlyEnabled ? passed.filter((_, i) => passedEarlyBoardingEnabled(boardings[i]) && requiresVehicleEvidence(boardings[i])) : [])].map((query) =>
+        [...schedules, ...sourceQueries, ...evidence, ...typical.filter((_, i) => typicalBoardingEnabled(boardings[i])), ...(etaEnabled?eta.filter((_,i)=>etaPreviewBoardingEnabled(boardings[i])):[]), ...(passedEarlyEnabled ? passed.filter((_, i) => passedEarlyBoardingEnabled(boardings[i]) && requiresVehicleEvidence(boardings[i])) : [])].map((query) =>
           query.refetch(),
         ),
       ),

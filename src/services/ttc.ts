@@ -530,7 +530,7 @@ export function formatTime(mins: number): string {
 /** Formats a future offset in minutes from now to "HH:mm". */
 export function formatFutureTime(offsetMins: number, now = new Date()): string {
   const nowMins = now.getHours() * 60 + now.getMinutes();
-  return formatTime(nowMins + offsetMins);
+  return formatTime(nowMins + Math.round(offsetMins));
 }
 
 export interface Departure {
@@ -838,12 +838,23 @@ export function mergeArrivalsIntoSchedule(
   arrivals: ArrivalTime[],
   now = new Date(),
   arrivalsUpdatedAt?: number,
-  options: { stopId?: string; liveVehicleCounts?: LiveVehicleCounts } = {},
+  options: {
+    stopId?: string;
+    liveVehicleCounts?: LiveVehicleCounts;
+    /**
+     * Subtract the exact time since the feed was fetched instead of whole
+     * minutes. Whole minutes let an unchanged estimate drift up to a minute
+     * later between screen ticks.
+     */
+    exactElapsed?: boolean;
+  } = {},
 ): Departure[] {
   const liveDataAgeMs = arrivalsUpdatedAt ? now.getTime() - arrivalsUpdatedAt : 0;
   const useLiveArrivals = !arrivalsUpdatedAt || liveDataAgeMs <= MAX_LIVE_ARRIVAL_AGE_MS;
   const elapsedLiveMinutes = useLiveArrivals && arrivalsUpdatedAt
-    ? Math.max(0, Math.floor((now.getTime() - arrivalsUpdatedAt) / 60_000))
+    ? Math.max(0, options.exactElapsed
+      ? (now.getTime() - arrivalsUpdatedAt) / 60_000
+      : Math.floor((now.getTime() - arrivalsUpdatedAt) / 60_000))
     : 0;
 
   const byBus = new Map<BusLine, Departure[]>();
@@ -1063,7 +1074,11 @@ function liveDepartureFromArrival(
   now: Date,
 ): Departure {
   return {
-    key: `${bus}-live-${arrival.scheduledMinutes}-${arrival.realtimeMinutes}`,
+    // Keyed by the absolute minute TTC says the trip was due, so the key holds
+    // between screen ticks; across TTC refetches it can still move by a minute
+    // because TTC reports whole minutes. Two buses can share it, so callers
+    // that key lists by it must make it unique.
+    key: `${bus}-live-${Math.round(now.getTime() / 60_000 + arrival.scheduledMinutes)}`,
     bus,
     status: 'live',
     live: true,
@@ -1071,6 +1086,12 @@ function liveDepartureFromArrival(
     time: formatFutureTime(arrival.realtimeMinutes, now),
     minsUntil: arrival.realtimeMinutes,
     liveMinutes: arrival.realtimeMinutes,
+    // TTC's own timetable time for the trip, when it is close enough to trust,
+    // so a late bus is not mistaken for a trip due at its live time.
+    scheduledMinsUntil:
+      Math.abs(arrival.scheduledMinutes - arrival.realtimeMinutes) <= 45
+        ? arrival.scheduledMinutes
+        : undefined,
   };
 }
 

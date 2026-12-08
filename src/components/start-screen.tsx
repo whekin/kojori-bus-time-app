@@ -38,10 +38,10 @@ import {
   tripStopId,
   tripStops,
   type Favorite,
-  type TransitDeparture,
   type TransitRoute,
 } from '@/transit/model';
 import { useTripUi } from '@/transit/trip-ui';
+import { riderCountdown, riderPhase, type EstimatedDeparture } from '@/transit/our-times';
 import { routeColor, tripAccent, useFavoriteTitle } from '@/transit/ui';
 import { routeShape } from '@/utils/route-shape';
 import Svg, { Circle, Path } from 'react-native-svg';
@@ -58,16 +58,20 @@ type ServiceDeparture = {
   time: string;
   minsUntil: number;
   daysUntil: number;
+  /** Inside its window: the bus may come any minute, not necessarily now. */
+  due: boolean;
 };
 
-function toServiceDeparture(dep: TransitDeparture, now: number): ServiceDeparture {
+/** The earliest moment the bus may come: a glance card must never promise more time than the rider has. */
+function toServiceDeparture(dep: EstimatedDeparture, now: number): ServiceDeparture {
   return {
     key: dep.key,
     route: dep.boarding.route,
-    time: transitTime(dep.epochMs),
-    minsUntil: Math.max(0, Math.round((dep.epochMs - now) / 60_000)),
+    time: transitTime(dep.window.from),
+    minsUntil: riderCountdown(dep, now).from,
+    due: riderPhase(dep, now) !== 'upcoming',
     daysUntil: Math.round(
-      (Date.parse(transitDate(dep.epochMs)) - Date.parse(transitDate(now))) / 86_400_000,
+      (Date.parse(transitDate(dep.window.from)) - Date.parse(transitDate(now))) / 86_400_000,
     ),
   };
 }
@@ -80,7 +84,7 @@ function compactDepartureCountdown(
     return t('startInDays', { days: departure.daysUntil });
   }
   if (departure.daysUntil === 1) return t('widgetTomorrow');
-  if (departure.minsUntil <= 0) return t('commonNow');
+  if (departure.due || departure.minsUntil <= 0) return t('homeDueNow');
   if (departure.minsUntil < 60) {
     return t('widgetCountdownCompactMinutes', { minutes: departure.minsUntil });
   }
@@ -101,7 +105,7 @@ function fullDepartureCountdown(
     return t('startInDays', { days: departure.daysUntil });
   }
   if (departure.daysUntil === 1) return t('widgetTomorrow');
-  if (departure.minsUntil <= 0) return t('commonNow');
+  if (departure.due || departure.minsUntil <= 0) return t('homeDueNow');
   if (departure.minsUntil < 60) {
     return formatRelativeDuration('future', 'minute', departure.minsUntil);
   }
@@ -115,10 +119,13 @@ function fullDepartureCountdown(
 
 function CardSchedule({
   departures,
+  overdue,
   stopName,
   trip,
 }: {
   departures: ServiceDeparture[];
+  /** The most recent bus that may still come; it takes the second line. */
+  overdue: { route: TransitRoute; time: string } | null;
   stopName: string;
   trip: Favorite;
 }) {
@@ -126,12 +133,21 @@ function CardSchedule({
   const styles = useStyles();
   const { t, formatRelativeDuration } = useI18n();
 
+  const overdueLine = overdue ? (
+    <View style={styles.secondaryDepartures}>
+      <Text style={[styles.secondaryDeparture, { color: colors.warning }]} numberOfLines={1}>
+        {t('homeOverdueTitle', { route: overdue.route.shortName, time: overdue.time })}
+      </Text>
+    </View>
+  ) : null;
+
   if (departures.length === 0) {
     return (
       <View style={styles.cardSchedule}>
         <Text style={styles.cardStopLabel} numberOfLines={1}>
           {t('directionFrom', { origin: stopName })}
         </Text>
+        {overdueLine}
         <Text style={styles.scheduleEmpty} numberOfLines={2}>
           {t('homeNoDepartures')}
         </Text>
@@ -139,7 +155,8 @@ function CardSchedule({
     );
   }
 
-  const [primary, ...rest] = departures;
+  const [primary, ...later] = departures;
+  const rest = overdue ? [] : later;
   const primaryAccent = routeColor(primary.route.id, colors, trip);
 
   return (
@@ -172,6 +189,7 @@ function CardSchedule({
         </Text>
       </View>
 
+      {overdueLine}
       {rest.length > 0 ? (
         <View style={styles.secondaryDepartures}>
           {rest.map(departure => {
@@ -257,8 +275,13 @@ function TripCard({
   const other = trips.find(item => item.id !== trip.id);
   const accent = tripAccent(trip, colors);
   const data = useFavoriteDepartures(trip, true, now);
-  const departures = data.rows.filter(dep => dep.epochMs > now).slice(0, 2)
+  const departures = data.rows.slice(0, 2)
     .map(dep => toServiceDeparture(dep, now));
+  // A bus that may still come is not silently replaced by the next one.
+  const lastOverdue = data.overdue[data.overdue.length - 1];
+  const overdue = lastOverdue
+    ? { route: lastOverdue.boarding.route, time: transitTime(lastOverdue.scheduledEpochMs) }
+    : null;
   const stop = tripStops(trip).find(s => s.id === tripStopId(trip));
   const stopName = stop ? stopNames[stop.id] ?? localizedStopName(stop) : '';
   const title = tripTitle(trip);
@@ -347,7 +370,7 @@ function TripCard({
           ) : null}
         </View>
         <Animated.View style={flipStyle}>
-          <CardSchedule departures={departures} stopName={stopName} trip={trip} />
+          <CardSchedule departures={departures} overdue={overdue} stopName={stopName} trip={trip} />
         </Animated.View>
       </View>
     </Pressable>
