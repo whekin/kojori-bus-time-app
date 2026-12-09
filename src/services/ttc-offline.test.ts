@@ -177,6 +177,30 @@ describe('ttc offline sync progress', () => {
     expect(client.getQueryData(['unrelated'])).toBe('keep');
   });
 
+  it('delivers a Settings refresh to the transit queries the screens read', async () => {
+    const transit = await import('@/transit/data');
+    const { ROUTES } = await import('./ttc');
+    const client = makeQueryClient();
+    const boarding = {
+      route: { id: ROUTES['380'].id, shortName: '380', longName: '', mode: 'BUS' },
+      pattern: { patternSuffix: ROUTES['380'].toKojori, headsign: 'Kojori' },
+      stop: { id: '1:2994', label: 'Elene Akhvlediani Street' },
+    };
+    await transit.hydrateTransitCache(client);
+    expect(client.getQueryData(transit.scheduleQuery(boarding).queryKey).length).toBeGreaterThan(0);
+
+    await offline.refreshTtcOfflineDataset(client, 'schedules', { force: true });
+    expect(client.getQueryData(transit.scheduleQuery(boarding).queryKey)).toEqual([]);
+
+    await offline.refreshTtcOfflineDataset(client, 'routeStops', { force: true });
+    expect(
+      client.getQueryData(transit.stopsQuery(boarding, 'en').queryKey).map(stop => stop.id),
+    ).toEqual(['1:2994', '1:999']);
+
+    await offline.refreshTtcOfflineDataset(client, 'polylines', { force: true });
+    expect(client.getQueryData(transit.geometryQuery(boarding).queryKey).length).toBeGreaterThan(0);
+  });
+
   it('reports request progress for a forced schedule refresh', async () => {
     const client = makeQueryClient();
     const snapshots: TtcOfflineSnapshot[] = [];

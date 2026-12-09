@@ -30,6 +30,8 @@ const state: TtcHealthState = {
 };
 
 const OFFLINE_THRESHOLD_MS = 2 * 60 * 1000;
+/** A failure followed by successes reads as "uneven" only this long. */
+const FAILURE_WINDOW_MS = 3 * 60 * 1000;
 let statusTimer: ReturnType<typeof setTimeout> | null = null;
 let currentSnapshot: TtcHealthSnapshot = {
   status: 'healthy',
@@ -48,27 +50,39 @@ function subscribe(listener: () => void) {
   return () => listeners.delete(listener);
 }
 
-function deriveStatus(now: number): TtcHealthStatus {
-  if (state.isRateLimited) {
-    return 'rate-limited';
-  }
+type HealthTimes = Pick<TtcHealthState, 'lastSuccessAt' | 'lastFailureAt' | 'isRateLimited'>;
 
-  const hasFailure = state.lastFailureAt !== null;
-  const hasRecentSuccess = state.lastSuccessAt !== null && now - state.lastSuccessAt < OFFLINE_THRESHOLD_MS;
+/**
+ * Latest result a failure → offline (or degraded while a success is still
+ * recent). Latest result a success → degraded only while the failure is recent,
+ * so one dropped request does not mark the whole session uneven.
+ */
+export function deriveTtcHealthStatus(times: HealthTimes, now: number): TtcHealthStatus {
+  if (times.isRateLimited) return 'rate-limited';
+  const { lastFailureAt, lastSuccessAt } = times;
+  if (lastFailureAt === null) return 'healthy';
 
-  let status: TtcHealthStatus = 'healthy';
-  if (hasFailure && !hasRecentSuccess) {
-    status = 'offline';
-  } else if (hasFailure && hasRecentSuccess) {
-    status = 'degraded';
-  }
+  const hasRecentSuccess = lastSuccessAt !== null && now - lastSuccessAt < OFFLINE_THRESHOLD_MS;
+  const failureIsLatest = lastSuccessAt === null || lastFailureAt > lastSuccessAt;
+  if (failureIsLatest) return hasRecentSuccess ? 'degraded' : 'offline';
+  return now - lastFailureAt < FAILURE_WINDOW_MS ? 'degraded' : 'healthy';
+}
 
-  return status;
+/** When the derived status will next change on its own, if ever. */
+export function nextTtcHealthTransitionAt(times: HealthTimes, now: number): number | null {
+  if (times.isRateLimited) return null;
+  const { lastFailureAt, lastSuccessAt } = times;
+  if (lastFailureAt === null || lastSuccessAt === null) return null;
+  const at =
+    lastFailureAt > lastSuccessAt
+      ? lastSuccessAt + OFFLINE_THRESHOLD_MS
+      : lastFailureAt + FAILURE_WINDOW_MS;
+  return at > now ? at : null;
 }
 
 function updateSnapshot(now = Date.now()) {
   const nextSnapshot: TtcHealthSnapshot = {
-    status: deriveStatus(now),
+    status: deriveTtcHealthStatus(state, now),
     lastSuccessAt: state.lastSuccessAt,
     lastFailureAt: state.lastFailureAt,
     consecutiveFailures: state.consecutiveFailures,
@@ -93,21 +107,15 @@ function scheduleStatusTransition() {
     statusTimer = null;
   }
 
-  if (
-    state.lastFailureAt === null ||
-    state.lastSuccessAt === null ||
-    state.lastFailureAt <= state.lastSuccessAt
-  ) {
-    return;
-  }
-
-  const elapsed = Date.now() - state.lastSuccessAt;
-  if (elapsed >= OFFLINE_THRESHOLD_MS) return;
+  const now = Date.now();
+  const at = nextTtcHealthTransitionAt(state, now);
+  if (at === null) return;
 
   statusTimer = setTimeout(() => {
+    statusTimer = null;
     updateSnapshot();
     scheduleStatusTransition();
-  }, OFFLINE_THRESHOLD_MS - elapsed + 50);
+  }, at - now + 50);
 }
 
 function getSnapshot() {

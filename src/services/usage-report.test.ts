@@ -62,3 +62,16 @@ it('tries again later when the report fails', async () => {
   await reportUsage({ ...options, fetcher: ok.fetcher, now: at('2026-11-13T10:00:00') });
   expect(ok.bodies).toHaveLength(1);
 });
+
+it('gives up on a stalled report so a later call can retry', async () => {
+  let calls = 0;
+  const stalled = ((_url: string, init: RequestInit) => {
+    calls += 1;
+    return new Promise((_, reject) => init.signal?.addEventListener('abort', () => reject(new Error('Aborted'))));
+  }) as unknown as typeof fetch;
+  await reportUsage({ ...options, now: at('2026-11-13T10:00:00Z'), fetcher: stalled, timeoutMs: 10 });
+  const { bodies, fetcher } = recorder();
+  await reportUsage({ ...options, now: at('2026-11-13T10:00:00Z'), fetcher });
+  expect(calls).toBe(1);
+  expect(bodies).toHaveLength(1);
+});

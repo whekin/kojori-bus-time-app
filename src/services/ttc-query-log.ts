@@ -2,6 +2,12 @@ import AsyncStorage from '@react-native-async-storage/async-storage';
 
 const STORAGE_KEY = '@ttc_query_log_v1';
 const MAX_LOG_ENTRIES = 240;
+/**
+ * The full log is ~60 KB of JSON, so it is not rewritten per request: it lives
+ * in memory and is saved at most this often, and when the app leaves the
+ * foreground (flushTtcQueryLog).
+ */
+const PERSIST_DELAY_MS = 45_000;
 
 export type TtcQueryKind =
   | 'catalog'
@@ -39,6 +45,8 @@ export interface TtcQueryLogSnapshot {
 
 const listeners = new Set<() => void>();
 let persistChain = Promise.resolve();
+let persistTimer: ReturnType<typeof setTimeout> | null = null;
+let dirty = false;
 
 let snapshot: TtcQueryLogSnapshot = {
   entries: [],
@@ -76,21 +84,45 @@ function setSnapshot(entries: TtcQueryLogEntry[], hydrated = snapshot.hydrated) 
   emit();
 }
 
-function persistEntries(entries: TtcQueryLogEntry[]) {
-  persistChain = persistChain
-    .catch(() => {})
-    .then(() => AsyncStorage.setItem(STORAGE_KEY, JSON.stringify(entries)))
-    .catch(() => {});
+function schedulePersist() {
+  dirty = true;
+  if (persistTimer) return;
+  persistTimer = setTimeout(() => {
+    persistTimer = null;
+    void flushTtcQueryLog();
+  }, PERSIST_DELAY_MS);
+}
+
+/** Saves pending log entries now (app going to the background). */
+export function flushTtcQueryLog() {
+  if (persistTimer) {
+    clearTimeout(persistTimer);
+    persistTimer = null;
+  }
+  if (dirty) {
+    dirty = false;
+    const entries = snapshot.entries;
+    persistChain = persistChain
+      .catch(() => {})
+      .then(() => AsyncStorage.setItem(STORAGE_KEY, JSON.stringify(entries)))
+      .catch(() => {});
+  }
+  return persistChain;
 }
 
 export async function hydrateTtcQueryLog() {
+  let stored: TtcQueryLogEntry[] = [];
   try {
     const raw = await AsyncStorage.getItem(STORAGE_KEY);
-    const parsed = raw ? (JSON.parse(raw) as TtcQueryLogEntry[]) : [];
-    setSnapshot(parsed.slice(0, MAX_LOG_ENTRIES), true);
+    const parsed: unknown = raw ? JSON.parse(raw) : [];
+    if (Array.isArray(parsed)) stored = parsed as TtcQueryLogEntry[];
   } catch {
-    setSnapshot([], true);
+    /* Start a fresh log. */
   }
+  // Requests made while the log was loading stay in front of the stored ones.
+  const ids = new Set(snapshot.entries.map(entry => entry.id));
+  const merged = [...snapshot.entries, ...stored.filter(entry => !ids.has(entry.id))];
+  setSnapshot(merged.slice(0, MAX_LOG_ENTRIES), true);
 }
 
 export function subscribeTtcQueryLog(listener: () => void) {
@@ -103,7 +135,11 @@ export function getTtcQueryLogSnapshot() {
 }
 
 export async function clearTtcQueryLog() {
+  if (persistTimer) clearTimeout(persistTimer);
+  persistTimer = null;
+  dirty = false;
   setSnapshot([], true);
+  await persistChain;
   await AsyncStorage.removeItem(STORAGE_KEY).catch(() => {});
 }
 
@@ -115,7 +151,7 @@ export function recordTtcQuery(entry: Omit<TtcQueryLogEntry, 'id'>) {
 
   const nextEntries = [nextEntry, ...snapshot.entries].slice(0, MAX_LOG_ENTRIES);
   setSnapshot(nextEntries, snapshot.hydrated);
-  persistEntries(nextEntries);
+  schedulePersist();
 }
 
 export function getTtcErrorCode(error: unknown, statusCode?: number | null) {

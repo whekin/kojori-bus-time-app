@@ -23,7 +23,6 @@ import {
     RouteGeometrySource,
     ROUTES,
     scheduleCoverageEnd,
-    scheduleCoversDate,
     SchedulePeriod,
     StopInfo,
 } from '@/services/ttc';
@@ -421,13 +420,6 @@ export function getTtcOfflineSnapshot() {
   return snapshot;
 }
 
-/** True when the given date is covered by at least one baked schedule's serviceDates. */
-export function isBakedScheduleCurrent(now = new Date()): boolean {
-  return Object.values(BAKED_SCHEDULES).some(periods =>
-    scheduleCoversDate(periods as unknown as SchedulePeriod[], now),
-  );
-}
-
 /** Last service date the bundled schedules cover, as "YYYY-MM-DD". */
 export function getBakedScheduleCoverageEnd(): string | null {
   return Object.values(BAKED_SCHEDULES)
@@ -705,6 +697,23 @@ export async function hydrateTtcOfflineData(client: QueryClient) {
   });
 }
 
+/** Query keys of src/transit/data.ts, which the screens and the widget read. */
+function transitScheduleKey(routeId: string, patternSuffix: string) {
+  return ['transit', 'schedule', `${routeId}/${patternSuffix}`] as const;
+}
+function transitStopsKey(routeId: string, patternSuffix: string) {
+  // The Settings refresh downloads English names, like the transit seed.
+  return ['transit', 'stops', `${routeId}/${patternSuffix}`, 'en'] as const;
+}
+function transitGeometryKey(routeId: string, patternSuffix: string) {
+  return ['transit', 'geometry', `${routeId}/${patternSuffix}`] as const;
+}
+function withFirstTbilisiStop(stops: StopInfo[]) {
+  if (stops.some(stop => stop.id === '1:2994')) return stops;
+  const first = ALL_TBILISI_STOPS.find(stop => stop.id === '1:2994');
+  return [first ?? { id: '1:2994', label: 'Elene Akhvlediani Street' }, ...stops];
+}
+
 async function refreshSchedules(
   client: QueryClient,
   force: boolean,
@@ -727,6 +736,11 @@ async function refreshSchedules(
         const data = await fetchSchedule(pair.routeId, pair.patternSuffix);
         await writeScheduleCache(pair.routeId, pair.patternSuffix, data);
         client.setQueryData(['schedule', pair.routeId, pair.patternSuffix], data);
+        // Departures, Timetable and the widget read the transit query, which
+        // only ever holds a list.
+        if (Array.isArray(data)) {
+          client.setQueryData(transitScheduleKey(pair.routeId, pair.patternSuffix), data);
+        }
         anySucceeded = true;
       },
     });
@@ -764,6 +778,10 @@ async function refreshRouteStops(
         run: async () => {
           const data = await fetchRouteStops(ROUTES[bus].id, ROUTES[bus][direction]);
           pending.set(direction, { ...pending.get(direction), [bus]: data });
+          client.setQueryData(
+            transitStopsKey(ROUTES[bus].id, ROUTES[bus][direction]),
+            direction === 'toKojori' ? withFirstTbilisiStop(data) : data,
+          );
         },
       });
     });
@@ -819,6 +837,10 @@ async function refreshPolylines(
         run: async () => {
           const data = await fetchRoutePolyline(ROUTES[bus].id, ROUTES[bus][direction]);
           pending.set(direction, { ...pending.get(direction), [bus]: data });
+          // The map's transit query holds TTC's own line only, never the stop fallback.
+          if (data.source === 'google-directions') {
+            client.setQueryData(transitGeometryKey(ROUTES[bus].id, ROUTES[bus][direction]), data.points);
+          }
         },
       });
     });

@@ -7,13 +7,14 @@ import React, {
   useRef,
   useState,
 } from "react";
+import { AppState } from "react-native";
 
 import { useSettings } from "@/hooks/use-settings";
 import { prefillStopNames } from "@/hooks/use-stop-names";
 import { hydrateTtcOfflineData, loadBakedData } from "@/services/ttc-offline";
-import { hydrateTtcQueryLog } from "@/services/ttc-query-log";
+import { flushTtcQueryLog, hydrateTtcQueryLog } from "@/services/ttc-query-log";
 import { hydrateTransitCache } from "./data";
-import { migrateLegacyFavorites } from "./legacy";
+import { migrateLegacyFavorites, readStoredFavorites } from "./legacy";
 import { FavoritesContextValue as Context } from "./favorites-context";
 import {
   readFavoritesState,
@@ -22,6 +23,8 @@ import {
 } from "./model";
 
 export const FAVORITES_STORAGE_KEY = "@kojori_favorites_v1";
+/** The last stored favorites that could not be read, kept for recovery. */
+const FAVORITES_BACKUP_KEY = "@kojori_favorites_v1_unreadable";
 const EMPTY: FavoritesState = { version: 2, favorites: [], selectedId: null };
 
 export function FavoritesProvider({ children }: { children: React.ReactNode }) {
@@ -32,32 +35,82 @@ export function FavoritesProvider({ children }: { children: React.ReactNode }) {
   const [saveError, setSaveError] = useState(false);
   const restoreLegacy = useEffectEvent(() => migrateLegacyFavorites(settings));
   const writes = useRef(Promise.resolve());
+  /**
+   * Set when stored favorites could not be read: the starter trips on screen
+   * are not written over them until the rider edits trips. Picking a trip or
+   * a stop (smart launch, widget links) does not count.
+   */
+  const protectStored = useRef(false);
+
+  useEffect(() => {
+    // The TTC query log is saved in batches; save the rest before the OS may
+    // stop the app.
+    const listener = AppState.addEventListener("change", (next) => {
+      if (next !== "active") void flushTtcQueryLog();
+    });
+    return () => listener.remove();
+  }, []);
 
   useEffect(() => {
     if (!settingsLoaded) return;
     let disposed = false;
     void (async () => {
-      loadBakedData(client);
-      await Promise.all([
-        hydrateTtcOfflineData(client),
-        prefillStopNames(client),
-        hydrateTtcQueryLog(),
-      ]);
-      await hydrateTransitCache(client);
-      const raw = await AsyncStorage.getItem(FAVORITES_STORAGE_KEY);
-      let saved: FavoritesState | null = null;
+      // Cached timetables and logs are optional; their failure must never
+      // decide which favorites the rider sees.
       try {
-        saved = raw ? readFavoritesState(JSON.parse(raw)) : null;
+        loadBakedData(client);
+        await Promise.allSettled([
+          hydrateTtcOfflineData(client),
+          prefillStopNames(client),
+          hydrateTtcQueryLog(),
+        ]);
+        await hydrateTransitCache(client);
       } catch {
-        /* Recover from the legacy settings. */
+        /* Bundled data stays available. */
+      }
+
+      let raw: string | null = null;
+      let readFailed = true;
+      for (let attempt = 0; attempt < 2 && readFailed; attempt += 1) {
+        try {
+          raw = await AsyncStorage.getItem(FAVORITES_STORAGE_KEY);
+          readFailed = false;
+        } catch {
+          /* One retry before treating it as unreadable. */
+        }
+      }
+      const stored = readStoredFavorites(raw, readFailed);
+      let next = EMPTY;
+      let keep = false;
+      if (stored.kind === "saved") {
+        next = stored.state;
+        if (stored.backup !== null) {
+          await AsyncStorage.setItem(FAVORITES_BACKUP_KEY, stored.backup).catch(() => {});
+        }
+      } else {
+        // Unreadable favorites show the starter trips without replacing what
+        // is stored; a missing value is the one-time legacy migration.
+        keep = stored.kind === "unreadable";
+        try {
+          next = restoreLegacy();
+        } catch {
+          next = EMPTY;
+        }
+        if (stored.kind === "unreadable" && stored.backup !== null) {
+          await AsyncStorage.setItem(
+            FAVORITES_BACKUP_KEY,
+            stored.backup,
+          ).catch(() => {});
+        }
       }
       if (disposed) return;
-      setState(saved ?? restoreLegacy());
+      protectStored.current = keep;
+      setState(next);
       setLoaded(true);
     })().catch(() => {
       if (disposed) return;
-      setState(restoreLegacy());
-      setSaveError(true);
+      protectStored.current = true;
+      setState(EMPTY);
       setLoaded(true);
     });
     return () => {
@@ -66,7 +119,7 @@ export function FavoritesProvider({ children }: { children: React.ReactNode }) {
   }, [client, settingsLoaded]);
 
   useEffect(() => {
-    if (!isLoaded) return;
+    if (!isLoaded || protectStored.current) return;
     writes.current = writes.current
       .catch(() => {})
       .then(async () => {
@@ -94,6 +147,7 @@ export function FavoritesProvider({ children }: { children: React.ReactNode }) {
     const normalized = readFavoritesState({ version: 2, favorites: [favorite] })
       ?.favorites[0];
     if (!normalized) return;
+    protectStored.current = false;
     setState((prev) => ({
       ...prev,
       selectedId: favorite.id,
@@ -113,6 +167,7 @@ export function FavoritesProvider({ children }: { children: React.ReactNode }) {
     }));
   }
   function remove(id: string) {
+    protectStored.current = false;
     setState((prev) => {
       const favorites = prev.favorites.filter((f) => f.id !== id);
       return {
@@ -124,6 +179,7 @@ export function FavoritesProvider({ children }: { children: React.ReactNode }) {
     });
   }
   function restore(favorite: Favorite, index: number) {
+    protectStored.current = false;
     setState((prev) => {
       if (prev.favorites.some((f) => f.id === favorite.id)) return prev;
       const favorites = [...prev.favorites];
@@ -132,6 +188,7 @@ export function FavoritesProvider({ children }: { children: React.ReactNode }) {
     });
   }
   function move(id: string, offset: number) {
+    protectStored.current = false;
     setState((prev) => {
       const index = prev.favorites.findIndex((f) => f.id === id),
         target = index + offset;

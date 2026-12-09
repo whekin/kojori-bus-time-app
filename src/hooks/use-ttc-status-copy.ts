@@ -2,6 +2,7 @@ import { useEffectiveTtcHealth } from '@/hooks/use-effective-ttc-health';
 import { useI18n } from '@/hooks/use-i18n';
 import type { TtcHealthStatus } from '@/hooks/use-ttc-health';
 import type { ResolvedLanguage } from '@/i18n/languages';
+import { transitTime } from '@/transit/model';
 
 export interface TtcStatusCopy {
   status: TtcHealthStatus;
@@ -76,7 +77,8 @@ export function useTtcStatusCopy(): TtcStatusCopy | null {
       : t('ttcScheduleStaleUnknown')
     : lastSuccessAt
       ? t('ttcLastUpdate', {
-          time: new Date(lastSuccessAt).toLocaleTimeString('en-GB', { hour: '2-digit', minute: '2-digit' }),
+          // Tbilisi time, like every departure time in the app.
+          time: transitTime(lastSuccessAt),
         })
       : t('ttcNoResponse');
 

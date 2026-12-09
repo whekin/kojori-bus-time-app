@@ -5,6 +5,7 @@ import {
   type TtcQueryKind,
 } from '@/services/ttc-query-log';
 
+import { FetchTimeoutError, withTimeout } from '@/services/fetch-timeout';
 import { TTC_BASE as BASE, TTC_API_KEY as API_KEY } from '@/services/ttc-endpoint';
 import { webPath } from '@/utils/web-base';
 
@@ -20,17 +21,20 @@ export async function fetchTtcJson<T>(url: string, kind: TtcQueryKind, signal?: 
     // read-only endpoint; native clients continue to reach TTC directly.
     const browser = typeof document !== 'undefined';
     const target = browser && url.startsWith(BASE) ? `${webPath('/ttc')}?path=${encodeURIComponent(url.slice(BASE.length))}` : url;
-    const res = await fetch(target, { headers: browser ? undefined : headers, signal });
-    statusCode = res.status;
+    // A stalled connection fails after the default deadline instead of hanging.
+    const data = await withTimeout(async timed => {
+      const res = await fetch(target, { headers: browser ? undefined : headers, signal: timed });
+      statusCode = res.status;
 
-    if (!res.ok) {
-      // TTC answers 520 when it rate-limits; the web proxy answers 429/503 for its own limits.
-      const isRateLimited = res.status === 520 || res.status === 429 || res.status === 503;
-      reportTtcFailure(isRateLimited);
-      throw new Error(`HTTP ${res.status}`);
-    }
+      if (!res.ok) {
+        // TTC answers 520 when it rate-limits; the web proxy answers 429/503 for its own limits.
+        const isRateLimited = res.status === 520 || res.status === 429 || res.status === 503;
+        reportTtcFailure(isRateLimited);
+        throw new Error(`HTTP ${res.status}`);
+      }
 
-    const data = await res.json();
+      return res.json();
+    }, signal);
     reportTtcSuccess();
     recordTtcQuery({
       kind,
@@ -45,7 +49,8 @@ export async function fetchTtcJson<T>(url: string, kind: TtcQueryKind, signal?: 
     return data as T;
   } catch (error) {
     // A request the app cancelled (screen left, query refetched) says nothing
-    // about TTC; callers that abort on a timeout report that themselves.
+    // about TTC; callers that abort on their own timeout report that themselves.
+    // The built-in deadline is not a cancellation and counts as a failure.
     if (signal?.aborted) throw error;
     if (!(error instanceof Error && error.message.startsWith('HTTP '))) {
       reportTtcFailure();
@@ -59,7 +64,7 @@ export async function fetchTtcJson<T>(url: string, kind: TtcQueryKind, signal?: 
       durationMs: Date.now() - startedAt,
       ok: false,
       statusCode,
-      errorCode: getTtcErrorCode(error, statusCode),
+      errorCode: getTtcErrorCode(error, error instanceof FetchTimeoutError ? null : statusCode),
     });
     throw error;
   }
@@ -393,13 +398,26 @@ export async function fetchVehiclePositions(
 }
 
 // ── Schedule helpers ──────────────────────────────────────────────────────────
+// TTC timetables run on Tbilisi time, whatever zone the phone is set to.
+// Georgia keeps UTC+4 all year; same rule as transitDate in src/transit/model.
 
-/** Local "YYYY-MM-DD" key matching the serviceDates entries in TTC schedules. */
+const TBILISI_OFFSET_MS = 4 * 60 * 60_000;
+const DAY_MS = 24 * 60 * 60_000;
+
+/** The Tbilisi wall clock of an instant, to be read with the getUTC* methods. */
+function tbilisiClock(date: Date): Date {
+  return new Date(date.getTime() + TBILISI_OFFSET_MS);
+}
+
+/** Minutes since Tbilisi midnight. */
+function tbilisiMinutes(date: Date): number {
+  const clock = tbilisiClock(date);
+  return clock.getUTCHours() * 60 + clock.getUTCMinutes();
+}
+
+/** Tbilisi "YYYY-MM-DD" key matching the serviceDates entries in TTC schedules. */
 export function serviceDateString(date: Date): string {
-  const year = date.getFullYear();
-  const month = String(date.getMonth() + 1).padStart(2, '0');
-  const day = String(date.getDate()).padStart(2, '0');
-  return `${year}-${month}-${day}`;
+  return tbilisiClock(date).toISOString().slice(0, 10);
 }
 
 /** True when any period lists this date, i.e. the schedule can produce departures for it. */
@@ -442,11 +460,9 @@ export function combinedScheduleCoverage(
   };
 }
 
+/** Tbilisi noon `days` service days after `date`. */
 function addServiceDays(date: Date, days: number): Date {
-  const next = new Date(date);
-  next.setHours(12, 0, 0, 0);
-  next.setDate(next.getDate() + days);
-  return next;
+  return new Date(Date.parse(`${serviceDateString(date)}T12:00:00+04:00`) + days * DAY_MS);
 }
 
 const SERVICE_DAYS = [
@@ -472,7 +488,7 @@ function periodCoversWeekday(period: SchedulePeriod, date: Date): boolean {
 
   const from = SERVICE_DAYS.indexOf(period.fromDay as (typeof SERVICE_DAYS)[number]);
   const to = SERVICE_DAYS.indexOf(period.toDay as (typeof SERVICE_DAYS)[number]);
-  const weekday = date.getDay();
+  const weekday = tbilisiClock(date).getUTCDay();
 
   return from <= to ? weekday >= from && weekday <= to : weekday >= from || weekday <= to;
 }
@@ -529,7 +545,7 @@ export function formatTime(mins: number): string {
 
 /** Formats a future offset in minutes from now to "HH:mm". */
 export function formatFutureTime(offsetMins: number, now = new Date()): string {
-  const nowMins = now.getHours() * 60 + now.getMinutes();
+  const nowMins = tbilisiMinutes(now);
   return formatTime(nowMins + Math.round(offsetMins));
 }
 
@@ -630,7 +646,7 @@ export function getLastDepartureToday(
   stopId: string,
   now = new Date(),
 ): ServiceDeparture | undefined {
-  const nowMins = now.getHours() * 60 + now.getMinutes();
+  const nowMins = tbilisiMinutes(now);
   const departures = scheduledDeparturesForDate(schedule380, schedule316, stopId, now, 0);
   const finalDeparture = departures.at(-1);
   return finalDeparture ? withRelativeServiceMinutes(finalDeparture, nowMins) : undefined;
@@ -656,7 +672,7 @@ export function getNextServiceDeparture(
   now = new Date(),
   lookaheadDays = 14,
 ): ServiceDeparture | undefined {
-  const nowMins = now.getHours() * 60 + now.getMinutes();
+  const nowMins = tbilisiMinutes(now);
 
   for (let daysUntil = 0; daysUntil <= lookaheadDays; daysUntil += 1) {
     const date = addServiceDays(now, daysUntil);
@@ -681,7 +697,7 @@ export function getUpcomingServiceDepartures(
 ): ServiceDeparture[] {
   if (count <= 0) return [];
 
-  const nowMins = now.getHours() * 60 + now.getMinutes();
+  const nowMins = tbilisiMinutes(now);
   const result: ServiceDeparture[] = [];
 
   for (let daysUntil = 0; daysUntil <= lookaheadDays; daysUntil += 1) {
@@ -704,7 +720,7 @@ export function getDepartureServiceBoundary(
   nextDeparture: Pick<Departure, 'bus' | 'time' | 'scheduledTime' | 'serviceDate'> | undefined,
   now = new Date(),
 ): DepartureServiceBoundary {
-  const nowMins = now.getHours() * 60 + now.getMinutes();
+  const nowMins = tbilisiMinutes(now);
   const todaysDepartures = scheduledDeparturesForDate(schedule380, schedule316, stopId, now, 0);
   const rawFinalDepartureToday = todaysDepartures.at(-1);
   const finalDepartureToday = rawFinalDepartureToday ? withRelativeServiceMinutes(rawFinalDepartureToday, nowMins) : undefined;
@@ -797,7 +813,7 @@ export function computeUpcomingDepartures(
   now = new Date(),
   options: { includeRecentPast?: boolean } = {},
 ): Departure[] {
-  const nowMins = now.getHours() * 60 + now.getMinutes();
+  const nowMins = tbilisiMinutes(now);
   const minMinsUntil = options.includeRecentPast
     ? -LIVE_ARRIVAL_MATCH_WINDOW_MINUTES
     : MIN_SCHEDULED_DEPARTURE_MINUTES;

@@ -1,5 +1,6 @@
 import { GZAAP_CONTRACT_VERSION, type TypicalDayType, type TypicalWireSlot } from "./gzaap-contract";
 import { serviceMidnight, transitDate, type Boarding } from "./model";
+import { withTimeout } from "@/services/fetch-timeout";
 
 /**
  * Learned timetable: how far buses usually run from TTC's timetable at a stop,
@@ -74,9 +75,12 @@ export async function fetchTypical(boarding: Boarding, signal?: AbortSignal): Pr
   if (typicalDemo) return demoModel();
   if (!typicalBoardingEnabled(boarding)) return null;
   const query = `routeId=${encodeURIComponent(boarding.route.id)}&pattern=${encodeURIComponent(boarding.pattern.patternSuffix)}&stopId=${encodeURIComponent(boarding.stop.id)}`;
-  const response = await fetch(`${base.replace(/\/$/, "")}/v1/typical?${query}`, { signal });
-  if (!response.ok) throw new Error(`Gzaap typical HTTP ${response.status}`);
-  return decodeTypical(await response.json(), boarding, Date.now());
+  const body = await withTimeout(async (timed) => {
+    const response = await fetch(`${base.replace(/\/$/, "")}/v1/typical?${query}`, { signal: timed });
+    if (!response.ok) throw new Error(`Gzaap typical HTTP ${response.status}`);
+    return response.json();
+  }, signal);
+  return decodeTypical(body, boarding, Date.now());
 }
 
 function demoModel(): TypicalModel {

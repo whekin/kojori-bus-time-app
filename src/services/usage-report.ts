@@ -1,5 +1,7 @@
 import AsyncStorage from '@react-native-async-storage/async-storage';
 
+import { fetchWithTimeout } from '@/services/fetch-timeout';
+
 /**
  * Anonymous usage counting. Once per local day, week and month (and once after
  * install) the app tells the Gzaap API "a device used Gzaap", with only the
@@ -52,17 +54,24 @@ export function reportUsage(options: {
   appVersion: string;
   now?: () => Date;
   fetcher?: typeof fetch;
+  timeoutMs?: number;
 }): Promise<void> {
   running ??= (async () => {
     const now = options.now?.() ?? new Date();
     const marks = await readMarks();
     const periods = duePeriods(marks, now);
     if (!periods.length) return;
-    const response = await (options.fetcher ?? fetch)(`${options.apiUrl}/v1/usage`, {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ version: 1, periods, platform: options.platform, appVersion: options.appVersion }),
-    });
+    // A stalled request must not keep `running` set for the rest of the session.
+    const response = await fetchWithTimeout(
+      `${options.apiUrl}/v1/usage`,
+      {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ version: 1, periods, platform: options.platform, appVersion: options.appVersion }),
+      },
+      options.timeoutMs,
+      options.fetcher ?? fetch,
+    );
     if (!response.ok) return;
     await AsyncStorage.setItem(MARKS_KEY, JSON.stringify({ ...usagePeriodKeys(now), installed: true }));
   })()

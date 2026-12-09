@@ -16,6 +16,7 @@ import {
   resolveTtcLookupStopId,
   scheduleCoverageEnd,
   scheduleCoversDate,
+  serviceDateString,
 } from './ttc';
 
 function makeDeparture(bus: '380' | '316', minsUntil: number, time: string): Departure {
@@ -79,7 +80,7 @@ describe('mergeArrivalsIntoSchedule', () => {
       makeDeparture('380', 40, '18:30'),
     ];
 
-    const result = mergeArrivalsIntoSchedule(departures, [makeArrival('380', 35)], new Date('2026-04-15T17:50:00Z'));
+    const result = mergeArrivalsIntoSchedule(departures, [makeArrival('380', 35)], new Date('2026-04-15T17:50:00+04:00'));
 
     expect(result.map(dep => dep.status)).toEqual(['scheduled', 'live']);
     expect(result[1].scheduledTime).toBe('18:30');
@@ -92,7 +93,7 @@ describe('mergeArrivalsIntoSchedule', () => {
       makeDeparture('380', 40, '18:30'),
     ];
 
-    const result = mergeArrivalsIntoSchedule(departures, [], new Date('2026-04-15T17:50:00Z'));
+    const result = mergeArrivalsIntoSchedule(departures, [], new Date('2026-04-15T17:50:00+04:00'));
 
     expect(result.map(dep => dep.status)).toEqual(['scheduled', 'scheduled']);
     expect(result.some(dep => dep.cancelled)).toBe(false);
@@ -108,7 +109,7 @@ describe('mergeArrivalsIntoSchedule', () => {
     const result = mergeArrivalsIntoSchedule(
       departures,
       [makeArrival('380', 11), makeArrival('380', 41)],
-      new Date('2026-04-15T17:50:00Z'),
+      new Date('2026-04-15T17:50:00+04:00'),
     );
 
     expect(result.map(dep => dep.status)).toEqual(['live', 'scheduled', 'live']);
@@ -126,7 +127,7 @@ describe('mergeArrivalsIntoSchedule', () => {
     const result = mergeArrivalsIntoSchedule(
       departures,
       [makeArrival('316', 30)],
-      new Date('2026-04-15T17:50:00Z'),
+      new Date('2026-04-15T17:50:00+04:00'),
     );
 
     expect(result.find(dep => dep.bus === '380')?.status).toBe('scheduled');
@@ -139,7 +140,7 @@ describe('mergeArrivalsIntoSchedule', () => {
       makeDeparture('380', 12, '18:02'),
     ];
 
-    const result = mergeArrivalsIntoSchedule(departures, [], new Date('2026-04-15T17:50:00Z'));
+    const result = mergeArrivalsIntoSchedule(departures, [], new Date('2026-04-15T17:50:00+04:00'));
 
     expect(result).toHaveLength(1);
     expect(result[0].time).toBe('18:02');
@@ -152,7 +153,7 @@ describe('mergeArrivalsIntoSchedule', () => {
       makeDeparture('380', 12, '18:02'),
     ];
 
-    const result = mergeArrivalsIntoSchedule(departures, [], new Date('2026-04-15T17:50:00Z'));
+    const result = mergeArrivalsIntoSchedule(departures, [], new Date('2026-04-15T17:50:00+04:00'));
 
     expect(result).toHaveLength(1);
     expect(result[0].time).toBe('18:02');
@@ -167,7 +168,7 @@ describe('mergeArrivalsIntoSchedule', () => {
     const result = mergeArrivalsIntoSchedule(
       departures,
       [],
-      new Date('2026-04-15T15:00:00Z'),
+      new Date('2026-04-15T15:00:00+04:00'),
       undefined,
       { stopId: '1:3932' },
     );
@@ -186,7 +187,7 @@ describe('mergeArrivalsIntoSchedule', () => {
     const result = mergeArrivalsIntoSchedule(
       departures,
       [makeArrival('316', 3, -2)],
-      new Date('2026-04-15T15:00:00Z'),
+      new Date('2026-04-15T15:00:00+04:00'),
     );
 
     expect(result[0].status).toBe('live');
@@ -204,7 +205,7 @@ describe('mergeArrivalsIntoSchedule', () => {
     const result = mergeArrivalsIntoSchedule(
       departures,
       [makeArrival('316', 3, -1)],
-      new Date('2026-04-15T22:14:00Z'),
+      new Date('2026-04-15T22:14:00+04:00'),
       undefined,
       { stopId: '1:3932' },
     );
@@ -225,7 +226,7 @@ describe('mergeArrivalsIntoSchedule', () => {
     const result = mergeArrivalsIntoSchedule(
       departures,
       [makeArrival('316', 3, 50)],
-      new Date('2026-04-15T22:14:00Z'),
+      new Date('2026-04-15T22:14:00+04:00'),
       undefined,
       { stopId: '1:3932' },
     );
@@ -246,7 +247,7 @@ describe('mergeArrivalsIntoSchedule', () => {
     const result = mergeArrivalsIntoSchedule(
       departures,
       [makeArrival('316', 22, 175)],
-      new Date(2026, 6, 5, 20, 29),
+      new Date('2026-07-05T20:29:00+04:00'),
     );
 
     expect(result[0].status).toBe('live');
@@ -266,7 +267,7 @@ describe('mergeArrivalsIntoSchedule', () => {
     const result = mergeArrivalsIntoSchedule(
       departures,
       [makeArrival('380', 20, 80)],
-      new Date('2026-04-15T18:00:00Z'),
+      new Date('2026-04-15T18:00:00+04:00'),
     );
 
     expect(result[0].status).toBe('live');
@@ -280,7 +281,7 @@ describe('mergeArrivalsIntoSchedule', () => {
     const result = mergeArrivalsIntoSchedule(
       [],
       [makeArrival('316', 3, -10)],
-      new Date('2026-04-15T15:00:00Z'),
+      new Date('2026-04-15T15:00:00+04:00'),
     );
 
     expect(result).toHaveLength(1);
@@ -294,7 +295,7 @@ describe('mergeArrivalsIntoSchedule', () => {
     const result = mergeArrivalsIntoSchedule(
       [],
       [makeArrival('380', 71, -109)],
-      new Date(2026, 4, 22, 18, 15),
+      new Date('2026-05-22T18:15:00+04:00'),
     );
 
     expect(result).toHaveLength(1);
@@ -313,7 +314,7 @@ describe('mergeArrivalsIntoSchedule', () => {
     const result = mergeArrivalsIntoSchedule(
       departures,
       [makeArrival('380', 71, -4)],
-      new Date(2026, 4, 22, 18, 15),
+      new Date('2026-05-22T18:15:00+04:00'),
     );
 
     expect(result).toHaveLength(1);
@@ -332,7 +333,7 @@ describe('mergeArrivalsIntoSchedule', () => {
     const result = mergeArrivalsIntoSchedule(
       departures,
       [makeArrival('316', 7, 1)],
-      new Date('2026-04-15T15:00:00Z'),
+      new Date('2026-04-15T15:00:00+04:00'),
       undefined,
       { stopId: '1:3932' },
     );
@@ -350,7 +351,7 @@ describe('mergeArrivalsIntoSchedule', () => {
     const result = mergeArrivalsIntoSchedule(
       departures,
       [makeArrival('316', 12, 1)],
-      new Date('2026-04-15T15:00:00Z'),
+      new Date('2026-04-15T15:00:00+04:00'),
       undefined,
       { stopId: '1:3932', liveVehicleCounts: { '316': 1 } },
     );
@@ -370,7 +371,7 @@ describe('mergeArrivalsIntoSchedule', () => {
     const result = mergeArrivalsIntoSchedule(
       departures,
       [makeArrival('316', 5, 1)],
-      new Date('2026-04-15T15:00:00Z'),
+      new Date('2026-04-15T15:00:00+04:00'),
       undefined,
       { stopId: '1:3932' },
     );
@@ -389,7 +390,7 @@ describe('mergeArrivalsIntoSchedule', () => {
     const result = mergeArrivalsIntoSchedule(
       departures,
       [makeArrival('316', 2, 8)],
-      new Date('2026-04-15T15:00:00Z'),
+      new Date('2026-04-15T15:00:00+04:00'),
       undefined,
       { stopId: '1:3932' },
     );
@@ -404,7 +405,7 @@ describe('mergeArrivalsIntoSchedule', () => {
       makeDeparture('316', 1, '15:01'),
       makeDeparture('316', 31, '15:31'),
     ];
-    const now = new Date('2026-04-15T15:00:00Z');
+    const now = new Date('2026-04-15T15:00:00+04:00');
 
     const result = mergeArrivalsIntoSchedule(
       departures,
@@ -426,7 +427,7 @@ describe('mergeArrivalsIntoSchedule', () => {
     const result = mergeArrivalsIntoSchedule(
       departures,
       [makeArrival('316', 2, 166)],
-      new Date(2026, 6, 5, 20, 41),
+      new Date('2026-07-05T20:41:00+04:00'),
       undefined,
       { stopId: '1:3782' },
     );
@@ -445,7 +446,7 @@ describe('mergeArrivalsIntoSchedule', () => {
     const result = mergeArrivalsIntoSchedule(
       departures,
       [makeArrival('380', 2, 11)],
-      new Date(2026, 6, 5, 20, 41),
+      new Date('2026-07-05T20:41:00+04:00'),
       undefined,
       { stopId: '1:3782' },
     );
@@ -463,7 +464,7 @@ describe('mergeArrivalsIntoSchedule', () => {
     const result = mergeArrivalsIntoSchedule(
       departures,
       [makeArrival('316', 7, 1)],
-      new Date('2026-04-15T15:00:00Z'),
+      new Date('2026-04-15T15:00:00+04:00'),
       undefined,
       { stopId: '1:3537' },
     );
@@ -481,7 +482,7 @@ describe('mergeArrivalsIntoSchedule', () => {
     const result = mergeArrivalsIntoSchedule(
       departures,
       [makeArrival('316', 9, 10)],
-      new Date('2026-04-15T15:00:00Z'),
+      new Date('2026-04-15T15:00:00+04:00'),
       undefined,
       { stopId: '1:3078' },
     );
@@ -495,7 +496,7 @@ describe('mergeArrivalsIntoSchedule', () => {
       makeDeparture('380', 1, '18:00'),
       makeDeparture('380', 20, '18:19'),
     ];
-    const now = new Date('2026-04-15T17:59:00Z');
+    const now = new Date('2026-04-15T17:59:00+04:00');
     const staleUpdatedAt = now.getTime() - 9 * 60_000;
 
     const result = mergeArrivalsIntoSchedule(
@@ -513,7 +514,7 @@ describe('mergeArrivalsIntoSchedule', () => {
     const departures = [
       makeDeparture('316', 30, '21:52'),
     ];
-    const now = new Date('2026-04-15T21:21:00Z');
+    const now = new Date('2026-04-15T21:21:00+04:00');
 
     const result = mergeArrivalsIntoSchedule(
       departures,
@@ -538,7 +539,7 @@ describe('mergeArrivalsIntoSchedule', () => {
     const result = mergeArrivalsIntoSchedule(
       departures,
       [makeArrival('380', 10, 1)],
-      new Date('2026-04-15T17:59:00Z'),
+      new Date('2026-04-15T17:59:00+04:00'),
     );
 
     expect(result[0].status).toBe('live');
@@ -557,7 +558,7 @@ describe('mergeArrivalsIntoSchedule', () => {
     const result = mergeArrivalsIntoSchedule(
       departures,
       [makeArrival('380', 57, 58)],
-      new Date('2026-04-15T19:15:00Z'),
+      new Date('2026-04-15T19:15:00+04:00'),
       undefined,
       { liveVehicleCounts: { '380': 0 } },
     );
@@ -576,7 +577,7 @@ describe('mergeArrivalsIntoSchedule', () => {
     const result = mergeArrivalsIntoSchedule(
       departures,
       [makeArrival('380', 19, 20), makeArrival('380', 57, 58)],
-      new Date('2026-04-15T19:15:00Z'),
+      new Date('2026-04-15T19:15:00+04:00'),
       undefined,
       { liveVehicleCounts: { '380': 1 } },
     );
@@ -597,7 +598,7 @@ describe('mergeArrivalsIntoSchedule', () => {
     const result = mergeArrivalsIntoSchedule(
       departures,
       [makeArrival('380', 1, 20)],
-      new Date('2026-04-15T19:15:00Z'),
+      new Date('2026-04-15T19:15:00+04:00'),
       undefined,
       { liveVehicleCounts: { '380': 1 } },
     );
@@ -611,7 +612,7 @@ describe('mergeArrivalsIntoSchedule', () => {
     const result = mergeArrivalsIntoSchedule(
       [],
       [makeArrival('316', 3, -10)],
-      new Date('2026-04-15T15:00:00Z'),
+      new Date('2026-04-15T15:00:00+04:00'),
       undefined,
       { liveVehicleCounts: { '316': 0 } },
     );
@@ -627,7 +628,7 @@ describe('injectLiveDelayDemo', () => {
       makeDeparture('380', 21, '18:15'),
     ];
 
-    const result = injectLiveDelayDemo(departures, new Date('2026-04-15T17:54:00Z'));
+    const result = injectLiveDelayDemo(departures, new Date('2026-04-15T17:54:00+04:00'));
 
     expect(result.some(dep => dep.status === 'cancelled')).toBe(false);
     expect(result.some(dep => dep.cancelled)).toBe(false);
@@ -641,7 +642,7 @@ describe('service boundary helpers', () => {
   it('finds the last departure today while the next departure is not final yet', () => {
     const schedule380 = makeSchedule(['2026-04-15'], { '1:stop': '20:00,22:00' });
     const schedule316 = makeSchedule(['2026-04-15'], { '1:stop': '21:00' });
-    const now = new Date(2026, 3, 15, 19, 30);
+    const now = new Date('2026-04-15T19:30:00+04:00');
     const nextDeparture = makeDeparture('380', 30, '20:00');
 
     const finalDeparture = getLastDepartureToday(schedule380, schedule316, '1:stop', now);
@@ -654,7 +655,7 @@ describe('service boundary helpers', () => {
   it('detects when the next departure is the final bus today', () => {
     const schedule380 = makeSchedule(['2026-04-15'], { '1:stop': '20:00' });
     const schedule316 = makeSchedule(['2026-04-15'], { '1:stop': '21:00' });
-    const now = new Date(2026, 3, 15, 20, 30);
+    const now = new Date('2026-04-15T20:30:00+04:00');
     const nextDeparture = makeDeparture('316', 30, '21:00');
 
     const boundary = getDepartureServiceBoundary(schedule380, schedule316, '1:stop', nextDeparture, now);
@@ -667,7 +668,7 @@ describe('service boundary helpers', () => {
   it('finds the next service after service ends today', () => {
     const schedule380 = makeSchedule(['2026-04-15', '2026-04-16'], { '1:stop': '20:00,22:00' });
     const schedule316 = makeSchedule(['2026-04-16'], { '1:stop': '08:30' });
-    const now = new Date(2026, 3, 15, 22, 30);
+    const now = new Date('2026-04-15T22:30:00+04:00');
 
     const boundary = getDepartureServiceBoundary(schedule380, schedule316, '1:stop', undefined, now);
 
@@ -682,7 +683,7 @@ describe('service boundary helpers', () => {
     const schedule380: SchedulePeriod[] = [
       { ...makeSchedule(['2026-04-18'], { '1:stop': '09:15' })[0], fromDay: 'SATURDAY', toDay: 'SUNDAY' },
     ];
-    const now = new Date(2026, 3, 15, 10, 0);
+    const now = new Date('2026-04-15T10:00:00+04:00');
 
     const nextService = getNextServiceDeparture(schedule380, undefined, '1:stop', now);
 
@@ -694,7 +695,7 @@ describe('service boundary helpers', () => {
   it('returns multiple upcoming departures across service-day boundaries', () => {
     const schedule380 = makeSchedule(['2026-04-15'], { '1:stop': '20:00,22:00' });
     const schedule316 = makeSchedule(['2026-04-16'], { '1:stop': '08:30,09:15' });
-    const now = new Date(2026, 3, 15, 22, 30);
+    const now = new Date('2026-04-15T22:30:00+04:00');
 
     const departures = getUpcomingServiceDepartures(
       schedule380,
@@ -710,7 +711,7 @@ describe('service boundary helpers', () => {
 
   it('uses the TTC lookup proxy stop for service-boundary checks', () => {
     const schedule380 = makeSchedule(['2026-04-15'], { '1:3932': '07:11,21:52' });
-    const now = new Date(2026, 3, 15, 21, 0);
+    const now = new Date('2026-04-15T21:00:00+04:00');
     const nextDeparture = makeDeparture('380', 52, '21:52');
 
     const boundary = getDepartureServiceBoundary(schedule380, undefined, '1:2994', nextDeparture, now);
@@ -738,7 +739,7 @@ describe('live vehicle evidence helpers', () => {
         { bus: '380', vehicleId: 'arriving', nextStopId: 'stop-b' },
         { bus: '380', vehicleId: 'passed', nextStopId: 'stop-c' },
       ],
-      new Date('2026-04-15T09:50:00Z'),
+      new Date('2026-04-15T09:50:00+04:00'),
     );
 
     expect(counts['380']).toBe(2);
@@ -755,7 +756,7 @@ describe('live vehicle evidence helpers', () => {
       schedule316,
       '1:2994',
       [{ bus: '316', vehicleId: 'started', nextStopId: '1:853' }],
-      new Date('2026-04-15T14:50:00Z'),
+      new Date('2026-04-15T14:50:00+04:00'),
     );
 
     expect(counts['316']).toBe(0);
@@ -765,7 +766,7 @@ describe('live vehicle evidence helpers', () => {
 describe('computeUpcomingDepartures', () => {
   it('does not label tomorrow as the final bus today when both days have the same departure time', () => {
     const schedule = makeSchedule([], { '1:stop': '08:00' });
-    const now = new Date(2026, 9, 30, 10, 0);
+    const now = new Date('2026-10-30T10:00:00+04:00');
     const [next] = computeUpcomingDepartures(schedule, undefined, '1:stop', 23 * 60, now);
     expect(next.serviceDate).toBe('2026-10-31');
     expect(getDepartureServiceBoundary(schedule, undefined, '1:stop', next, now).nextDepartureIsFinal).toBe(false);
@@ -774,18 +775,18 @@ describe('computeUpcomingDepartures', () => {
   it('uses the next day calendar when Friday rolls into Saturday', () => {
     const weekday = { ...makeSchedule([], { '1:stop': '07:00,23:50' })[0], fromDay: 'MONDAY', toDay: 'FRIDAY' };
     const weekend = { ...makeSchedule([], { '1:stop': '09:00' })[0], fromDay: 'SATURDAY', toDay: 'SUNDAY' };
-    const result = computeUpcomingDepartures([weekday, weekend], undefined, '1:stop', 12 * 60, new Date(2026, 9, 30, 23, 40));
+    const result = computeUpcomingDepartures([weekday, weekend], undefined, '1:stop', 12 * 60, new Date('2026-10-30T23:40:00+04:00'));
     expect(result.map(dep => [dep.time, dep.minsUntil])).toEqual([['23:50', 10], ['09:00', 560]]);
   });
 
   it('does not invent next-day departures for a weekday-only route', () => {
     const weekday = { ...makeSchedule([], { '1:stop': '07:00' })[0], fromDay: 'MONDAY', toDay: 'FRIDAY' };
-    expect(computeUpcomingDepartures([weekday], undefined, '1:stop', 12 * 60, new Date(2026, 9, 30, 23, 40))).toEqual([]);
+    expect(computeUpcomingDepartures([weekday], undefined, '1:stop', 12 * 60, new Date('2026-10-30T23:40:00+04:00'))).toEqual([]);
   });
 
   it('includes early tomorrow departures even when today has no service', () => {
     const monday = { ...makeSchedule([], { '1:stop': '00:10' })[0], fromDay: 'MONDAY', toDay: 'MONDAY' };
-    const result = computeUpcomingDepartures([monday], undefined, '1:stop', 30, new Date(2026, 10, 1, 23, 55));
+    const result = computeUpcomingDepartures([monday], undefined, '1:stop', 30, new Date('2026-11-01T23:55:00+04:00'));
     expect(result.map(dep => [dep.time, dep.minsUntil])).toEqual([['00:10', 15]]);
   });
 
@@ -797,7 +798,7 @@ describe('computeUpcomingDepartures', () => {
       schedule316,
       '1:3932',
       60,
-      new Date(2026, 3, 15, 15, 0),
+      new Date('2026-04-15T15:00:00+04:00'),
     );
 
     expect(result.map(dep => dep.time)).toEqual(['15:01', '15:10']);
@@ -811,7 +812,7 @@ describe('computeUpcomingDepartures', () => {
       schedule316,
       '1:3932',
       60,
-      new Date(2026, 3, 15, 15, 0),
+      new Date('2026-04-15T15:00:00+04:00'),
       { includeRecentPast: true },
     );
 
@@ -826,7 +827,7 @@ describe('computeUpcomingDepartures', () => {
       schedule316,
       '1:2139',
       60,
-      new Date(2026, 3, 15, 15, 0),
+      new Date('2026-04-15T15:00:00+04:00'),
     );
 
     expect(result.map(dep => dep.time)).toEqual(['15:10']);
@@ -837,9 +838,9 @@ describe('schedule coverage', () => {
   const schedule = makeSchedule(['2026-08-15', '2026-08-16', '2026-08-17'], { '1:3932': '08:00,09:00' });
 
   it('reports whether a schedule covers a given local date', () => {
-    expect(scheduleCoversDate(schedule, new Date(2026, 7, 16, 23, 30))).toBe(true);
-    expect(scheduleCoversDate(schedule, new Date(2026, 7, 18, 0, 30))).toBe(false);
-    expect(scheduleCoversDate(undefined, new Date(2026, 7, 16))).toBe(false);
+    expect(scheduleCoversDate(schedule, new Date('2026-08-16T23:30:00+04:00'))).toBe(true);
+    expect(scheduleCoversDate(schedule, new Date('2026-08-18T00:30:00+04:00'))).toBe(false);
+    expect(scheduleCoversDate(undefined, new Date('2026-08-16T00:00:00+04:00'))).toBe(false);
   });
 
   it('reports the last covered service date', () => {
@@ -849,7 +850,7 @@ describe('schedule coverage', () => {
   });
 
   it('treats an unloaded schedule set as unknown rather than expired', () => {
-    expect(combinedScheduleCoverage([undefined, []], new Date(2026, 7, 20))).toEqual({
+    expect(combinedScheduleCoverage([undefined, []], new Date('2026-08-20T00:00:00+04:00'))).toEqual({
       coversToday: true,
       coverageEnd: null,
     });
@@ -858,17 +859,31 @@ describe('schedule coverage', () => {
   it('covers today when any loaded schedule still lists it', () => {
     const expired = makeSchedule(['2026-08-01'], { '1:3932': '08:00' });
 
-    expect(combinedScheduleCoverage([expired, schedule], new Date(2026, 7, 17, 6, 0))).toEqual({
+    expect(combinedScheduleCoverage([expired, schedule], new Date('2026-08-17T06:00:00+04:00'))).toEqual({
       coversToday: true,
       coverageEnd: '2026-08-17',
     });
   });
 
   it('flags expiry once every loaded schedule has run past its service dates', () => {
-    expect(combinedScheduleCoverage([schedule], new Date(2026, 7, 18, 6, 0))).toEqual({
+    expect(combinedScheduleCoverage([schedule], new Date('2026-08-18T06:00:00+04:00'))).toEqual({
       coversToday: false,
       coverageEnd: '2026-08-17',
     });
+  });
+});
+
+describe('Tbilisi service dates', () => {
+  it('reads the service date and weekday on Tbilisi time, whatever the device zone', () => {
+    // 22:30 UTC on Saturday is already 02:30 on Sunday in Tbilisi.
+    expect(serviceDateString(new Date('2026-08-29T22:30:00Z'))).toBe('2026-08-30');
+    const sundayOnly = makeSchedule(['2026-08-01'], { '1:3932': '07:30' });
+    sundayOnly[0].fromDay = 'SUNDAY';
+    sundayOnly[0].toDay = 'SUNDAY';
+    expect(
+      getUpcomingServiceDepartures(sundayOnly, undefined, '1:3932', new Date('2026-08-29T22:30:00Z'), 1)
+        .map(dep => [dep.date, dep.time, dep.minsUntil]),
+    ).toEqual([['2026-08-30', '07:30', 300]]);
   });
 });
 
@@ -880,7 +895,7 @@ describe('schedule period fallback past serviceDates', () => {
       schedule380,
       undefined,
       '1:3932',
-      new Date(2026, 7, 30, 7, 0),
+      new Date('2026-08-30T07:00:00+04:00'),
       2,
     );
 
@@ -895,11 +910,11 @@ describe('schedule period fallback past serviceDates', () => {
     ];
 
     // 2026-08-30 is a Sunday, well past both periods' serviceDates.
-    const sunday = getUpcomingServiceDepartures(weekdays, undefined, '1:3932', new Date(2026, 7, 30, 6, 0), 1);
+    const sunday = getUpcomingServiceDepartures(weekdays, undefined, '1:3932', new Date('2026-08-30T06:00:00+04:00'), 1);
     expect(sunday.map(dep => dep.time)).toEqual(['10:00']);
 
     // 2026-08-31 is a Monday.
-    const monday = getUpcomingServiceDepartures(weekdays, undefined, '1:3932', new Date(2026, 7, 31, 6, 0), 1);
+    const monday = getUpcomingServiceDepartures(weekdays, undefined, '1:3932', new Date('2026-08-31T06:00:00+04:00'), 1);
     expect(monday.map(dep => dep.time)).toEqual(['08:00']);
   });
 
@@ -911,7 +926,7 @@ describe('schedule period fallback past serviceDates', () => {
         everyDay,
         undefined,
         '1:3932',
-        new Date(2026, 8, 1 + dayOffset, 6, 0),
+        new Date(Date.parse('2026-09-01T06:00:00+04:00') + dayOffset * 86_400_000),
         1,
       );
       expect(departures.map(dep => dep.time)).toEqual(['07:30']);
@@ -924,7 +939,7 @@ describe('schedule period fallback past serviceDates', () => {
     ];
 
     // 2026-09-02 is a Wednesday, months past the listed service date.
-    const departures = getUpcomingServiceDepartures(weekendOnly, undefined, '1:3932', new Date(2026, 8, 2, 6, 0), 1);
+    const departures = getUpcomingServiceDepartures(weekendOnly, undefined, '1:3932', new Date('2026-09-02T06:00:00+04:00'), 1);
 
     expect(departures[0].date).toBe('2026-09-05');
     expect(departures[0].daysUntil).toBe(3);
@@ -933,7 +948,7 @@ describe('schedule period fallback past serviceDates', () => {
   it('still reports the timetable as unconfirmed while it serves those times', () => {
     const schedule = makeSchedule(['2026-08-15', '2026-08-16'], { '1:3932': '08:00' });
 
-    expect(combinedScheduleCoverage([schedule], new Date(2026, 7, 30))).toEqual({
+    expect(combinedScheduleCoverage([schedule], new Date('2026-08-30T00:00:00+04:00'))).toEqual({
       coversToday: false,
       coverageEnd: '2026-08-16',
     });
