@@ -206,6 +206,7 @@ export default function AppTabs({
   const pagerRef = useRef<PagerView>(null);
   const [activeIndex, setActiveIndex] = useState(0);
   const [settingsSubmenuOpen, setSettingsSubmenuOpen] = useState(false);
+  const [exploreStopFocused, setExploreStopFocused] = useState(false);
   const tabHistoryRef = useRef<number[]>([0]);
   const suppressedPageSelectionRef = useRef<number | null>(null);
   const [mountedIndexes, setMountedIndexes] = useState<ReadonlySet<number>>(
@@ -347,6 +348,12 @@ export default function AppTabs({
     const subscription = BackHandler.addEventListener(
       "hardwareBackPress",
       () => {
+        // A screen's own back step (closing a Settings section, clearing a
+        // focused map stop) goes first. This handler re-registers on every tab
+        // switch, so it can sit above theirs; step aside instead of leaving.
+        if (activeIndex === 3 && settingsSubmenuOpen) return false;
+        if (activeIndex === 1 && exploreStopFocused) return false;
+
         const history = tabHistoryRef.current;
 
         if (history.length > 1) {
@@ -372,7 +379,14 @@ export default function AppTabs({
     );
 
     return () => subscription.remove();
-  }, [activeIndex, backEnabled, onRequestDirectionPicker, switchToTabIndex]);
+  }, [
+    activeIndex,
+    backEnabled,
+    exploreStopFocused,
+    onRequestDirectionPicker,
+    settingsSubmenuOpen,
+    switchToTabIndex,
+  ]);
 
   const pageScrollHandler = usePagerScrollHandler((event) => {
     "worklet";
@@ -420,6 +434,7 @@ export default function AppTabs({
           <MemoExploreScreen
             isActive={activeIndex === 1}
             suspendNativeMap={mapSuspended}
+            onStopFocusChange={setExploreStopFocused}
           />
         ) : null}
       </View>

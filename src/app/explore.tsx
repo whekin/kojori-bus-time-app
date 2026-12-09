@@ -2,7 +2,7 @@ import MaterialCommunityIcons from '@expo/vector-icons/MaterialCommunityIcons';
 import { useQueries, useQueryClient } from '@tanstack/react-query';
 import * as Location from 'expo-location';
 import React, { useEffect, useMemo, useRef, useState } from 'react';
-import { Animated, BackHandler, Easing, Platform, Pressable, StyleSheet, Text, useWindowDimensions, View, type StyleProp, type ViewStyle } from 'react-native';
+import { Animated, BackHandler, Easing, Linking, Platform, Pressable, StyleSheet, Text, useWindowDimensions, View, type StyleProp, type ViewStyle } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { MapEmptyState } from '@/components/map-empty-state';
@@ -102,6 +102,8 @@ const FALLBACK_MAP_BOUNDS: MapBounds = {
 type ExploreScreenProps = {
   isActive?: boolean;
   suspendNativeMap?: boolean;
+  /** Tells the tab shell that back should clear the focused stop first. */
+  onStopFocusChange?: (focused: boolean) => void;
 };
 
 type MapRoute = {
@@ -241,6 +243,7 @@ const SHOW_ORDINARY_STOPS_ZOOM = 11.6;
 const FULL_STOP_MARKERS_ZOOM = 12.9;
 const PROMOTED_STOP_DECLUTTER_MAX_ZOOM = 12.3;
 const FOCUS_ZOOM = 14.5;
+const LOCATION_MESSAGE_MS = 4000;
 const VEHICLE_FOCUS_ZOOM = 13;
 const PROMOTED_STOP_DECLUTTER_PX = {
   overview: 46,
@@ -1010,6 +1013,7 @@ function MapOverlayTransition({
 export default function ExploreScreen({
   isActive = false,
   suspendNativeMap = false,
+  onStopFocusChange,
 }: ExploreScreenProps) {
   const liveColors = useAppColors();
   const liveResolvedThemeMode = useResolvedAppThemeMode();
@@ -1046,7 +1050,13 @@ export default function ExploreScreen({
   const [mapTimedOut, setMapTimedOut] = useState(false);
   const [hasUserLocation, setHasUserLocation] = useState(false);
   const [isLocating, setIsLocating] = useState(false);
-  const [locationMessage, setLocationMessage] = useState<string | null>(null);
+  const [locationMessage, setLocationMessage] = useState<{
+    text: string;
+    /** Permission is blocked for good, so the message opens system settings. */
+    opensSettings: boolean;
+    /** A position was already on the map when the message appeared. */
+    hadPosition: boolean;
+  } | null>(null);
   const [demoNow, setDemoNow] = useState(() => Date.now());
   // While the tab is hidden the map keeps drawing the trip it last showed, so
   // switching trips elsewhere does not churn the native map off-screen.
@@ -1247,7 +1257,10 @@ export default function ExploreScreen({
         sample,
         track,
         accent: routeColor(route.boarding.route.id, colors, trip),
-        title: `${sample.label} ${t('directionTo')}${headsignLabel(route.boarding.pattern.headsign, t)}`,
+        title: t('mapVehicleTitle', {
+          route: sample.label,
+          headsign: headsignLabel(route.boarding.pattern.headsign, t),
+        }),
         subtitle: etaMinutes != null
           ? t('mapVehicleEta', { minutes: etaMinutes })
           : t('mapVehicle', { id: sample.vehicleId }),
@@ -1512,6 +1525,11 @@ export default function ExploreScreen({
     return () => clearTimeout(timeoutId);
   }, [focusedStop, isActive, mapReady, splitPolylines.casing]);
 
+  const hasFocusedStop = focusedStop !== null;
+  useEffect(() => {
+    onStopFocusChange?.(hasFocusedStop);
+  }, [hasFocusedStop, onStopFocusChange]);
+
   useEffect(() => {
     if (!isActive || !focusedStop) return;
 
@@ -1522,6 +1540,16 @@ export default function ExploreScreen({
 
     return () => subscription.remove();
   }, [clearStopFocus, focusedStop, isActive]);
+
+  useEffect(() => {
+    // The way to system settings stays until it is answered.
+    if (!locationMessage || locationMessage.opensSettings) return;
+    const timeoutId = setTimeout(() => setLocationMessage(null), LOCATION_MESSAGE_MS);
+    return () => clearTimeout(timeoutId);
+  }, [locationMessage]);
+  // A position that turns up after the message answers it.
+  const visibleLocationMessage =
+    locationMessage && !(userPosition && !locationMessage.hadPosition) ? locationMessage : null;
 
   // Show the user-location dot whenever permission is already granted, without
   // prompting — the locate button remains the only place that requests it.
@@ -1547,7 +1575,12 @@ export default function ExploreScreen({
     try {
       const permission = await Location.requestForegroundPermissionsAsync();
       if (permission.status !== 'granted') {
-        setLocationMessage(t('mapLocationRequired'));
+        const opensSettings = Platform.OS !== 'web' && permission.canAskAgain === false;
+        setLocationMessage({
+          text: t(opensSettings ? 'mapLocationOpenSettings' : 'mapLocationRequired'),
+          opensSettings,
+          hadPosition: Boolean(userPosition),
+        });
         return;
       }
 
@@ -1561,14 +1594,20 @@ export default function ExploreScreen({
         450,
       );
     } catch {
-      setLocationMessage(t('locationUnavailable'));
+      setLocationMessage({
+        text: t('locationUnavailable'),
+        opensSettings: false,
+        hadPosition: Boolean(userPosition),
+      });
     } finally {
       setIsLocating(false);
     }
   }
 
   // The centre is held inside the trip's area; the zoom is free. MapLibre's
-  // own maxBounds would also cap zooming out, so the clamp stays ours.
+  // own maxBounds would also cap zooming out, so the clamp stays ours. Only a
+  // gesture is held back: "Locate me" may take the camera to a rider who is
+  // outside the area.
   function handleCameraIdle(state: MapViewState) {
     const [longitude, latitude] = state.center;
     const clamped: CameraPosition = {
@@ -1585,7 +1624,7 @@ export default function ExploreScreen({
       Math.abs(clamped.center[0] - longitude),
       Math.abs(clamped.center[1] - latitude),
     );
-    if (clampDelta > CAMERA_CLAMP_SLACK_DEGREES) {
+    if (state.userInteraction && clampDelta > CAMERA_CLAMP_SLACK_DEGREES) {
       mapRef.current?.easeTo({ center: clamped.center }, 300);
     }
 
@@ -1808,15 +1847,27 @@ export default function ExploreScreen({
         />
       </AnimatedPressable>
 
-      {locationMessage ? (
+      {visibleLocationMessage ? (
         <MapOverlayTransition
-          key={`location-message-${locationMessage}`}
+          key={`location-message-${visibleLocationMessage.text}`}
           visible
           reduceMotion={reduceMotion}
           style={[styles.bottomPillContainer, { bottom: insets.bottom + BottomTabInset + 18 }]}>
-          <View style={styles.bottomPill}>
-            <Text style={styles.bottomPillText}>{locationMessage}</Text>
-          </View>
+          {visibleLocationMessage.opensSettings ? (
+            <Pressable
+              accessibilityRole="button"
+              onPress={() => {
+                setLocationMessage(null);
+                void Linking.openSettings();
+              }}
+              style={({ pressed }) => [styles.bottomPill, pressed && { opacity: 0.7 }]}>
+              <Text style={styles.bottomPillText}>{visibleLocationMessage.text}</Text>
+            </Pressable>
+          ) : (
+            <View style={styles.bottomPill}>
+              <Text style={styles.bottomPillText}>{visibleLocationMessage.text}</Text>
+            </View>
+          )}
         </MapOverlayTransition>
       ) : null}
 
@@ -1943,7 +1994,7 @@ export default function ExploreScreen({
                     { backgroundColor: trayAccent, borderColor: trayAccent },
                   ]}
                 >
-                  <MaterialCommunityIcons name="clock-fast" size={15} color="#FFFFFF" />
+                  <MaterialCommunityIcons name="clock-fast" size={15} color={colors.bg} />
                   <Text style={[styles.focusedStopTrayActionText, styles.focusedStopTrayPrimaryActionText]}>
                     {t('mapShowNextBuses')}
                   </Text>
@@ -2195,7 +2246,7 @@ function createStyles(C: ReturnType<typeof useAppColors>) {
     justifyContent: 'center',
   },
   focusedStopLiveBusText: {
-    color: '#FFFFFF',
+    color: C.bg,
     fontSize: 11,
     lineHeight: 13,
     fontWeight: '900',
@@ -2211,8 +2262,8 @@ function createStyles(C: ReturnType<typeof useAppColors>) {
     gap: 7,
   },
   focusedStopTrayAction: {
-    minHeight: 34,
-    borderRadius: 18,
+    minHeight: 44,
+    borderRadius: 22,
     borderWidth: 1,
     paddingHorizontal: 10,
     paddingVertical: 7,
@@ -2236,7 +2287,7 @@ function createStyles(C: ReturnType<typeof useAppColors>) {
     fontWeight: '700',
   },
   focusedStopTrayPrimaryActionText: {
-    color: '#FFFFFF',
+    color: C.bg,
   },
   stopMarkerOuter: {
     alignItems: 'center',

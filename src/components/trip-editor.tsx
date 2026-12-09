@@ -126,7 +126,7 @@ export function TripEditor({
   const { t, ttcLocale, localizedStopName } = useI18n();
   const tripTitle = useFavoriteTitle();
   const client = useQueryClient();
-  const { state, save, remove, select } = useFavorites();
+  const { state, save, remove, select, saveError } = useFavorites();
   const existing = state.favorites.find(f => f.id === options.id);
   const reverseSource = state.favorites.find(f => f.id === options.reverseOf);
 
@@ -172,6 +172,12 @@ export function TripEditor({
     : [];
   const choosing =
     pending.length || draft.boardings.length ? pending : reversePending;
+  // "Add the way back" waits on the route details; once they settle without a
+  // direction to offer it stops spinning; only a failed load offers Retry.
+  const choosingReverse = Boolean(reverseSource) && !pending.length && !draft.boardings.length;
+  const reverseLoading = choosingReverse && reverseDetails.some(q => q.isLoading);
+  const reverseFailed =
+    choosingReverse && !reverseLoading && !reversePending.length && reverseDetails.some(q => q.isError);
 
   const draftPatterns: RoutePattern[] = tripPatterns(draft);
   const patternsForStops = [...choosing, ...draftPatterns].filter(
@@ -351,6 +357,12 @@ export function TripEditor({
           ) : null}
         </View>
         <Text style={[styles.title, { fontFamily: DISPLAY }]}>{title}</Text>
+        {saveError ? (
+          <View accessibilityRole="alert" style={styles.saveError}>
+            <MaterialCommunityIcons name="alert-circle-outline" size={16} color={colors.error} />
+            <Text style={styles.saveErrorText}>{copy('saveError')}</Text>
+          </View>
+        ) : null}
       </View>
 
       {step === 'route' ? (
@@ -397,12 +409,15 @@ export function TripEditor({
         <StopStep
           patterns={choosing.length ? choosing : draftPatterns}
           stopsOf={stopsOf}
-          loading={
-            Boolean(reverseSource && !choosing.length && !draft.boardings.length) ||
-            patternStops.some(q => q.isLoading)
+          loading={reverseLoading || patternStops.some(q => q.isLoading)}
+          failed={
+            reverseFailed ||
+            (patternStops.length > 0 && patternStops.every(q => q.isError))
           }
-          failed={patternStops.length > 0 && patternStops.every(q => q.isError)}
-          onRetry={() => patternStops.forEach(q => void q.refetch())}
+          onRetry={() => {
+            reverseDetails.forEach(q => void q.refetch());
+            patternStops.forEach(q => void q.refetch());
+          }}
           saved={new Set(tripStops(draft).map(s => s.id))}
           search={search}
           onSearch={setSearch}
@@ -1141,6 +1156,18 @@ function createStyles(C: AppColors) {
     loader: { marginVertical: 32 },
     empty: { color: C.textDim, fontSize: 14, textAlign: 'center', paddingVertical: 32 },
     note: { color: C.textDim, fontSize: 14, lineHeight: 20 },
+    saveError: {
+      flexDirection: 'row',
+      alignItems: 'flex-start',
+      gap: 8,
+      paddingHorizontal: 12,
+      paddingVertical: 10,
+      borderRadius: 12,
+      borderWidth: 1,
+      borderColor: alpha(C.error, '40'),
+      backgroundColor: alpha(C.error, '10'),
+    },
+    saveErrorText: { flex: 1, color: C.error, fontSize: 13, lineHeight: 18 },
     search: {
       height: 50,
       borderRadius: 25,

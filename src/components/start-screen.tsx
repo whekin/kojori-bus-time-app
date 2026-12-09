@@ -5,6 +5,7 @@ import React, { useEffect, useRef, useState } from 'react';
 import {
   ActivityIndicator,
   Animated,
+  AppState,
   Easing,
   Image,
   Pressable,
@@ -410,10 +411,15 @@ export function StartScreen({ onDone }: { onDone: () => void }) {
       setNow(Date.now());
       intervalId = setInterval(() => setNow(Date.now()), 60_000);
     }, 60_000 - (Date.now() % 60_000));
+    // Timers stall in the background, so the clock catches up on return.
+    const appState = AppState.addEventListener('change', state => {
+      if (state === 'active') setNow(Date.now());
+    });
 
     return () => {
       clearTimeout(timeoutId);
       if (intervalId) clearInterval(intervalId);
+      appState.remove();
     };
   }, []);
 
@@ -585,10 +591,6 @@ function createStyles(C: AppColors) {
     title: { color: C.text, fontSize: 32, fontWeight: '700', lineHeight: 38 },
     headerNote: { color: C.textDim, fontSize: 15, lineHeight: 21, marginTop: 8 },
     cards: { gap: 14 },
-    tripTitle: { color: C.text, fontFamily: DISPLAY, fontSize: 21, lineHeight: 27, fontWeight: '700' },
-    cardCompact: { minHeight: 168 },
-    cardContentCompact: { minHeight: 168, paddingTop: 12, paddingBottom: 12 },
-    cardLabelCompact: { fontSize: 32, lineHeight: 38 },
     addCard: {
       minHeight: 64,
       borderRadius: 24,
@@ -619,12 +621,6 @@ function createStyles(C: AppColors) {
       shadowOffset: { width: 0, height: 10 },
       elevation: 3,
       overflow: 'hidden',
-    },
-    cardImageBackground: {
-      ...StyleSheet.absoluteFill,
-    },
-    cardImage: {
-      borderRadius: 23,
     },
     cardContent: {
       minHeight: 0,
@@ -736,21 +732,6 @@ function createStyles(C: AppColors) {
       fontSize: 13,
       lineHeight: 18,
       fontWeight: '600',
-    },
-    arrowButton: {
-      width: 44,
-      height: 44,
-      borderRadius: 22,
-      borderWidth: 1,
-      alignSelf: 'center',
-      flexShrink: 0,
-      alignItems: 'center',
-      justifyContent: 'center',
-      shadowColor: C.mode === 'dark' ? '#000000' : C.route380,
-      shadowOpacity: C.mode === 'dark' ? 0.22 : 0.18,
-      shadowRadius: 12,
-      shadowOffset: { width: 0, height: 6 },
-      elevation: 4,
     },
     locationArea: { marginTop: 4, gap: 8 },
     locationRow: {

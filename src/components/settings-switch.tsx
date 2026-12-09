@@ -3,6 +3,7 @@ import { StyleSheet, Switch, View, type SwitchProps } from 'react-native';
 
 import { useAppColors } from '@/hooks/use-app-colors';
 
+// React Native and Expo UI both read 8-digit hex as #RRGGBBAA.
 function withOpacity(color: string, opacity: number): string {
   const hex = color.replace('#', '');
   const normalized = hex.length === 3
@@ -17,7 +18,7 @@ function withOpacity(color: string, opacity: number): string {
     .toString(16)
     .padStart(2, '0');
 
-  return `#${alpha}${normalized}`;
+  return `#${normalized}${alpha}`;
 }
 
 type SettingsSwitchProps = Pick<SwitchProps, 'disabled'> & {

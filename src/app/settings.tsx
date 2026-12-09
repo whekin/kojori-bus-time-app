@@ -82,12 +82,12 @@ const BUILD_NUMBER = Platform.select({
 const EASTER_EGG_TAPS = 7;
 const TTC_MANUAL_REFRESH_COOLDOWN_MS = 3 * 60 * 60 * 1000;
 const APPEARANCE_UPDATE_DELAY_MS = 240;
-const EASTER_EGG_MESSAGES = [
-  'You found it! This app was made with love for Kojori commuters.',
-  'Fun fact: Kojori is 1,340m above sea level.',
-  'The bus drivers are the real heroes.',
-  'Did you know? Route 380 has been running since Soviet times.',
-  'Sakartvelos gaumarjos!',
+const EASTER_EGG_MESSAGES: TranslationKey[] = [
+  'settingsEasterEgg1',
+  'settingsEasterEgg2',
+  'settingsEasterEgg3',
+  'settingsEasterEgg4',
+  'settingsEasterEgg5',
 ];
 const PALETTE_IDS = Object.keys(APP_PALETTES) as AppPaletteId[];
 const PALETTE_CARD_WIDTH = 250;
@@ -449,10 +449,13 @@ function TtcQueryLogCard({
 function DataRefreshCard({
   status,
   refreshingDataset,
+  showErrorDetail,
   onRefreshDataset,
   onRefreshAll,
 }: {
   status: ReturnType<typeof useTtcOfflineStatus>;
+  /** The raw, English-only failure text is for service tools only. */
+  showErrorDetail: boolean;
   refreshingDataset: TtcRefreshTarget | null;
   onRefreshDataset: (dataset: TtcOfflineDataset) => void;
   onRefreshAll: () => void;
@@ -634,7 +637,7 @@ function DataRefreshCard({
           </React.Fragment>
         );
       })}
-      {status.error ? (
+      {status.error && showErrorDetail ? (
         <>
           <View style={styles.itemDivider} />
           <View style={styles.dataRefreshErrorRow}>
@@ -815,7 +818,7 @@ export default function SettingsScreen({ isActive = true, onSubmenuChange }: {
   const { t, languageOptions, resolvedLanguage, setLanguage } = useI18n();
   const copy = useTransitCopy();
   const tripCountLabel = useTripCountLabel();
-  const { state: favoritesState } = useFavorites();
+  const { state: favoritesState, saveError: favoritesSaveError } = useFavorites();
   const offlineStatus = useTtcOfflineStatus();
   const queryClient = useQueryClient();
   const [showPermissionModal, setShowPermissionModal] = useState(false);
@@ -1119,8 +1122,8 @@ export default function SettingsScreen({ isActive = true, onSubmenuChange }: {
       const msg = EASTER_EGG_MESSAGES[Math.floor(Math.random() * EASTER_EGG_MESSAGES.length)];
       setNoticeModal({
         icon: '🚌',
-        title: 'Kojori Time',
-        message: msg,
+        title: 'Gzaap',
+        message: t(msg),
       });
       setEasterEggTaps(0);
     } else {
@@ -1204,6 +1207,8 @@ export default function SettingsScreen({ isActive = true, onSubmenuChange }: {
       ? t('settingsThemeLightShort')
       : t('settingsThemeDarkShort');
   const tripCount = tripCountLabel(favoritesState.favorites.length);
+  // The author's name is a link inside the sentence, wherever the language puts it.
+  const [authorCreditBefore, authorCreditAfter] = t('settingsVibecodedBy').split('{author}');
   const lastDataRefreshLabel = t('settingsLastDataRefresh', {
     value: formatLastSync(offlineStatus.lastSyncAt, t, resolvedLanguage),
   });
@@ -1676,6 +1681,11 @@ export default function SettingsScreen({ isActive = true, onSubmenuChange }: {
           <Text style={styles.sectionHeader}>{copy('tripsHeader')}</Text>
           <Text style={styles.sectionNote}>{copy('tripsHeaderNote')}</Text>
         </View>
+        {favoritesSaveError ? (
+          <View accessibilityRole="alert" style={[styles.card, styles.dataRefreshErrorRow, styles.saveErrorBanner]}>
+            <Text style={styles.dataRefreshErrorText}>{copy('saveError')}</Text>
+          </View>
+        ) : null}
         <SettingsTripsCard />
 
         <View style={styles.sectionMeta}>
@@ -1796,6 +1806,7 @@ export default function SettingsScreen({ isActive = true, onSubmenuChange }: {
         <DataRefreshCard
           status={offlineStatus}
           refreshingDataset={refreshingDataset}
+          showErrorDetail={settings.debugOptionsUnlocked}
           onRefreshDataset={handleRefreshDataset}
           onRefreshAll={handleRefreshAll}
         />
@@ -2067,19 +2078,23 @@ export default function SettingsScreen({ isActive = true, onSubmenuChange }: {
           <View style={styles.buildDivider} />
           <Pressable
             accessibilityRole="button"
-            accessibilityLabel={`Gzaap v${APP_VERSION}, build ${BUILD_NUMBER}`}
+            accessibilityLabel={t('settingsBuildA11y', { version: APP_VERSION, build: BUILD_NUMBER })}
             onPress={handleBuildTap}
             style={styles.buildTapArea}>
             <Text style={styles.buildAppName}>Gzaap</Text>
-            <Text style={styles.buildVersion}>v{APP_VERSION} · build {BUILD_NUMBER}</Text>
+            <Text style={styles.buildVersion}>
+              {t('settingsBuildVersion', { version: APP_VERSION, build: BUILD_NUMBER })}
+            </Text>
           </Pressable>
           <Pressable
             accessibilityRole="link"
-            accessibilityLabel="Open whekin on GitHub"
+            accessibilityLabel={t('settingsAuthorA11y', { author: 'whekin' })}
             onPress={() => Linking.openURL('https://github.com/whekin')}
             hitSlop={8}>
             <Text style={styles.buildAuthor}>
-              vibecoded with ♥ by <Text style={styles.buildLink}>whekin</Text>
+              {authorCreditBefore}
+              <Text style={styles.buildLink}>whekin</Text>
+              {authorCreditAfter}
             </Text>
           </Pressable>
         </View>
@@ -2485,6 +2500,7 @@ function createStyles(C: AppColors) {
     dataRefreshStatusText: { fontSize: 12, fontWeight: '800' },
     dataRefreshErrorRow: { paddingHorizontal: 16, paddingVertical: 12, backgroundColor: alpha(C.error, '08') },
     dataRefreshErrorText: { color: C.error, fontSize: 12, lineHeight: 17 },
+    saveErrorBanner: { marginBottom: 12, borderColor: alpha(C.error, '40') },
 
     toggleRow: { flexDirection: 'row', alignItems: 'center', paddingHorizontal: 16, paddingVertical: 14, gap: 14 },
     toggleCopy: { flex: 1, gap: 3 },

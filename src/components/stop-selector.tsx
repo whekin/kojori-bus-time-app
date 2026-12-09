@@ -152,7 +152,7 @@ export function DirectionToggle({
           compact && styles.directionRouteSegmentCompact,
           { backgroundColor: accentColor },
         ]}>
-        {compact || !origin ? <MaterialCommunityIcons name="arrow-right" size={14} color="#fff" /> : null}
+        {compact || !origin ? <MaterialCommunityIcons name="arrow-right" size={14} color={colors.bg} /> : null}
         {!compact && origin ? (
           <Text
             style={styles.directionRouteText}
@@ -162,7 +162,7 @@ export function DirectionToggle({
             {origin}
           </Text>
         ) : null}
-        {!compact && origin ? <MaterialCommunityIcons name="arrow-right" size={14} color="#fff" /> : null}
+        {!compact && origin ? <MaterialCommunityIcons name="arrow-right" size={14} color={colors.bg} /> : null}
         <Text
           style={[styles.directionRouteText, compact && styles.directionRouteTextCompact]}
           numberOfLines={1}
@@ -305,7 +305,8 @@ function createStyles(C: ReturnType<typeof useAppColors>) {
       flexShrink: 1,
     },
     directionRouteText: {
-      color: '#fff',
+      // Text on the accent fill takes the page colour, as the route badges do, so it reads in both themes.
+      color: C.bg,
       fontSize: 14,
       fontWeight: '800',
       flexShrink: 1,

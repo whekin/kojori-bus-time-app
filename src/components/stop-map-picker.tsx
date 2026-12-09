@@ -199,7 +199,7 @@ export function StopMapPicker({
                 accessibilityRole="button"
                 accessibilityLabel={t('locationUseMine')}
                 onPress={onRequestLocation}
-                hitSlop={6}
+                hitSlop={10}
                 style={({ pressed }) => [
                   styles.chip,
                   {
@@ -214,7 +214,7 @@ export function StopMapPicker({
               accessibilityRole="button"
               accessibilityLabel={expanded ? t('stopMapCollapse') : t('stopMapExpand')}
               onPress={() => setExpanded(previous => !previous)}
-              hitSlop={6}
+              hitSlop={10}
               style={({ pressed }) => [
                 styles.chip,
                 {
@@ -232,7 +232,7 @@ export function StopMapPicker({
               accessibilityRole="button"
               accessibilityLabel={t('stopShowOnMap', { stop: activeStop.label })}
               onPress={onOpenFullMap}
-              hitSlop={6}
+              hitSlop={10}
               style={({ pressed }) => [
                 styles.chip,
                 {

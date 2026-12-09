@@ -181,6 +181,7 @@ function Chip({
       accessibilityRole="button"
       accessibilityLabel={accessibilityLabel ?? label}
       accessibilityState={{ selected }}
+      hitSlop={8}
       style={[
         styles.filterChip,
         selected && {
@@ -298,6 +299,17 @@ export default function TimetableScreen({
   const boardings = activeBoardings(trip);
   const routes = boardingRoutes(boardings);
   const filter = routes.some((r) => r.id === routeFilter) ? routeFilter : null;
+  // Schedules of the boardings on screen that have no data yet: the grid is
+  // missing their trips, so it must not pass for the full, confirmed day.
+  const shownSchedules = boardings
+    .filter((b) => !filter || b.route.id === filter)
+    .map((b) => schedules[patterns.findIndex((p) => patternKey(p) === patternKey(b))])
+    .filter((q) => q && !q.data);
+  const partialStatus = shownSchedules.some((q) => q?.isLoading)
+    ? "loading"
+    : shownSchedules.some((q) => q?.isError)
+      ? "failed"
+      : null;
   const accentColor = tripAccent(trip, colors);
 
   const today = transitDate(now);
@@ -310,16 +322,13 @@ export default function TimetableScreen({
   const confirmation = dayConfirmation(boardings, periods, date);
   const hours = groupByHour(rows);
   const isPast = (row: TimetableRow) => row.epochMs < now - MINUTE_MS;
-  const nextRow = rows.find((row) => !isPast(row));
-  // Today, hours that are entirely behind us fold away so the grid opens on now.
-  const earlierHours =
-    date === today && nextRow
-      ? hours.filter((hour) => hour.data.every(isPast))
-      : [];
-  const earlierCount = earlierHours.reduce((sum, hour) => sum + hour.data.length, 0);
-  const visibleHours = showEarlier
-    ? hours
-    : hours.filter((hour) => !earlierHours.includes(hour));
+  // After today's last trip, the next one is the following day's first (often
+  // a night trip just after midnight), as on Departures.
+  const nextRow =
+    rows.find((row) => !isPast(row)) ??
+    (date === today
+      ? timetableRows(boardings, periods, tomorrow, filter).find((row) => !isPast(row))
+      : undefined);
   const nextMinsUntil = nextRow
     ? Math.round((nextRow.epochMs - now) / MINUTE_MS)
     : null;
@@ -332,6 +341,15 @@ export default function TimetableScreen({
           formatRelativeDuration,
         )
       : null;
+  // Today, hours that are entirely behind us fold away so the grid opens on now.
+  const earlierHours =
+    date === today && nextHint !== null
+      ? hours.filter((hour) => hour.data.every(isPast))
+      : [];
+  const earlierCount = earlierHours.reduce((sum, hour) => sum + hour.data.length, 0);
+  const visibleHours = showEarlier
+    ? hours
+    : hours.filter((hour) => !earlierHours.includes(hour));
   const allLabel = routes.every((r) => r.mode === "BUS")
     ? t("timetableAllBuses")
     : copy("allModes");
@@ -407,7 +425,24 @@ export default function TimetableScreen({
               />
             </View>
 
-            {confirmation ? (
+            {partialStatus && hours.length > 0 ? (
+              <View style={styles.statusRow}>
+                <MaterialCommunityIcons
+                  name={partialStatus === "loading" ? "progress-clock" : "alert-circle-outline"}
+                  size={13}
+                  color={colors.textFaint}
+                />
+                <Text style={styles.statusText} numberOfLines={2}>
+                  {t(
+                    partialStatus === "loading"
+                      ? "timetableRoutesLoading"
+                      : "timetableRoutesFailed",
+                  )}
+                </Text>
+              </View>
+            ) : null}
+
+            {confirmation && !(partialStatus && confirmation === "confirmed") ? (
               <View style={styles.statusRow}>
                 <MaterialCommunityIcons
                   name={
@@ -461,7 +496,9 @@ export default function TimetableScreen({
               {transitTime(nextRow.epochMs)}
             </Text>
             <Text style={[styles.relativeText, { color: accentColor }]} numberOfLines={2}>
-              {nextHint}
+              {transitDate(nextRow.epochMs) !== date
+                ? `${copy("tomorrow")} · ${nextHint}`
+                : nextHint}
             </Text>
           </View>
         ) : null}
@@ -519,7 +556,7 @@ export default function TimetableScreen({
               </View>
             ))}
           </View>
-        ) : isLoading ? (
+        ) : earlierCount > 0 ? null : isLoading ? (
           <View style={styles.loadingCenter}>
             <ActivityIndicator color={accentColor} size="large" />
           </View>
