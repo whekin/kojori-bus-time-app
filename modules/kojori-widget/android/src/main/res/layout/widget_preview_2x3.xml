@@ -28,7 +28,7 @@
         android:layout_width="wrap_content"
         android:layout_height="wrap_content"
         android:maxLines="1"
-        android:text="Tbilisi"
+        android:text="@string/widget_city_tbilisi"
         android:textColor="#FFFFFFFF"
         android:textSize="12sp"
         android:textStyle="bold" />
@@ -45,7 +45,7 @@
         android:layout_width="wrap_content"
         android:layout_height="wrap_content"
         android:maxLines="1"
-        android:text="Kojori"
+        android:text="@string/widget_city_kojori"
         android:textColor="#FFFFFFFF"
         android:textSize="12sp"
         android:textStyle="bold" />
@@ -73,7 +73,7 @@
       android:maxLines="1"
       android:paddingVertical="4dp"
       android:paddingHorizontal="2dp"
-      android:text="from Sulkhan-Saba [#853]"
+      android:text="@string/widget_preview_stop"
       android:textColor="@color/widget_text_dim"
       android:textSize="11sp"
       android:letterSpacing="0.02" />

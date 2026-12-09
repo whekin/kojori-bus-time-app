@@ -29,7 +29,7 @@
         android:layout_weight="1"
         android:ellipsize="end"
         android:maxLines="1"
-        android:text="Next departure"
+        android:text="@string/widget_next_departure"
         android:textColor="@color/widget_amber"
         android:textSize="10sp"
         android:textStyle="bold"
@@ -43,7 +43,7 @@
         android:ellipsize="end"
         android:gravity="end"
         android:maxLines="1"
-        android:text="in 12 mins"
+        android:text="@string/widget_preview_countdown"
         android:textColor="@color/widget_text_dim"
         android:textSize="10sp"
         android:textStyle="bold" />

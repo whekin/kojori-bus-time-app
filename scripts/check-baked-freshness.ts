@@ -6,6 +6,11 @@
  * a device with no network cache.
  *
  * Run: bun scripts/check-baked-freshness.ts [--min-days=3] [--today=YYYY-MM-DD]
+ *
+ * Store builds (`release:android:store-checks`, run by every production
+ * `release:android:build*` script) re-bake and then ask for --min-days=5, since
+ * Play review delays the install. A fresh bake covers today plus about 6 days,
+ * so anything above 6 would always fail.
  */
 
 export interface BakedPeriodLike {
@@ -39,11 +44,9 @@ function daysBetween(from: string, to: string) {
   return Math.round((toUtcMs(to) - toUtcMs(from)) / 86_400_000);
 }
 
+/** Today's date in Tbilisi (UTC+4, no DST), the zone bakes and timetables use. */
 export function formatToday(date = new Date()) {
-  const year = date.getFullYear();
-  const month = String(date.getMonth() + 1).padStart(2, '0');
-  const day = String(date.getDate()).padStart(2, '0');
-  return `${year}-${month}-${day}`;
+  return new Date(date.getTime() + 4 * 3_600_000).toISOString().slice(0, 10);
 }
 
 export function evaluateBakedCoverage(

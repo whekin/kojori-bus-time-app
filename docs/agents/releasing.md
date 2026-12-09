@@ -4,7 +4,11 @@ Linked from AGENTS.md. Read before running or changing `bun release`, the bake s
 
 Full pipeline: `bun release` (or `bun release 2026.5.1` for explicit version).
 
-Steps: preflight → changelog check → bake TTC data + freshness check → stamp version → prebuild → build APK → commit → tag → push → GitHub release with APK.
+Steps: experiment-flag guard → preflight → changelog check → bake TTC data + freshness check → stamp version → prebuild → build APK (fresh JS bundle) → commit → tag → push → GitHub release with APK → iOS CI → EAS update.
+
+**Experiment flags**: `scripts/release-experiment-flags.ts` stops `bun release`, `update:production` and the production `release:android:build*` scripts when any `EXPO_PUBLIC_GZAAP_*` experiment switch (observations, arrivals, typical, passed-early, ETA preview, demos) is on in the environment or an Expo `.env` file. The privacy policy and Play Data Safety answers assume they are off. `GZAAP_ALLOW_EXPERIMENTS=1` overrides for a deliberate experiment build; never ship that to the store. Gradle does not track `EXPO_PUBLIC_*` as bundle inputs, so the release deletes `android/app/build/generated/assets/react/release` before `assembleRelease` (the observations preview build leaves a flagged bundle there).
+
+**Store builds (EAS AAB/APK)**: `release:android:build*` (production profiles) first run `release:android:store-checks`: flag guard, `bake:ttc`, then `bake:check --min-days=5`. A fresh bake covers today plus about 6 days, so a higher minimum always fails. The re-baked `assets/ttc-baked.ts` is left uncommitted; commit it with the build.
 
 **Baked data freshness**: `bun bake:check` fails when `assets/ttc-baked.ts` does not cover today plus at least 3 more service days. Baked `serviceDates` only run ~a week from the bake. Past that the app keeps serving the period matching the weekday (see `getSchedulePeriodForDate` in `src/services/ttc.ts`) and flags it as unconfirmed, but the shipped data should still be current. The release runs the check after baking (including on `--continue`, where the bake step is skipped), and `release:android:preflight` runs it too.
 

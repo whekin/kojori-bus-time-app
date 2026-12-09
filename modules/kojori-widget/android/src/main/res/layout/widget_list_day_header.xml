@@ -14,7 +14,7 @@
     android:layout_width="wrap_content"
     android:layout_height="wrap_content"
     android:maxLines="1"
-    android:text="Today"
+    android:text="@string/widget_today"
     android:textColor="@color/widget_text_faint"
     android:textSize="10sp"
     android:textStyle="bold"

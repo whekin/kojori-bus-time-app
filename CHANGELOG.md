@@ -2,111 +2,105 @@
 
 ## [UNRELEASED]
 
-### Infra
-- Add an explicit Android ETA pilot build for routes 316/380; ordinary builds keep experimental forecasts off.
-
+### New
+- Follow any TTC bus, metro or cable-car route, not just 380 and 316.
+- A trip is one or more routes heading the same way, boarded at any of your saved stops; Departures, Map and Timetable show the trip you picked exactly as they showed Kojori before. Adding a trip takes three taps: route, direction, boarding stop (nearest stops first). The app then suggests other routes from that stop going the same way and offers to add the way back.
+- The app is now called **Gzaap** ("Gzaap — Tbilisi Bus Times" in the store and browser), since it follows any TTC route rather than only Kojori. Your trips, widgets and settings carry over unchanged.
+- The start screen shows one compact card per trip instead of photo backgrounds, with a trip and its way back sharing a card: "to Tbilisi" in large type, a "↩ Kojori" button to turn around (the last direction is remembered), and the real route drawn faintly behind, from your stop to the end of the line. The direction pill on the stop map flips to the return trip or opens the list. The Timetable has Today, Tomorrow and any date from a calendar, marking which days TTC has confirmed.
+- Android and iPhone widgets support saved favorites and groups, including any route number. Android widgets cycle favorites independently; iPhone widgets offer a favorite picker.
+- iPhone Home Screen widgets show offline favorite departures in small, medium, large, and full-page portrait sizes (portrait requires iOS 27). Existing stop selections migrate; times stay in the Tbilisi timezone.
+- iPhone navigation uses the native system tab bar with SF Symbols, palette-colored selection, and Liquid Glass on iOS 26 and newer.
+- Install the web app on the Home Screen without sideloading. The production web build caches all app screens for offline startup and includes installation guidance in English, Georgian and Russian. Live departures still require internet; native widgets remain exclusive to the native app.
+- gzaap.whekin.dev has a landing page in English, Georgian and Russian, in the app's Brake Dust colors: a live departure board for the Tbilisi ⇄ Kojori trip (flip it for the way back), the app's three views in your language, and how to get it on the web, Android and iPhone, with privacy and terms pages. The web app itself moved to gzaap.whekin.dev/app. Old links and Home Screen installs keep working and open the app.
+- Settings → About links to the website. The privacy policy and terms now cover the web app and its connection to TTC, and no longer mention Google Maps.
+- Gzaap now counts how many people use it, anonymously: at most once a day the app reports that it was used (and once after a new install), with only the platform and app version, and the server keeps only daily, weekly, monthly and new-install totals. No id, location or trips are sent. Turn it off in Settings → About → Privacy; the privacy policy explains it.
 
 ### Improved
 - Departures shows whether the next bus is actually seen. When TTC tracks it, the card gives the minutes left in large type with a solid edge, plus a line of stops showing how many it still has to pass before yours and which stop it is driving to now. When there is only the timetable, the card shows the clock time in large type with a dashed edge, and the minutes read "≈ in 5 mins · no live data"; later rows show their countdown in a dimmer colour, and only buses that are seen get the live dot.
-- When the server sees that a bus ran early and already passed your stop, the next-bus card opens with that: "Bus 380 due 16:43 already passed, around 16:32–16:34, −10 min". Earlier this was a separate box above the card. It is still limited to builds with the passed-early experiment on.
-- Departures shows our own time for each bus, with TTC's official time beside it whenever the two differ ("Scheduled at 07:00"). For a bus already on the route our model's forecast leads; otherwise TTC's live estimate; otherwise the time buses in that timetable slot usually come, learned by the Gzaap server from the last weeks of observed passages; otherwise the timetable itself. Each row shows how far that time is from the timetable as a small chip ("−7"), and the next-bus card says which source its time comes from ("Our forecast", "TTC live", "Usual time"). Tap a row, or "Compare with the timetable" on the next-bus card, to see every source on one time scale: our forecast window with how fresh the sighting is, TTC live, the usual time range with how many past trips it rests on, and the TTC timetable mark (or "not listed" for a bus the timetable does not have). The separate ETA preview card is gone. The usual times only appear where the server has shown they beat the timetable on the last week of data. Limited to builds with the experiment on.
 - Departures no longer goes blank at night or late in the evening. Once the day's last buses are gone (or fewer than six are left), the list carries on with the next day's timetable under its own date heading, and the next-bus card shows the first bus with a countdown: "First bus today" after midnight, "First bus tomorrow" in the evening. This replaces the bare "No service from this stop today" card, which also called a 07:00 bus "tomorrow" when it was already past midnight, and the empty "Later" heading with nothing under it.
 - Calmer Departures layout: one plain sans-serif face for names (monospace only for times), filled route tags, a smaller stop map, and section labels without rules.
-- The tab bar is a floating dock: the open tab grows into a coloured pill with its name, the others show only their icon, and the pill follows your finger when you swipe between tabs.
 - Timetable is now an hour grid: one row per hour with the minutes as chips tinted in each route's colour (with the route number when a trip has several), so a whole day fits on about one screen. The next departure is filled in and repeated above the grid with how long is left, and today's hours that have already passed fold into an "Earlier today" row.
-- The app is now called **Gzaap** ("Gzaap — Tbilisi Bus Times" in the store and browser), since it follows any TTC route rather than only Kojori. Your trips, widgets and settings carry over unchanged.
+- On Android the tab bar is a floating dock: the open tab grows into a coloured pill with its name, the others show only their icon, and the pill follows your finger when you swipe between tabs.
 - Maps are drawn with MapLibre on Android, iPhone and the web, using OpenStreetMap tiles styled in the app's own paper tones (with a matching dark mode) and labelled in your app language. Stop and bus markers are real views now, so they no longer clip, flicker or blink when you zoom.
-- The web app gets the same Map tab as the phones: a full-screen map with live buses, the stop tray, locate-me and route chips, instead of a small fixed map with zoom buttons.
 - The boarding-stop map on Departures and Timetable now works on the web too, and frames the stops exactly on every device.
+- Existing 380/316 choices become two trips, "To Kojori" and "To Tbilisi", keeping every saved boarding stop and the active one; the app looks and works as before.
+- Offline transit data refreshes automatically when due on app launch and return, without opening Settings. Failed refreshes retry with a cooldown while saved schedules remain available.
+- Network requests are shared by route/pattern and stop, limited to three concurrent calls, and live polling follows visible cards and the selected map. Location suggests only an unambiguous nearby trip.
+- The full-page iPhone widget uses two columns for upcoming departures, showing up to 12 more buses with their times, routes, and countdowns.
+- The Android widget picker describes the widget ("Next buses for your trip"), and the widget's placeholder and preview texts follow the phone language (English, Georgian or Russian) until the app has synced it.
+- Settings use a centered, readable content width on larger screens. Nested settings stay comfortably narrow.
+- The web app gets the same Map tab as the phones: a full-screen map with live buses, the stop tray, locate-me and route chips, instead of a small fixed map with zoom buttons.
 - Web tabs switch instantly instead of flashing a blank page while each screen loads, and the browser back button walks back through tabs. A link straight to the Map, Timetable or Settings tab opens that tab instead of the trip chooser.
 - The web install tip is a single slim row: tap it for the Add to Home Screen steps, use the Install button where the browser offers one, or dismiss it. The start screen keeps a phone-width column on wide screens.
-- The web tab bar matches the phone app: a floating, frosted bar with a highlight that slides to the selected tab, the same press animation, the selected label in the accent color, content fading out under it, and room for the iPhone Home indicator in the installed web app.
+- The web tab bar matches the Android app: a floating, frosted bar with a highlight that slides to the selected tab, the same press animation, the selected label in the accent color, content fading out under it, and room for the iPhone Home indicator in the installed web app.
 - Bus pins on the web map no longer sit on a grey square: their shadow follows the pin's shape, as on the phones.
 - The map credits on the web start folded into a small "i" instead of a banner across the map.
+- Remaining English-only labels (Settings easter eggs, build line, author credit, map bus titles) are translated into Georgian and Russian, and "live" has proper wording; "from N past trips" uses correct plurals.
+- Settings and the trip editor warn when trips cannot be saved to the device; technical sync error details only show with service tools unlocked.
+- Larger tap targets for timetable chips, stop-map chips, the map's stop actions and "Compare with the timetable"; screen readers announce the "not confirmed" notice.
+- Less storage writing during normal use: the TTC request log is saved in batches.
 
 ### Fixed
-- A late bus no longer vanishes from Departures at its timetable time. When buses in that slot usually run late, the bus stays on screen until its usual window ends; before, a 380 due 18:22 that usually comes at 18:28 disappeared at 18:22 while it was still on its way.
-- The countdown no longer promises more time than you have. Every departure now has a window, from the earliest the bus may come to the latest it is still expected, and the countdown runs from its start: "18:22–18:28 · in 3–9 mins" instead of "in 9 mins" from the middle. A bus that usually runs late still opens its window at the timetable time, so an on-time or early bus is covered. The next-bus card, the Later list and the start screen all use the same window, and buses are ordered by when you need to be at the stop.
-- Inside the window the card says "any minute". When the window closes without anything confirming the bus has gone, it turns into a short "380 due 18:22 · not confirmed — it may have passed, or it may still come" note above the next bus for 15 minutes, instead of disappearing as if it had left. On routes where the next bus comes within those 15 minutes the note is skipped. The start screen says "any minute" for such a bus too, rather than "now".
-- A bus the server saw pass early stays gone for three hours, instead of coming back as catchable once its notice expired or a poll failed, and TTC can no longer tie the next bus to that gone slot and hide it with it.
-- When our model sees a bus that could be either of two timetable trips, the card says "Scheduled at 18:22 or 18:29", and the line of stops follows that same vehicle rather than whichever bus is nearest.
+- When a bus's time passes without anything confirming it has gone, it turns into a short "380 due 18:22 · not confirmed — it may have passed, or it may still come" note above the next bus for 15 minutes, instead of disappearing as if it had left. On routes where the next bus comes within those 15 minutes the note is skipped. The start screen keeps such a bus on its second line instead of quietly moving on to the next one.
 - When TTC data goes stale or drops a bus, its last live time is kept: an early bus stays early and a late one stays expected, instead of snapping back to the timetable.
 - A bus running far behind its timetable shows up as live on its own trip while TTC tracks it, instead of being dropped or pinned to the next trip.
 - TTC live times no longer creep up to a minute later between refreshes, and a live bus TTC cannot match to the timetable keeps the same place in the list as it approaches.
-- The start screen keeps an unconfirmed bus on its second line instead of quietly moving on to the next one.
 - After the day's last bus leaves, Departures moves on to the next service day straight away instead of waiting eight minutes.
-- Usual times are refreshed every 15 minutes and on pull-to-refresh, so they no longer lapse during a long session.
+- Upcoming departures use each day's timetable across midnight and weekday/weekend changes. The Timetable screen also updates its service day after midnight or returning to the app.
+- Clearing the transit cache preserves favorite stops, appearance, language, and launch settings.
+- A failed vehicle-position request for one route no longer blocks fresh positions for other routes.
+- Android widgets sync after saved schedules load and after timetable updates, with ordered writes to prevent an older snapshot replacing newer data.
+- Removing one size of Android widget no longer stops the minute-by-minute refresh of the other widgets still on the home screen.
+- Widget labels follow the widget's selected localization, matching the system's localized countdown and configuration controls.
+- Tapping an iPhone widget applies its direction and boarding stop when reopening the app, including repeated taps after changing direction manually.
+- Swiping right from the left edge inside an iPhone Settings section returns to the Settings menu instead of switching tabs.
+- Settings sections open at the top instead of inheriting the previous menu's scroll position.
+- iOS dependencies with obsolete minimum deployment versions now build under Xcode 27.
 - The PWA pauses all new TTC requests after HTTP 429, honors Retry-After, and keeps serving fresh cached data during the pause.
 - Icons on the web no longer show as empty boxes for a moment while their font loads.
 - The web app updates itself: a new version takes over as soon as it has downloaded and reloads open windows onto it, instead of waiting until every window is closed (which on an iPhone Home Screen app could mean days).
+- If the schedule cannot load and nothing is saved, Departures says so and suggests pulling down to retry, instead of "No more buses from this stop today" under a banner claiming saved data.
+- The status no longer stays on "TTC connection uneven" for the whole session after one failed request.
+- Updating from the September release no longer loses the "To Kojori" trip when its saved stop has since left the route.
+- If saved trips cannot be read, the starter trips are shown without overwriting them until you edit your trips, a copy is kept, and the app no longer gets stuck on the splash screen.
+- Refresh and "Clear cache" no longer spin forever on a stalled connection; requests give up after 20 seconds.
+- Refreshing timetables in Settings updates Departures, Timetable and the widget right away instead of after a restart.
+- "Last TTC update" and timetable dates use Tbilisi time even when the phone is set to another time zone.
+- After the last bus of the day, Timetable shows the next trip (including tonight's after-midnight ones) and still folds the past hours.
+- Timetable says when some routes are still loading or could not be loaded, instead of calling the day confirmed.
+- "Add the way back" no longer spins forever when the return route cannot be loaded, and Retry works.
+- Android back closes an open Settings section or clears a focused map stop instead of leaving the tab.
+- "Locate me" no longer snaps the map back when you are outside the trip area, and location messages go away by themselves; if location is blocked, tapping the message opens system settings.
+- Text on accent-coloured buttons (the direction switch, map tray actions, live bus badges) is readable in dark mode, and Settings switches show the right "on" colour.
+- Georgian countdowns and day headers no longer turn into capital (Mtavruli) letters, and Russian and Georgian notes in the time comparison wrap instead of being cut off.
+- With large system fonts the countdown in the departure list is no longer cut off.
+- The start screen clock updates as soon as you return to the app, and says "any minute" for a bus inside its window rather than "now".
 
 ### Infra
-- The web TTC proxy (`/app/ttc`) now shares answers between visitors: live arrivals for 15 s, bus positions for 4 s, schedules for an hour and routes and stops for six hours, with one TTC request for any number of identical concurrent reads. Requests that reach TTC are capped per visitor (120/min) and for the whole server (1200/min), and TTC rate-limit answers are held for 15 s instead of being retried by every client. All web traffic reaches TTC from one server and one key, so this keeps the number of visitors from deciding how hard we hit TTC.
-- Rename: the iOS project and scheme are now `Gzaap` (CI and Maestro updated) and release assets are `gzaap-<tag>.apk` / `gzaap-<tag>-sidestore.ipa`. The bundle ID, package name, URL scheme, EAS project and storage keys are unchanged, so installs update in place.
-- Native builds need a new binary (`runtimeVersion` kojori-native-9): `react-native-maps` is replaced by `@maplibre/maplibre-react-native`, and no Google Maps API key is needed anywhere any more.
+- Native builds need a new binary (`runtimeVersion` `kojori-native-9`): favorite-based widget snapshots and iOS App Group storage, and `react-native-maps` is replaced by `@maplibre/maplibre-react-native`, so no Google Maps API key is needed anywhere any more.
+- Upgraded to Expo SDK 58 / React Native 0.88 for official iOS 27 scene lifecycle support, replacing temporary Router and startup patches. The app now requires iOS 16.4+.
+- Updated the palette carousel for Gesture Handler 3 and replaced the removed InteractionManager API with idle task scheduling.
 - Shared map layer in `src/map/` (MapLibre Native on the phones, `maplibre-gl` on the web) with exact Web Mercator framing; `web` and `web:build` copy the maplibre tile worker into `public/maplibre/`.
+- Rename: the iOS project and scheme are now `Gzaap` (CI and Maestro updated) and release assets are `gzaap-<tag>.apk` / `gzaap-<tag>-sidestore.ipa`. The bundle ID, package name, URL scheme, EAS project and storage keys are unchanged, so installs update in place.
+- TTC does not allow browser CORS requests, so the web app reads TTC through a restricted read-only endpoint in its exported server (`/app/ttc`); web hosting needs that server as well as the client assets. The proxy shares answers between visitors: live arrivals for 15 s, bus positions for 4 s, schedules for an hour and routes and stops for six hours, with one TTC request for any number of identical concurrent reads. Requests that reach TTC are capped per visitor (120/min) and for the whole server (1200/min), and TTC rate-limit answers are held for 15 s instead of being retried by every client, so the number of visitors does not decide how hard we hit TTC.
 - Add a production Docker image and Coolify hosting configuration for the PWA at `gzaap.whekin.dev`.
-- Backend beta builds now record their source, checksum and feature flags; passed-early cards can be limited by route direction.
-
-### New
-- Gzaap now counts how many people use it, anonymously: at most once a day the app reports that it was used, with only the platform and app version, and the server keeps only daily, weekly and monthly totals. No id, location or trips are sent. Turn it off in Settings → About → Privacy; the privacy policy explains it.
-
-- gzaap.whekin.dev has a landing page in English, Georgian and Russian, in the app's Brake Dust colors: a live departure board for the Tbilisi ⇄ Kojori trip (flip it for the way back), the app's three views in your language, and how to get it on the web, Android and iPhone, with privacy and terms pages. The web app itself moved to gzaap.whekin.dev/app. Old links and Home Screen installs keep working and open the app.
-- Settings → About links to the website. The privacy policy and terms now cover the web app and its connection to TTC, and no longer mention Google Maps.
-
-- Install the web app on the Home Screen without sideloading. The production web build caches all app screens for offline startup and includes installation guidance in English, Georgian and Russian. Live departures still require internet; native widgets remain exclusive to the native app.
-
-- Add a separate Gzaap ETA preview behind a build flag, with arrival ranges, receipt freshness and automatic TTC fallback. The preview is off by default.
-
-- Experimental departure cards can show when a bus passed early, remove its matching expected departure and hide the notice at the scheduled time.
-
-- Test builds can share already-fetched 380/316 bus positions with Gzaap to improve route history, without sending rider location.
-
-- Experimental Gzaap backend source for departure cards, enabled per build; defaults remain TTC, with local timetable fallback when the backend is unavailable.
-
-- Trips: follow any TTC bus, metro or cable-car route, not just 380 and 316. A trip is one or more routes heading the same way, boarded at any of your saved stops — Departures, Map and Timetable show the trip you picked exactly as they showed Kojori before.
-- Adding a trip takes three taps: route, direction, boarding stop (nearest stops first). The app then suggests other routes from that stop going the same way and offers to add the way back.
-- The start screen shows one card per trip, with a trip and its way back sharing a card: "to Tbilisi" in large type, a "↩ Kojori" button to turn around, and the real route drawn faintly behind, from your stop to the end of the line. The direction pill on the stop map flips to the return trip or opens the list. The Timetable has Today, Tomorrow and any date from a calendar, marking which days TTC has confirmed.
-- Android and iPhone widgets support saved favorites and groups, including arbitrary route numbers. Android widgets cycle favorites independently; iPhone widgets offer a favorite picker.
-- iPhone navigation uses the native system tab bar with SF Symbols, palette-colored selection, and Liquid Glass on iOS 26 and newer.
-- iPhone Home Screen widgets show offline favorite departures in small, medium, large, and full-page portrait sizes (portrait requires iOS 27). Existing stop selections migrate; times stay in the Tbilisi timezone.
-
-### Improved
-
-- Compact trip cards replace photo backgrounds. Saved return trips share a single origin–destination heading with a central swap button; the destination is emphasized and the last direction is remembered.
-
-### Fixed
-
-- Clearing the transit cache preserves favorite stops, appearance, language, and launch settings.
-- A failed vehicle-position request for one route no longer blocks fresh positions for other routes.
-- Upcoming departures use each day's timetable across midnight and weekday/weekend changes. The Timetable screen also updates its service day after midnight or returning to the app.
-- Android widgets sync after saved schedules load and after timetable updates, with ordered writes to prevent an older snapshot replacing newer data.
-- The boarding-stop mini-map now uses Apple Maps framing on iOS instead of a zero-altitude Google camera.
-- Swiping right from the left edge inside an iPhone Settings section returns to the Settings menu instead of switching tabs.
-- Settings sections open at the top instead of inheriting the previous menu's scroll position.
-- Widget labels follow the widget's selected localization, matching the system's localized countdown and configuration controls.
-- Tapping an iPhone widget applies its direction and boarding stop when reopening the app, including repeated taps after changing direction manually.
-- iOS dependencies with obsolete minimum deployment versions now build under Xcode 27.
-
-### Improved
-
-- Existing 380/316 choices become two trips, "To Kojori" and "To Tbilisi", keeping every saved boarding stop and the active one; the app looks and works as before.
-- Network requests are shared by route/pattern and stop, limited to three concurrent calls, and live polling follows visible cards and the selected map. Location suggests only an unambiguous nearby trip.
-- Offline transit data refreshes automatically when due on app launch and return, without opening Settings. Failed refreshes retry with a cooldown while saved schedules remain available.
-- The full-page iPhone widget uses two columns for upcoming departures, showing up to 12 more buses with their times, routes, and countdowns.
-- Settings use a centered, readable content width on larger screens. Nested settings stay comfortably narrow.
-
-### Infra
-
-- Native runtime is now `kojori-native-8` for favorite-based widget snapshots and iOS App Group storage. A new native build is required.
-- The web app includes a restricted read-only TTC endpoint because TTC does not allow browser CORS requests. Web hosting now needs the exported server as well as client assets; no deployment was performed.
 - The bundled TTC catalog can be refreshed with `bun scripts/bake-ttc-catalog.ts`; per-route timetables, stops, and geometry are downloaded and cached on demand.
 - `bun release` queues a tagged iOS build; after device and simulator checks pass, GitHub Releases gets a downloadable SideStore IPA and SHA-256 checksum alongside the Android APK. README now includes iPhone installation, signing renewal, updates, and widget setup.
-- Upgraded to Expo SDK 58 / React Native 0.88 for official iOS 27 scene lifecycle support, replacing temporary Router and startup patches. The app now requires iOS 16.4+ and uses a new OTA runtime.
-- Updated the palette carousel for Gesture Handler 3 and replaced the removed InteractionManager API with idle task scheduling.
 - Added an experimental GitHub Actions build of an unsigned iPhone IPA for SideStore, with embedded JavaScript, OTA updates disabled for that build, and downloadable IPA and build logs.
-- iOS CI also builds a simulator app and checks native widget schedule behavior across midnight and weekday boundaries.
-- iOS simulator smoke checks cover boarding-stop markers and the Settings back gesture, with screenshots available as CI artifacts.
+- iOS CI also builds a simulator app and checks native widget schedule behavior across midnight and weekday boundaries; simulator smoke checks cover boarding-stop markers and the Settings back gesture, with screenshots available as CI artifacts.
+- `bun release`, `update:production` and the production `release:android:build*` scripts refuse to bundle while an `EXPO_PUBLIC_GZAAP_*` experiment flag is on in the environment or an Expo `.env` file (`GZAAP_ALLOW_EXPERIMENTS=1` overrides). The release APK always rebuilds its JS bundle, so a bundle left by the observations preview build is never reused, and production EAS builds re-bake the timetable and require 5 days of coverage first.
+- Add an explicit Android ETA pilot build for routes 316/380 (`scripts/build-observations-preview.ts --eta-preview`); ordinary builds keep experimental forecasts off.
+- Backend beta builds record their source, checksum and feature flags; passed-early cards can be limited by route direction.
+
+### Experiments (not in store builds yet)
+These only appear in builds made with the matching `EXPO_PUBLIC_GZAAP_*` flags on; store and release builds ship with all of them off.
+- Our own times: Departures shows our time for each bus, with TTC's official time beside it whenever the two differ ("Scheduled at 07:00"). For a bus already on the route our model's forecast leads; otherwise TTC's live estimate; otherwise the time buses in that timetable slot usually come, learned by the Gzaap server from the last weeks of observed passages; otherwise the timetable itself. Each row shows how far that time is from the timetable as a small chip ("−7"), and the next-bus card says which source its time comes from ("Our forecast", "TTC live", "Usual time"). Usual times only appear where the server has shown they beat the timetable on the last week of data, and refresh every 15 minutes and on pull-to-refresh.
+- Compare panel: tap a row, or "Compare with the timetable" on the next-bus card, to see every source on one time scale: our forecast window with how fresh the sighting is, TTC live, the usual time range with how many past trips it rests on, and the TTC timetable mark (or "not listed" for a bus the timetable does not have). This replaces the separate ETA preview card.
+- Arrival windows: every departure with a forecast or usual time has a window, from the earliest the bus may come to the latest it is still expected, and the countdown runs from its start: "18:22–18:28 · in 3–9 mins" instead of "in 9 mins" from the middle. A bus that usually runs late still opens its window at the timetable time, so an on-time or early bus is covered, and stays on screen until its usual window ends (a 380 due 18:22 that usually comes at 18:28 no longer disappears at 18:22). Inside the window the card and the start screen say "any minute". The next-bus card, the Later list and the start screen all use the same window, and buses are ordered by when you need to be at the stop.
+- When our model sees a bus that could be either of two timetable trips, the card says "Scheduled at 18:22 or 18:29", and the line of stops follows that same vehicle rather than whichever bus is nearest.
+- Passed early: when the server sees that a bus ran early and already passed your stop, the next-bus card opens with that: "Bus 380 due 16:43 already passed, around 16:32–16:34, −10 min", and its expected departure is removed. The bus stays gone for three hours, instead of coming back as catchable once its notice expired or a poll failed, and TTC can no longer tie the next bus to that gone slot and hide it with it.
+- Gzaap backend as the source for departure cards, enabled per build; the default stays TTC, with local timetable fallback when the backend is unavailable.
+- Test builds can share already-fetched 380/316 bus positions with Gzaap to improve route history, without sending rider location.
 
 ## v2026.9.23
 ### Fixed

@@ -1,6 +1,6 @@
 #!/usr/bin/env bun
 /**
- * Full release pipeline: preflight → changelog → bake TTC data (+ freshness check) → stamp version → prebuild → build APK → commit → tag → push → GitHub release → iOS CI → Android EAS update.
+ * Full release pipeline: experiment-flag guard → preflight → changelog → bake TTC data (+ freshness check) → stamp version → prebuild → build APK → commit → tag → push → GitHub release → iOS CI → Android EAS update.
  * Release notes are pulled from CHANGELOG.md. During normal development,
  * add notes under "## [UNRELEASED]"; release renames that heading to the
  * concrete version tag.
@@ -12,6 +12,11 @@
  *   bun scripts/release.ts 2026.5.1 --continue
  *   bun scripts/release.ts --runtime-base=<ref>
  *   bun scripts/release.ts --skip-runtime-check
+ *
+ * Refuses to run while any EXPO_PUBLIC_GZAAP_* experiment switch is on (in the
+ * environment or an Expo .env file): both the APK and the EAS update bundle JS
+ * locally, and the privacy policy assumes experiments are off in shipped builds.
+ * GZAAP_ALLOW_EXPERIMENTS=1 overrides that for a deliberate experiment build.
  *
  * The runtime guard compares the working tree against the latest release tag and
  * insists on a runtimeVersion bump when native files moved. Two escape hatches,
@@ -30,6 +35,8 @@ import { execSync } from 'child_process';
 import { existsSync, readFileSync, rmSync, unlinkSync, writeFileSync } from 'fs';
 import { tmpdir } from 'os';
 import { resolve } from 'path';
+
+import { assertNoExperimentFlags } from './release-experiment-flags';
 
 const root = resolve(import.meta.dir, '..');
 const appJsonPath = resolve(root, 'app.json');
@@ -332,6 +339,10 @@ console.log(`Continue:    ${continueMode ? 'yes' : 'no'}`);
 
 const runtimeCheckBase = continueMode || skipRuntimeCheck ? null : getRuntimeCheckBase();
 
+// Checked on every run, including --continue: the APK build and the EAS update
+// both inline EXPO_PUBLIC_* values into the JS bundle.
+if (!assertNoExperimentFlags(root)) process.exit(1);
+
 // ── 1. Preflight ────────────────────────────────────────────────────────────
 
 step('1/10  Preflight');
@@ -453,6 +464,10 @@ step('6/10  Build APK');
 
 if (!isDone(state, 'build')) {
   run('cd android && ./gradlew --stop', { allowFailure: true });
+  // Gradle does not treat EXPO_PUBLIC_* values as JS bundle inputs, so a bundle
+  // left by scripts/build-observations-preview.ts (experiment flags on) would be
+  // reused as up to date. Force a fresh bundle for the release APK.
+  rmSync(resolve(root, 'android/app/build/generated/assets/react/release'), { recursive: true, force: true });
   run('bun android:apk:release');
 
   if (!existsSync(apkPath)) {

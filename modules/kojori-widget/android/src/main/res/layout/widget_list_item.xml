@@ -66,7 +66,7 @@
     android:maxLines="1"
     android:paddingEnd="2dp"
     android:paddingBottom="3dp"
-    android:text="Last bus today"
+    android:text="@string/widget_last_today"
     android:textColor="@color/widget_amber"
     android:textSize="9sp"
     android:textStyle="bold"

@@ -79,7 +79,9 @@ open class KojoriBusWidgetProvider : AppWidgetProvider() {
 
   override fun onDisabled(context: Context) {
     super.onDisabled(context)
-    cancelMinuteTick(context)
+    // onDisabled fires per provider class (size), but the tick alarm is shared:
+    // keep it while any other widget size is still on the home screen.
+    if (!hasAnyWidgets(context)) cancelMinuteTick(context)
   }
 
   override fun onAppWidgetOptionsChanged(
@@ -124,6 +126,13 @@ open class KojoriBusWidgetProvider : AppWidgetProvider() {
         appWidgetIds.forEach { appWidgetId ->
           updateWidget(context, appWidgetManager, appWidgetId)
         }
+      }
+    }
+
+    private fun hasAnyWidgets(context: Context): Boolean {
+      val appWidgetManager = AppWidgetManager.getInstance(context)
+      return PROVIDER_CLASSES.any { cls ->
+        appWidgetManager.getAppWidgetIds(ComponentName(context, cls)).isNotEmpty()
       }
     }
 
@@ -175,9 +184,9 @@ open class KojoriBusWidgetProvider : AppWidgetProvider() {
       val hadSnapshotItems = items != null && items.length() > 0
       val hasItems = hasUpcomingItems(snapshot)
       val displayMessage = when {
-        snapshot.optString("status") == "error" -> message.ifBlank { root.localizedString("openAppToRefresh", "Open app to refresh") }
-        !hasItems && hadSnapshotItems -> root.localizedString("openAppToRefresh", "Open app to refresh")
-        message.isBlank() -> root.localizedString("noDeparturesSoon", "No departures soon")
+        snapshot.optString("status") == "error" -> message.ifBlank { root.localizedString("openAppToRefresh", context.getString(R.string.widget_open_app_to_refresh)) }
+        !hasItems && hadSnapshotItems -> root.localizedString("openAppToRefresh", context.getString(R.string.widget_open_app_to_refresh))
+        message.isBlank() -> root.localizedString("noDeparturesSoon", context.getString(R.string.widget_no_departures_soon))
         else -> message
       }
 
@@ -236,7 +245,7 @@ open class KojoriBusWidgetProvider : AppWidgetProvider() {
         val next = if (ids.isEmpty()) "" else ids[(ids.indexOf(currentDirection).coerceAtLeast(0) + 1) % ids.size]
         val title = snapshot?.optString("title", "") ?: ""
         val number = snapshot?.optString("routeNumbers", "") ?: ""
-        val label = "$title. ${root.localizedString("nextFavorite", "Next favorite")}."
+        val label = "$title. ${root.localizedString("nextFavorite", context.getString(R.string.widget_next_favorite))}."
         val pending = directionPendingIntent(context, appWidgetId, next)
         bindDirectionControl(views, R.id.toggle_row_h, R.id.direction_route_h, R.id.direction_swap_h,
           R.id.direction_origin_h, number, R.id.direction_destination_h, title, label, accents.route380,
@@ -247,8 +256,8 @@ open class KojoriBusWidgetProvider : AppWidgetProvider() {
         return
       }
 
-      val cityKojori = root.localizedString("cityKojori", "Kojori")
-      val cityTbilisi = root.localizedString("cityTbilisi", "Tbilisi")
+      val cityKojori = root.localizedString("cityKojori", context.getString(R.string.widget_city_kojori))
+      val cityTbilisi = root.localizedString("cityTbilisi", context.getString(R.string.widget_city_tbilisi))
       val toKojori = currentDirection == "kojori"
       val origin = if (toKojori) cityTbilisi else cityKojori
       val destination = if (toKojori) cityKojori else cityTbilisi
@@ -318,7 +327,7 @@ open class KojoriBusWidgetProvider : AppWidgetProvider() {
     private fun bindEmptyState(
       context: Context, views: RemoteViews, root: JSONObject?,
     ) {
-      views.setTextViewText(R.id.widget_message, root.localizedString("openAppToLoad", "Open app to load"))
+      views.setTextViewText(R.id.widget_message, root.localizedString("openAppToLoad", context.getString(R.string.widget_open_app_to_load)))
       views.setTextColor(R.id.widget_message, ContextCompat.getColor(context, R.color.widget_text_dim))
       views.setViewVisibility(R.id.widget_list, View.GONE)
       views.setViewVisibility(R.id.widget_message, View.VISIBLE)

@@ -6,7 +6,7 @@ Use these answers in the Google Play Console Data Safety form.
 
 **App activity → App interactions**, for **Analytics** only:
 
-- At most once a day the app reports that it was used, with the platform and app version, so the developer can see total daily, weekly and monthly use.
+- At most once a day the app reports that it was used, with the platform and app version, so the developer can see total daily, weekly and monthly use. The first report after a new install also marks it as a new install, once, for a new-install total.
 - Collected: yes. Shared with third parties: no. Linked to the user: no (no identifier is sent; the server keeps only totals and does not store the IP address).
 - Optional: yes, users can turn it off in Settings → About → Privacy.
 - Encrypted in transit: yes (HTTPS).

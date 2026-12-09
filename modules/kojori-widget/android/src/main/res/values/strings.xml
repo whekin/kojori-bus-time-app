@@ -1,3 +1,17 @@
 <resources>
-  <string name="widget_name">Gzaap</string>
+  <string name="widget_name" translatable="false">Gzaap</string>
+  <string name="widget_description">Next buses for your trip</string>
+  <!-- Shown before the app has synced a snapshot (no app-language strings yet). -->
+  <string name="widget_open_app_to_load">Open app to load</string>
+  <string name="widget_open_app_to_refresh">Open app to refresh</string>
+  <string name="widget_no_departures_soon">No departures soon</string>
+  <string name="widget_next_favorite">Next favorite</string>
+  <string name="widget_city_kojori">Kojori</string>
+  <string name="widget_city_tbilisi">Tbilisi</string>
+  <string name="widget_today">Today</string>
+  <string name="widget_next_departure">Next departure</string>
+  <string name="widget_last_today">Last bus today</string>
+  <!-- Widget picker preview only. -->
+  <string name="widget_preview_stop">from Sulkhan-Saba [#853]</string>
+  <string name="widget_preview_countdown">in 12 mins</string>
 </resources>
