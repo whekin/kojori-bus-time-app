@@ -262,6 +262,7 @@ function TripCard({
   const tripTitle = useFavoriteTitle();
   const [chosen, setChosen] = useState(trips[0].id);
   const [size, setSize] = useState({ width: 0, height: 0 });
+  const [pressed, setPressed] = useState(false);
   const touched = useRef(false);
   const [flip] = useState(() => new Animated.Value(1));
   const storageKey = '@trip_card_direction:' + trips.map(trip => trip.id).sort().join('|');
@@ -307,25 +308,32 @@ function TripCard({
     transform: [{ translateX: flip.interpolate({ inputRange: [0, 1], outputRange: [-14, 0] }) }],
   };
 
+  // The card's tap area is a layer under the content rather than its parent,
+  // so the way-back pill is not a button inside a button (invalid on the web).
   return (
-    <Pressable
-      testID={`start-${trip.id}`}
-      accessibilityRole="button"
-      accessibilityLabel={departures.length
-        ? t('startGoToWithDepartures', {
-          place: title, stop: stopName,
-          departures: departures.map(dep => `${dep.route.shortName} ${dep.time}`).join(', '),
-        })
-        : t('startGoTo', { place: title })}
-      onPress={() => onPick(trip)}
+    <View
       onLayout={event => {
         const { width, height } = event.nativeEvent.layout;
         if (width !== size.width || height !== size.height) setSize({ width, height });
       }}
-      style={({ pressed }) => [
+      style={[
         styles.card,
         { borderColor: alpha(accent, '55'), transform: [{ scale: pressed ? 0.985 : 1 }] },
       ]}>
+      <Pressable
+        testID={`start-${trip.id}`}
+        accessibilityRole="button"
+        accessibilityLabel={departures.length
+          ? t('startGoToWithDepartures', {
+            place: title, stop: stopName,
+            departures: departures.map(dep => `${dep.route.shortName} ${dep.time}`).join(', '),
+          })
+          : t('startGoTo', { place: title })}
+        onPress={() => onPick(trip)}
+        onPressIn={() => setPressed(true)}
+        onPressOut={() => setPressed(false)}
+        style={StyleSheet.absoluteFill}
+      />
       <View pointerEvents="none" style={[stylesStatic.wash, { backgroundColor: alpha(accent, '0D') }]} />
       {size.width ? (
         <RouteShapeBackdrop
@@ -337,9 +345,13 @@ function TripCard({
           height={Math.round(size.height - (other ? 44 : 0))}
         />
       ) : null}
-      <View style={styles.cardContent}>
-        <View style={styles.cardHeroRow}>
-          <Animated.View style={[styles.cardCopy, flipStyle]}>
+      <View style={styles.cardContent} pointerEvents="box-none">
+        <View style={styles.cardHeroRow} pointerEvents="box-none">
+          <Animated.View
+            pointerEvents="none"
+            accessibilityElementsHidden
+            importantForAccessibility="no-hide-descendants"
+            style={[styles.cardCopy, flipStyle]}>
             <Text style={[styles.cardTo, resolvedLanguage === 'ka' && styles.cardToGeorgian, { color: accent, fontFamily: DISPLAY }]}>
               {t('directionTo').trim()}
             </Text>
@@ -370,11 +382,15 @@ function TripCard({
             </Pressable>
           ) : null}
         </View>
-        <Animated.View style={flipStyle}>
+        <Animated.View
+          pointerEvents="none"
+          accessibilityElementsHidden
+          importantForAccessibility="no-hide-descendants"
+          style={flipStyle}>
           <CardSchedule departures={departures} overdue={overdue} stopName={stopName} trip={trip} />
         </Animated.View>
       </View>
-    </Pressable>
+    </View>
   );
 }
 

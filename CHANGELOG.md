@@ -74,6 +74,7 @@
 - Text on accent-coloured buttons (the direction switch, map tray actions, live bus badges) is readable in dark mode, and Settings switches show the right "on" colour.
 - Georgian countdowns and day headers no longer turn into capital (Mtavruli) letters, and Russian and Georgian notes in the time comparison wrap instead of being cut off.
 - With large system fonts the countdown in the departure list is no longer cut off.
+- On the web, the start screen trip card no longer nests the way-back button inside the card button, which is invalid HTML and raised errors in the browser.
 - The start screen clock updates as soon as you return to the app, and says "any minute" for a bus inside its window rather than "now".
 
 ### Infra
