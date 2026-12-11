@@ -42,6 +42,7 @@
 - Less storage writing during normal use: the TTC request log is saved in batches.
 
 ### Fixed
+- Old web links such as /explore redirect to the app over HTTPS instead of bouncing through plain HTTP.
 - Switching direction on the home screen no longer flashes the stop map white while it reloads.
 - When a bus's time passes without anything confirming it has gone, it turns into a short "380 due 18:22 · not confirmed — it may have passed, or it may still come" note above the next bus for 15 minutes, instead of disappearing as if it had left. On routes where the next bus comes within those 15 minutes the note is skipped. The start screen keeps such a bus on its second line instead of quietly moving on to the next one.
 - When TTC data goes stale or drops a bus, its last live time is kept: an early bus stays early and a late one stays expected, instead of snapping back to the timetable.

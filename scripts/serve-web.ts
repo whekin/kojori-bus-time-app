@@ -62,7 +62,11 @@ const server = Bun.serve({
     // Web builds cached before the move still call the proxy at the root.
     if (pathname === '/ttc') return forwardToApp(request, url, '/ttc');
     if (LEGACY_APP_PAGES.has(pathname.replace(/\/$/, ''))) {
-      return Response.redirect(new URL(`${BASE}${pathname.replace(/\/$/, '')}${url.search}`, url), 301);
+      // Relative, so the redirect keeps the scheme the proxy in front of us serves (HTTPS).
+      return new Response(null, {
+        status: 301,
+        headers: { Location: `${BASE}${pathname.replace(/\/$/, '')}${url.search}` },
+      });
     }
     if (pathname === '/sw.js') {
       // Replaces the worker that used to serve the app at `/` (see site/sw.js).
