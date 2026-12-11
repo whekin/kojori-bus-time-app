@@ -15,6 +15,7 @@ import { GestureHandlerRootView } from 'react-native-gesture-handler';
 
 import { AnimatedSplashOverlay, AppReveal } from '@/components/animated-icon';
 import AppTabs from '@/components/app-tabs';
+import { useAutoRotation } from '@/hooks/use-auto-rotation';
 import { StartScreen } from '@/components/start-screen';
 import { TripEditor } from '@/components/trip-editor';
 import { UsageReporter } from '@/components/usage-reporter';
@@ -41,6 +42,7 @@ const queryClient = new QueryClient({
 const SMART_TRIP_GRACE_MS = 1800;
 
 function AppReady() {
+  useAutoRotation();
   const { isLoaded: settingsLoaded, settings } = useSettings();
   const { isLoaded: tripsLoaded, state, select } = useFavorites();
   // Native bundles the icon font; the web downloads it, and drawing before it

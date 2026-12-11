@@ -22,7 +22,8 @@ import {
   type PeriodsByPattern,
   type TimetableRow,
 } from "@/components/timetable-rows";
-import { alpha, BottomTabInset, type AppColors } from "@/constants/theme";
+import { alpha, type AppColors } from "@/constants/theme";
+import { useBottomTabInset } from "@/hooks/use-layout";
 import { useAppColors } from "@/hooks/use-app-colors";
 import { useClosestTripStop } from "@/hooks/use-closest-stop";
 import { useI18n } from "@/hooks/use-i18n";
@@ -216,12 +217,13 @@ function NoTrip() {
   const copy = useTransitCopy();
   const { openEditor } = useTripUi();
   const insets = useSafeAreaInsets();
+  const tabInset = useBottomTabInset();
   return (
     <View
       style={[
         styles.screen,
         styles.noTrip,
-        { paddingTop: insets.top, paddingBottom: insets.bottom + BottomTabInset },
+        { paddingTop: insets.top, paddingBottom: insets.bottom + tabInset },
       ]}
     >
       <MaterialCommunityIcons
@@ -262,6 +264,7 @@ export default function TimetableScreen({
     useI18n();
   const copy = useTransitCopy();
   const insets = useSafeAreaInsets();
+  const tabInset = useBottomTabInset();
   const { selected: trip, setStop } = useFavorites();
   const stopNames = useStopNames();
   const [routeFilter, setRouteFilter] = useState<string | null>(null);
@@ -364,7 +367,7 @@ export default function TimetableScreen({
         showsVerticalScrollIndicator={false}
         contentContainerStyle={[
           styles.listContent,
-          { paddingBottom: insets.bottom + BottomTabInset + 24 },
+          { paddingBottom: insets.bottom + tabInset + 24 },
         ]}
       >
           <View>

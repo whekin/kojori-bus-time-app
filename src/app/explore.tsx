@@ -2,7 +2,7 @@ import MaterialCommunityIcons from '@expo/vector-icons/MaterialCommunityIcons';
 import { useQueries, useQueryClient } from '@tanstack/react-query';
 import * as Location from 'expo-location';
 import React, { useEffect, useMemo, useRef, useState } from 'react';
-import { Animated, BackHandler, Easing, Linking, Platform, Pressable, StyleSheet, Text, useWindowDimensions, View, type StyleProp, type ViewStyle } from 'react-native';
+import { Animated, BackHandler, Easing, Linking, Platform, Pressable, StyleSheet, Text, View, type StyleProp, type ViewStyle } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { MapEmptyState } from '@/components/map-empty-state';
@@ -22,7 +22,8 @@ import {
 import { TripSwitch } from '@/components/stop-selector';
 import { TtcStatusChip } from '@/components/ttc-status-banner';
 import { getCuratedStopIds } from '@/constants/curated-stops';
-import { alpha, BottomTabInset } from '@/constants/theme';
+import { alpha } from '@/constants/theme';
+import { useBottomTabInset, useScreenSize } from '@/hooks/use-layout';
 import { useAppColors, useResolvedAppThemeMode } from '@/hooks/use-app-colors';
 import { useI18n } from '@/hooks/use-i18n';
 import { useMapFocus } from '@/hooks/use-map-focus';
@@ -1026,8 +1027,10 @@ export default function ExploreScreen({
   const { t, ttcLocale, localizedStopName, resolvedLanguage } = useI18n();
   const reduceMotion = useReducedMotion();
   const styles = useMemo(() => createStyles(colors), [colors]);
-  const { width: windowWidth, height: windowHeight } = useWindowDimensions();
+  // The map pane, which on wide screens sits beside the side panel.
+  const { width: windowWidth, height: windowHeight } = useScreenSize();
   const insets = useSafeAreaInsets();
+  const tabInset = useBottomTabInset();
   const mapRef = useRef<GeoMapRef>(null);
   const queryClient = useQueryClient();
   const {
@@ -1107,7 +1110,7 @@ export default function ExploreScreen({
     [allRoutePoints, isKojoriTrip],
   );
   // Fixed at mount: later camera moves go through the map ref. The map fills
-  // the window, so the window frames the first camera exactly.
+  // its pane, so the pane frames the first camera exactly.
   const [initialCamera] = useState(() =>
     initialCameraFor(allRoutePoints, isKojoriTrip, { width: windowWidth, height: windowHeight }),
   );
@@ -1709,7 +1712,7 @@ export default function ExploreScreen({
         mapStyle={mapStyleFor(resolvedThemeMode, resolvedLanguage)}
         initialCamera={initialCamera}
         minZoom={MAP_MIN_ZOOM}
-        attributionBottomInset={insets.bottom + BottomTabInset}
+        attributionBottomInset={insets.bottom + tabInset}
         onReady={() => {
           setMapReady(true);
           setMapTimedOut(false);
@@ -1834,7 +1837,7 @@ export default function ExploreScreen({
         accessibilityState={{ busy: isLocating, disabled: isLocating }}
         style={[
           styles.locateButton,
-          { bottom: insets.bottom + BottomTabInset + 24 },
+          { bottom: insets.bottom + tabInset + 24 },
           isLocating && styles.locateButtonActive,
           { transform: [{ translateY: locateButtonLift }] },
         ]}
@@ -1852,7 +1855,7 @@ export default function ExploreScreen({
           key={`location-message-${visibleLocationMessage.text}`}
           visible
           reduceMotion={reduceMotion}
-          style={[styles.bottomPillContainer, { bottom: insets.bottom + BottomTabInset + 18 }]}>
+          style={[styles.bottomPillContainer, { bottom: insets.bottom + tabInset + 18 }]}>
           {visibleLocationMessage.opensSettings ? (
             <Pressable
               accessibilityRole="button"
@@ -1876,7 +1879,7 @@ export default function ExploreScreen({
           key={`focused-stop-tray-${trayStop.id}-${trayStop.requestedAt}`}
           visible={Boolean(focusedStop)}
           reduceMotion={reduceMotion}
-          style={[styles.focusedStopTrayWrap, { bottom: insets.bottom + BottomTabInset + 18 }]}>
+          style={[styles.focusedStopTrayWrap, { bottom: insets.bottom + tabInset + 18 }]}>
           <View
             style={[
               styles.focusedStopTray,

@@ -2,7 +2,7 @@ import * as Linking from "expo-linking";
 import MaterialCommunityIcons from "@expo/vector-icons/MaterialCommunityIcons";
 import PagerView from "react-native-pager-view";
 import React, { useCallback, useEffect, useRef, useState } from "react";
-import { BackHandler, Platform, Pressable, StyleSheet, View } from "react-native";
+import { BackHandler, Platform, Pressable, StyleSheet, useWindowDimensions, View } from "react-native";
 import Svg, { Defs, LinearGradient, Rect, Stop } from "react-native-svg";
 import Animated, {
   interpolateColor,
@@ -16,13 +16,15 @@ import Animated, {
 } from "react-native-reanimated";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 
-import { alpha, type AppColors } from "@/constants/theme";
+import { alpha, BottomTabInset, type AppColors } from "@/constants/theme";
+import { mapAlwaysShown as mapShownFor, paneFrame, paneShown, TabRail } from "@/components/tab-rail";
 import ExploreScreen from "@/app/explore";
 import HomeScreen from "@/app/index";
 import SettingsScreen from "@/app/settings";
 import TimetableScreen from "@/app/timetable";
 import { useAppColors } from "@/hooks/use-app-colors";
 import { useI18n } from "@/hooks/use-i18n";
+import { layoutClassFor, ScreenSizeProvider, TabChromeProvider } from "@/hooks/use-layout";
 import { MapFocusProvider } from "@/hooks/use-map-focus";
 import { useReducedMotion } from "@/hooks/use-reduced-motion";
 import { TabNavProvider, type TabRoute } from "@/hooks/use-tab-nav";
@@ -203,6 +205,12 @@ export default function AppTabs({
   const C = useAppColors();
   const styles = React.useMemo(() => createStyles(C), [C]);
   const insets = useSafeAreaInsets();
+  const window = useWindowDimensions();
+  // Tablets and unfolded foldables get a side rail and fixed panes instead of
+  // the swipe pager; wide ones keep the live map beside the open tab.
+  const layout = layoutClassFor(window.width);
+  const hasRail = layout !== "compact";
+  const mapAlwaysShown = mapShownFor(layout);
   const pagerRef = useRef<PagerView>(null);
   const [activeIndex, setActiveIndex] = useState(0);
   const [settingsSubmenuOpen, setSettingsSubmenuOpen] = useState(false);
@@ -268,8 +276,10 @@ export default function AppTabs({
     };
   }, [deferInactiveTabs, mountTab]);
 
+  if (mapAlwaysShown && !mountedIndexes.has(1)) mountTab(1);
+
   useEffect(() => {
-    const shouldSuspend = activeIndex === 3;
+    const shouldSuspend = activeIndex === 3 && !mapAlwaysShown;
     if (shouldSuspend === mapSuspended) return;
 
     // Opening the map itself already skips the page animation, so remount the
@@ -288,7 +298,7 @@ export default function AppTabs({
       clearTimeout(timeout);
       idleTask?.cancel();
     };
-  }, [activeIndex, mapSuspended]);
+  }, [activeIndex, mapAlwaysShown, mapSuspended]);
 
   const switchToTabIndex = useCallback((
     nextIndex: number,
@@ -297,6 +307,19 @@ export default function AppTabs({
     if (nextIndex < 0 || nextIndex >= TAB_ROUTES.length || nextIndex === activeIndex) return;
 
     const recordHistory = options.recordHistory ?? true;
+    if (hasRail) {
+      // Fixed panes: no page animation, only the visible pane changes.
+      mountTab(nextIndex);
+      pagerProgress.value = nextIndex;
+      if (recordHistory) {
+        tabHistoryRef.current = [
+          ...tabHistoryRef.current.filter((index) => index !== nextIndex),
+          nextIndex,
+        ];
+      }
+      setActiveIndex(nextIndex);
+      return;
+    }
     const involvesNativeMap = activeIndex === 1 || nextIndex === 1;
     const shouldJumpDirectly =
       reduceMotion || involvesNativeMap || Math.abs(nextIndex - activeIndex) > 1;
@@ -323,7 +346,7 @@ export default function AppTabs({
     }
 
     pagerRef.current?.setPage(nextIndex);
-  }, [activeIndex, mountTab, navProgressTiming, pagerProgress, reduceMotion]);
+  }, [activeIndex, hasRail, mountTab, navProgressTiming, pagerProgress, reduceMotion]);
 
   const navigateToTab = useCallback(
     (route: TabRoute) => {
@@ -352,7 +375,7 @@ export default function AppTabs({
         // focused map stop) goes first. This handler re-registers on every tab
         // switch, so it can sit above theirs; step aside instead of leaving.
         if (activeIndex === 3 && settingsSubmenuOpen) return false;
-        if (activeIndex === 1 && exploreStopFocused) return false;
+        if ((activeIndex === 1 || mapAlwaysShown) && exploreStopFocused) return false;
 
         const history = tabHistoryRef.current;
 
@@ -383,6 +406,7 @@ export default function AppTabs({
     activeIndex,
     backEnabled,
     exploreStopFocused,
+    mapAlwaysShown,
     onRequestDirectionPicker,
     settingsSubmenuOpen,
     switchToTabIndex,
@@ -397,7 +421,8 @@ export default function AppTabs({
     <AnimatedPagerView
       ref={pagerRef}
       style={styles.pager}
-      initialPage={0}
+      // Coming back from the rail layout, the pager opens on the tab that was open.
+      initialPage={activeIndex}
       offscreenPageLimit={3}
       overScrollMode="never"
       scrollEnabled={!(Platform.OS === 'ios' && activeIndex === 3 && settingsSubmenuOpen)}
@@ -451,9 +476,61 @@ export default function AppTabs({
     </AnimatedPagerView>
   );
 
+  const activeRoute = TAB_ROUTES[activeIndex] ?? "index";
+
+  function railScreen(route: TabRoute) {
+    const shown = paneShown(layout, route, activeRoute);
+    switch (route) {
+      case "index":
+        return <MemoHomeScreen isActive={shown} />;
+      case "explore":
+        return (
+          <MemoExploreScreen
+            isActive={shown}
+            suspendNativeMap={mapSuspended}
+            onStopFocusChange={setExploreStopFocused}
+          />
+        );
+      case "timetable":
+        return <MemoTimetableScreen isActive={shown} />;
+      case "settings":
+        return <MemoSettingsScreen isActive={shown} onSubmenuChange={setSettingsSubmenuOpen} />;
+    }
+  }
+
+  const panes = TAB_ROUTES.map((route, index) => {
+    if (!mountedIndexes.has(index)) return null;
+    const frame = paneFrame(layout, route, activeRoute, window, C, insets);
+    const shown = paneShown(layout, route, activeRoute);
+    return (
+      <View
+        key={route}
+        style={[frame.style, !shown && styles.hiddenPane]}
+        pointerEvents={shown ? "auto" : "none"}
+        importantForAccessibility={shown ? "auto" : "no-hide-descendants"}>
+        <View style={[styles.paneInner, frame.size && { maxWidth: frame.size.width }]}>
+          <ScreenSizeProvider value={frame.size}>{railScreen(route)}</ScreenSizeProvider>
+        </View>
+      </View>
+    );
+  });
+
   return (
     <MapFocusProvider>
       <TabNavProvider value={navigateToTab}>
+        <TabChromeProvider value={{ bottomInset: hasRail ? 0 : BottomTabInset, mapBeside: mapAlwaysShown }}>
+        {hasRail ? (
+          <View style={styles.shell}>
+            {panes}
+            <TabRail
+              tabs={tabs}
+              activeRoute={activeRoute}
+              topInset={insets.top}
+              leftInset={insets.left}
+              onSelect={navigateToTab}
+            />
+          </View>
+        ) : (
         <View style={styles.shell}>
           <View style={styles.pagerTarget}>{pager}</View>
 
@@ -490,6 +567,8 @@ export default function AppTabs({
             </View>
           </View>
         </View>
+        )}
+        </TabChromeProvider>
       </TabNavProvider>
     </MapFocusProvider>
   );
@@ -498,6 +577,10 @@ export default function AppTabs({
 function createStyles(C: AppColors) {
   return StyleSheet.create({
     shell: { flex: 1, backgroundColor: C.bg },
+    // Invisible but mounted: display none would tear down native views such
+    // as the map and lose their camera and scroll positions.
+    hiddenPane: { opacity: 0, zIndex: -1 },
+    paneInner: { flex: 1, width: "100%" },
     pagerTarget: { flex: 1 },
     pager: { flex: 1 },
     page: { flex: 1 },

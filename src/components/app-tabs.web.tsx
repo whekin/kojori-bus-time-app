@@ -1,7 +1,7 @@
 import MaterialCommunityIcons from "@expo/vector-icons/MaterialCommunityIcons";
 import { usePathname, useRouter } from "expo-router";
 import React, { useEffect, useState } from "react";
-import { Pressable, StyleSheet, View } from "react-native";
+import { Pressable, StyleSheet, useWindowDimensions, View } from "react-native";
 import Svg, { Defs, LinearGradient, Rect, Stop } from "react-native-svg";
 import Animated, {
   interpolateColor,
@@ -17,12 +17,14 @@ import ExploreScreen from "@/app/explore";
 import HomeScreen from "@/app/index";
 import SettingsScreen from "@/app/settings";
 import TimetableScreen from "@/app/timetable";
-import { alpha, MaxContentWidth, type AppColors } from "@/constants/theme";
+import { alpha, BottomTabInset, MaxContentWidth, type AppColors } from "@/constants/theme";
 import { useAppColors } from "@/hooks/use-app-colors";
 import { useI18n } from "@/hooks/use-i18n";
+import { layoutClassFor, ScreenSizeProvider, TabChromeProvider } from "@/hooks/use-layout";
 import { MapFocusProvider } from "@/hooks/use-map-focus";
 import { useReducedMotion } from "@/hooks/use-reduced-motion";
 import { TabNavProvider, type TabRoute } from "@/hooks/use-tab-nav";
+import { mapAlwaysShown as mapShownFor, paneFrame, paneShown, TabRail } from "@/components/tab-rail";
 import { scheduleIdleTask } from "@/utils/idle-task";
 
 const ROUTES: TabRoute[] = ["index", "explore", "timetable", "settings"];
@@ -70,9 +72,14 @@ export default function AppTabs({
   const activeRoute = routeForPath(pathname);
   const activeIndex = ROUTES.indexOf(activeRoute);
   const progress = useSharedValue(activeIndex);
+  const window = useWindowDimensions();
+  const layout = layoutClassFor(window.width);
+  const hasRail = layout !== "compact";
+  const mapAlwaysShown = mapShownFor(layout);
   const [mounted, setMounted] = useState<ReadonlySet<TabRoute>>(() => new Set([activeRoute]));
 
   if (!mounted.has(activeRoute)) setMounted(new Set([...mounted, activeRoute]));
+  if (mapAlwaysShown && !mounted.has("explore")) setMounted(new Set([...mounted, "explore"]));
 
   useEffect(() => {
     if (deferInactiveTabs) return;
@@ -106,8 +113,12 @@ export default function AppTabs({
     { route: "settings", title: t("tabsSettings"), icon: "cog" },
   ] as const;
 
+  function isShown(route: TabRoute) {
+    return paneShown(layout, route, activeRoute);
+  }
+
   function screenFor(route: TabRoute) {
-    const isActive = route === activeRoute;
+    const isActive = isShown(route);
     switch (route) {
       case "index":
         return <HomeScreen isActive={isActive} />;
@@ -123,15 +134,25 @@ export default function AppTabs({
   return (
     <MapFocusProvider>
       <TabNavProvider value={navigate}>
+        <TabChromeProvider value={{ bottomInset: hasRail ? 0 : BottomTabInset, mapBeside: mapAlwaysShown }}>
         <View style={styles.root}>
-          {ROUTES.filter(route => mounted.has(route)).map(route => (
-            <View
-              key={route}
-              style={[styles.page, route !== activeRoute && styles.hidden]}
-              aria-hidden={route !== activeRoute}>
-              {screenFor(route)}
-            </View>
-          ))}
+          {ROUTES.filter(route => mounted.has(route)).map(route => {
+            // The same tree in every layout, so a resize never remounts a screen.
+            const frame = paneFrame(layout, route, activeRoute, window, colors, insets);
+            return (
+              <View
+                key={route}
+                style={[frame.style, !isShown(route) && styles.hidden]}
+                aria-hidden={!isShown(route)}>
+                <View style={[styles.pageInner, frame.size && { maxWidth: frame.size.width }]}>
+                  <ScreenSizeProvider value={frame.size}>{screenFor(route)}</ScreenSizeProvider>
+                </View>
+              </View>
+            );
+          })}
+          {hasRail ? (
+            <TabRail tabs={tabs} activeRoute={activeRoute} topInset={insets.top} leftInset={insets.left} onSelect={navigate} />
+          ) : (
           <View
             pointerEvents="box-none"
             style={[styles.navWrap, { paddingBottom: Math.max(insets.bottom, 10) }]}>
@@ -160,7 +181,9 @@ export default function AppTabs({
               ))}
             </View>
           </View>
+          )}
         </View>
+        </TabChromeProvider>
       </TabNavProvider>
     </MapFocusProvider>
   );
@@ -247,7 +270,7 @@ function createStyles(C: AppColors) {
   const dark = C.mode === "dark";
   return StyleSheet.create({
     root: { flex: 1, backgroundColor: C.bg },
-    page: { ...StyleSheet.absoluteFill },
+    pageInner: { flex: 1, width: "100%" },
     hidden: { display: "none" },
     navWrap: {
       position: "absolute",

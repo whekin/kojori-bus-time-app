@@ -23,7 +23,8 @@ import { PassedEarlyNotice } from "@/components/passed-early-card";
 import type { PassedEarlyCard } from "@/transit/passed-early";
 import { StopSelector } from "@/components/stop-selector";
 import { TtcStatusTopBar } from "@/components/ttc-status-top-bar";
-import { alpha, BottomTabInset, type AppColors } from "@/constants/theme";
+import { alpha, type AppColors } from "@/constants/theme";
+import { useBottomTabInset } from "@/hooks/use-layout";
 import { useAppColors } from "@/hooks/use-app-colors";
 import { useClosestTripStop } from "@/hooks/use-closest-stop";
 import { useI18n } from "@/hooks/use-i18n";
@@ -1026,6 +1027,7 @@ function TripDeparturesView({
   const stopNames = useStopNames();
   const { setStop } = useFavorites();
   const [isRefreshing, setIsRefreshing] = useState(false);
+  const tabInset = useBottomTabInset();
   const activeStopId = tripStopId(trip);
   const stops = tripStops(trip).map((stop) => ({
     ...stop,
@@ -1097,7 +1099,7 @@ function TripDeparturesView({
         style={styles.pageScroll}
         contentContainerStyle={[
           styles.pageScrollContent,
-          { paddingBottom: bottomInset + BottomTabInset + 24 },
+          { paddingBottom: bottomInset + tabInset + 24 },
         ]}
         showsVerticalScrollIndicator={false}
         refreshControl={
@@ -1185,11 +1187,12 @@ function NoTrips({ bottomInset }: { bottomInset: number }) {
   const styles = useHomeStyles();
   const copy = useTransitCopy();
   const { openEditor } = useTripUi();
+  const tabInset = useBottomTabInset();
   return (
     <View
       style={[
         styles.noTrips,
-        { paddingBottom: bottomInset + BottomTabInset + 24 },
+        { paddingBottom: bottomInset + tabInset + 24 },
       ]}
     >
       <View

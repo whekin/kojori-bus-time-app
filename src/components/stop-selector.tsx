@@ -15,6 +15,7 @@ import { StopMapPicker } from '@/components/stop-map-picker';
 import { alpha, Fonts, Spacing } from '@/constants/theme';
 import { useAppColors } from '@/hooks/use-app-colors';
 import { useI18n } from '@/hooks/use-i18n';
+import { useMapBeside } from '@/hooks/use-layout';
 import { useMapFocus } from '@/hooks/use-map-focus';
 import { useTabNav, type TabRoute } from '@/hooks/use-tab-nav';
 import { useFavorites } from '@/transit/favorites';
@@ -205,12 +206,19 @@ export function StopSelector({
   const { requestStopFocus } = useMapFocus();
   const navigateToTab = useTabNav();
   const resolvedLabel = label ?? t('stopBoarding');
+  const mapBeside = useMapBeside();
 
   const activeStop = stops.find(stop => stop.id === activeStopId) ?? stops[0];
 
   if (!activeStop) return null;
 
   function handleOpenFullMap() {
+    // The map beside the panel picks up the focus without leaving the tab, so
+    // there is no tab to go back to.
+    if (mapBeside) {
+      requestStopFocus(activeStop, tripId);
+      return;
+    }
     requestStopFocus(activeStop, tripId, { returnRoute: mapReturnRoute });
     navigateToTab?.('explore');
   }
@@ -235,7 +243,8 @@ export function StopSelector({
     stop => typeof stop.lat === 'number' && typeof stop.lon === 'number',
   );
 
-  if (!hasGeometry) {
+  // Beside the live map the stop is chosen from chips and shown on the big map.
+  if (!hasGeometry || mapBeside) {
     return (
       <View style={styles.fallbackStack}>
       {showDirectionSwitch ? <TripSwitch accentColor={accentColor} compact style={styles.fallbackSwitch} /> : null}

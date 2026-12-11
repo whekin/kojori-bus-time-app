@@ -3,6 +3,7 @@
 ## [UNRELEASED]
 
 ### New
+- Tablets, unfolded foldables and desktop browsers get their own layout: a side rail replaces the bottom tab bar, and on wide screens the live map stays beside Departures, Timetable or Settings, with the boarding stop picked from chips instead of a second small map. Tablets and unfolded foldables now follow the device's rotation; phones stay in portrait.
 - Follow any TTC bus, metro or cable-car route, not just 380 and 316.
 - A trip is one or more routes heading the same way, boarded at any of your saved stops; Departures, Map and Timetable show the trip you picked exactly as they showed Kojori before. Adding a trip takes three taps: route, direction, boarding stop (nearest stops first). The app then suggests other routes from that stop going the same way and offers to add the way back.
 - The app is now called **Gzaap** ("Gzaap — Tbilisi Bus Times" in the store and browser), since it follows any TTC route rather than only Kojori. Your trips, widgets and settings carry over unchanged.

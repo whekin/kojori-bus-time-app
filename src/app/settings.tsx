@@ -17,7 +17,6 @@ import {
   ScrollView,
   StyleSheet,
   Text,
-  useWindowDimensions,
   View,
 } from 'react-native';
 import { Carousel, type CarouselRef } from 'react-native-reanimated-carousel';
@@ -30,7 +29,6 @@ import { SettingsTripsCard, useTripCountLabel } from '@/components/settings-trip
 import {
   alpha,
   APP_PALETTES,
-  BottomTabInset,
   MaxContentWidth,
   getAppColors,
   type AppColors,
@@ -39,6 +37,7 @@ import {
 } from '@/constants/theme';
 import { useAppColors, useResolvedAppThemeMode } from '@/hooks/use-app-colors';
 import { useI18n, type TranslationKey } from '@/hooks/use-i18n';
+import { useBottomTabInset, useScreenSize } from '@/hooks/use-layout';
 import { useLocation, type LocationErrorCode } from '@/hooks/use-location';
 import { useSettings, type LaunchBehavior, type TtcHealthDemo } from '@/hooks/use-settings';
 import { useTtcQueryLogSnapshot } from '@/hooks/use-ttc-query-log';
@@ -462,7 +461,7 @@ function DataRefreshCard({
 }) {
   const { colors, styles } = useStyles();
   const { t, formatDuration, resolvedLanguage } = useI18n();
-  const { width } = useWindowDimensions();
+  const { width } = useScreenSize();
   const refreshBusy = status.status === 'warming' || refreshingDataset !== null;
   const weeklyDue = isWeeklyRefreshDue(status.lastSyncAt);
   const completedSteps = status.status === 'warming' ? status.completedSteps : 0;
@@ -810,7 +809,8 @@ export default function SettingsScreen({ isActive = true, onSubmenuChange }: {
   onSubmenuChange?: (open: boolean) => void;
 }) {
   const insets = useSafeAreaInsets();
-  const { width: windowWidth } = useWindowDimensions();
+  const { width: windowWidth } = useScreenSize();
+  const tabInset = useBottomTabInset();
   const [availableWidth, setAvailableWidth] = useState(windowWidth);
   const { colors, styles } = useStyles();
   const resolvedThemeMode = useResolvedAppThemeMode();
@@ -1349,7 +1349,7 @@ export default function SettingsScreen({ isActive = true, onSubmenuChange }: {
         style={styles.scroll}
         contentContainerStyle={[styles.scrollContent, styles.contentColumn, {
           maxWidth: columnWidth,
-          paddingBottom: insets.bottom + BottomTabInset + 32,
+          paddingBottom: insets.bottom + tabInset + 32,
         }]}
         showsVerticalScrollIndicator={false}>
         {activeSection === null ? (

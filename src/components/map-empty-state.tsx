@@ -3,7 +3,8 @@ import React from 'react';
 import { Pressable, StyleSheet, Text, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
-import { alpha, BottomTabInset, Fonts } from '@/constants/theme';
+import { alpha, Fonts } from '@/constants/theme';
+import { useBottomTabInset } from '@/hooks/use-layout';
 import { useAppColors } from '@/hooks/use-app-colors';
 import { useTransitCopy } from '@/transit/copy';
 import { useFavorites } from '@/transit/favorites';
@@ -16,6 +17,7 @@ export function MapEmptyState() {
   const styles = getStyles(colors);
   const copy = useTransitCopy();
   const insets = useSafeAreaInsets();
+  const tabInset = useBottomTabInset();
   const { state } = useFavorites();
   const { openEditor, openPicker } = useTripUi();
   const hasTrips = state.favorites.length > 0;
@@ -25,7 +27,7 @@ export function MapEmptyState() {
     <View
       style={[
         styles.screen,
-        { paddingTop: insets.top + 24, paddingBottom: insets.bottom + BottomTabInset + 24 },
+        { paddingTop: insets.top + 24, paddingBottom: insets.bottom + tabInset + 24 },
       ]}>
       <View style={styles.content}>
         <View style={[styles.iconWrap, { backgroundColor: alpha(colors.primary, '14') }]}>
