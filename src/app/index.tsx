@@ -99,6 +99,9 @@ type DepartureServiceBoundary = {
   nextDepartureIsFinal: boolean;
 };
 
+/** A bus standing at the first stop this long before departure is likely the next one's. */
+const START_WAIT_MINUTES = 20;
+
 /** Windows narrower than this read as a single time. */
 const RANGE_MIN_MS = 2 * 60_000;
 
@@ -741,6 +744,7 @@ function NextCard({
   firstBusTitle,
   approach,
   passed,
+  start,
 }: {
   dep: Departure | undefined;
   trip: Favorite;
@@ -752,6 +756,8 @@ function NextCard({
   /** Vehicles heading to this departure's stop, closest first. */
   approach: ApproachingVehicle[];
   passed: PassedEarlyCard[];
+  /** Set when the departure's route starts at the boarding stop. */
+  start: { waitingVehicleId: string | null } | null;
 }) {
   const colors = useAppColors();
   const styles = useHomeStyles();
@@ -771,6 +777,7 @@ function NextCard({
           firstBusTitle={firstBusTitle}
           approach={approach}
           passed={[]}
+          start={start}
         />
       </>
     );
@@ -788,8 +795,16 @@ function NextCard({
   const busColor = routeColor(dep.route.id, colors, trip);
   const highlightColor = busColor;
   const isLiveDeparture = dep.live === true;
-  const statusColor = dep.live ? colors.live : colors.textDim;
-  const statusPillStyle = dep.live
+  // Where the route starts, buses leave by the timetable: it is the time to
+  // go by, not a fallback for missing live data.
+  const fromStart = start != null && dep.basis === "timetable";
+  // TTC often shows the bus only in its last minutes at the stop, so only its
+  // presence is news. A bus standing there long before is likely the one after.
+  const waitingHere =
+    start?.waitingVehicleId != null && !dep.live && dep.minsUntil <= START_WAIT_MINUTES;
+  const pillLive = dep.live || waitingHere;
+  const statusColor = pillLive ? colors.live : colors.textDim;
+  const statusPillStyle = pillLive
     ? {
         backgroundColor: alpha(colors.live, "14"),
         borderColor: alpha(colors.live, "38"),
@@ -808,12 +823,15 @@ function NextCard({
         ? t("homeSourceTtcLive")
         : dep.basis === "typical"
           ? t("homeBasisUsual")
-          : null;
+          : waitingHere
+            ? t("homeBusAtStart")
+            : null;
   const countdownLabel = riderCountdownLabel(dep, t, formatDuration, formatRelativeDuration);
   const countdownParts = splitCountdownLabel(countdownLabel);
   // "≈" only qualifies a single future value, never "any minute" or a range.
   const showsApprox =
     dep.basis !== "typical" &&
+    !fromStart &&
     dep.phase === "upcoming" &&
     dep.minsUntil >= 1 &&
     !(dep.toTime && dep.minsUntilEnd - dep.minsUntil >= 2 && dep.minsUntilEnd < 60);
@@ -883,7 +901,7 @@ function NextCard({
             </View>
             {basisLabel ? (
               <View style={[styles.nextStatusPill, statusPillStyle]}>
-                {dep.live ? <LiveDot color={statusColor} /> : null}
+                {pillLive ? <LiveDot color={statusColor} /> : null}
                 <Text style={[styles.nextStatusText, { color: statusColor }]} numberOfLines={1}>
                   {basisLabel}
                 </Text>
@@ -953,7 +971,11 @@ function NextCard({
                   scheduledLine
                 ) : (
                   <Text style={[styles.nextMetaStatus, styles.nextMetaLabel]} numberOfLines={1}>
-                    {dep.basis === "typical" ? t("homeUsualTime") : t("homeNoLiveData")}
+                    {dep.basis === "typical"
+                      ? t("homeUsualTime")
+                      : fromStart
+                        ? t("homeFirstStop")
+                        : t("homeNoLiveData")}
                   </Text>
                 )}
               </>
@@ -1112,6 +1134,7 @@ function TripDeparturesView({
           {/* With no schedule at all, "no more buses today" would be a guess; the banner says what happened. */}
           {isError && !next ? null : (
             <NextCard
+              key={trip.id}
               dep={next}
               trip={trip}
               accentColor={accentColor}
@@ -1120,6 +1143,7 @@ function TripDeparturesView({
               firstBusTitle={firstBus}
               approach={next ? nextApproach : []}
               passed={data.passedEarlyCards}
+              start={next ? data.starts[next.boardingKey] ?? null : null}
             />
           )}
         </View>
@@ -1290,8 +1314,9 @@ export default function HomeScreen({
     <View style={[styles.screen, { paddingTop: insets.top }]}>
       <TtcStatusTopBar />
       {selected ? (
+        // No key per trip: remounting would reload the stop map from a blank
+        // white frame on every direction switch. Per-card state is keyed below.
         <TripDeparturesView
-          key={selected.id}
           trip={selected}
           isActive={isActive}
           bottomInset={insets.bottom}

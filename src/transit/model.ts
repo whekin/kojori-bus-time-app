@@ -140,6 +140,54 @@ export function approachingVehicles(
   return [...found.values()].sort((a, b) => a.stopsAway - b.stopsAway);
 }
 
+/** The boarding stop is the first stop of today's timetable for its pattern. */
+export function startsAtBoarding(
+  boarding: Boarding,
+  periods: SchedulePeriod[],
+  now: number,
+) {
+  const { period } = periodForDate(periods, transitDate(now));
+  if (!period?.stops.length) return false;
+  const resolve = (id: string) =>
+    requiresVehicleEvidence(boarding) && id === "1:2994" ? "1:3932" : id;
+  return resolve(period.stops[0]!.id) === resolve(boarding.stop.id);
+}
+
+/** Close enough to the first stop to be standing at it rather than driving past. */
+const WAITING_RADIUS_M = 150;
+
+/**
+ * A bus standing at the first stop of its pattern, ready to start: TTC places
+ * it on this pattern, still before or at its second stop, and it sits within a
+ * short walk of the boarding stop. TTC often shows the bus only in the last
+ * minutes, so its absence says nothing.
+ */
+export function vehicleWaitingAtStart(
+  boarding: Boarding,
+  periods: SchedulePeriod[],
+  positions: Pick<VehiclePosition, "vehicleId" | "nextStopId" | "lat" | "lon">[],
+  now: number,
+): string | null {
+  const { lat, lon } = boarding.stop;
+  if (lat == null || lon == null || !startsAtBoarding(boarding, periods, now)) return null;
+  const { period } = periodForDate(periods, transitDate(now));
+  const early = new Set(period!.stops.slice(0, 2).map((stop) => stop.id));
+  const waiting = positions.find(
+    (position) =>
+      Boolean(position.vehicleId) &&
+      early.has(position.nextStopId) &&
+      distanceMeters(lat, lon, position.lat, position.lon) <= WAITING_RADIUS_M,
+  );
+  return waiting?.vehicleId ?? null;
+}
+
+function distanceMeters(lat1: number, lon1: number, lat2: number, lon2: number) {
+  const toRad = Math.PI / 180;
+  const x = (lon2 - lon1) * toRad * Math.cos(((lat1 + lat2) / 2) * toRad);
+  const y = (lat2 - lat1) * toRad;
+  return Math.hypot(x, y) * 6_371_000;
+}
+
 /** The closest vehicle still heading to the boarding stop; see approachingVehicles. */
 export function approachingVehicle(
   boarding: Boarding,

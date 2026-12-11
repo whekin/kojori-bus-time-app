@@ -3,6 +3,8 @@ import { describe, expect, it } from "bun:test";
 import type { SchedulePeriod } from "@/services/ttc";
 import {
   approachingVehicle,
+  startsAtBoarding,
+  vehicleWaitingAtStart,
   boardingKey,
   departureWindow,
   nearbyFavorite,
@@ -271,6 +273,30 @@ describe("TTC calendars and live data", () => {
     // At the first stop a terminal wait and an approach look the same.
     expect(approachingVehicle(at("1:0"), [period], positions, now)).toBeNull();
     expect(approachingVehicle(at("1:3"), [period], [], now)).toBeNull();
+  });
+  it("spots a bus standing at the first stop, and only there", () => {
+    const period: SchedulePeriod = {
+      ...weekday,
+      stops: ["A", "B", "C"].map((name, i) => ({
+        id: `1:${i}`,
+        name,
+        position: i + 1,
+        arrivalTimes: "10:00",
+      })),
+    };
+    const now = Date.parse("2026-10-29T09:00:00+04:00");
+    const start = { ...boarding, stop: { id: "1:0", label: "A", lat: 41.7, lon: 44.8 } };
+    const middle = { ...boarding, stop: { id: "1:1", label: "B", lat: 41.71, lon: 44.81 } };
+    const atStart = { vehicleId: "bus", nextStopId: "1:1", lat: 41.7005, lon: 44.8005 };
+    expect(startsAtBoarding(start, [period], now)).toBe(true);
+    expect(startsAtBoarding(middle, [period], now)).toBe(false);
+    expect(vehicleWaitingAtStart(start, [period], [atStart], now)).toBe("bus");
+    // Far from the stop, or already past the second stop, it is on its way.
+    expect(vehicleWaitingAtStart(start, [period], [{ ...atStart, lat: 41.71 }], now)).toBeNull();
+    expect(vehicleWaitingAtStart(start, [period], [{ ...atStart, nextStopId: "1:2" }], now)).toBeNull();
+    expect(vehicleWaitingAtStart(middle, [period], [atStart], now)).toBeNull();
+    // Without the stop's coordinates there is no telling.
+    expect(vehicleWaitingAtStart({ ...start, stop: { id: "1:0", label: "A" } }, [period], [atStart], now)).toBeNull();
   });
   it("uses Tbilisi service dates even if the device runs in another timezone", () => {
     expect(transitDate(Date.parse("2026-10-30T21:00:00Z"))).toBe("2026-10-31");

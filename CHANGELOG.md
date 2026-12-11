@@ -16,6 +16,7 @@
 - Gzaap now counts how many people use it, anonymously: at most once a day the app reports that it was used (and once after a new install), with only the platform and app version, and the server keeps only daily, weekly, monthly and new-install totals. No id, location or trips are sent. Turn it off in Settings → About → Privacy; the privacy policy explains it.
 
 ### Improved
+- At the first stop of a route the next-bus card goes by the timetable: it says "first stop" instead of "no live data", drops the "≈", and shows "bus at the stop" when TTC sees the bus standing there within 20 minutes of its departure.
 - Departures shows whether the next bus is actually seen. When TTC tracks it, the card gives the minutes left in large type with a solid edge, plus a line of stops showing how many it still has to pass before yours and which stop it is driving to now. When there is only the timetable, the card shows the clock time in large type with a dashed edge, and the minutes read "≈ in 5 mins · no live data"; later rows show their countdown in a dimmer colour, and only buses that are seen get the live dot.
 - Departures no longer goes blank at night or late in the evening. Once the day's last buses are gone (or fewer than six are left), the list carries on with the next day's timetable under its own date heading, and the next-bus card shows the first bus with a countdown: "First bus today" after midnight, "First bus tomorrow" in the evening. This replaces the bare "No service from this stop today" card, which also called a 07:00 bus "tomorrow" when it was already past midnight, and the empty "Later" heading with nothing under it.
 - Calmer Departures layout: one plain sans-serif face for names (monospace only for times), filled route tags, a smaller stop map, and section labels without rules.
@@ -41,6 +42,7 @@
 - Less storage writing during normal use: the TTC request log is saved in batches.
 
 ### Fixed
+- Switching direction on the home screen no longer flashes the stop map white while it reloads.
 - When a bus's time passes without anything confirming it has gone, it turns into a short "380 due 18:22 · not confirmed — it may have passed, or it may still come" note above the next bus for 15 minutes, instead of disappearing as if it had left. On routes where the next bus comes within those 15 minutes the note is skipped. The start screen keeps such a bus on its second line instead of quietly moving on to the next one.
 - When TTC data goes stale or drops a bus, its last live time is kept: an early bus stays early and a late one stays expected, instead of snapping back to the timetable.
 - A bus running far behind its timetable shows up as live on its own trip while TTC tracks it, instead of being dropped or pinned to the next trip.

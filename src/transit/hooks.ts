@@ -20,8 +20,11 @@ import {
 import {
   activeBoardings,
   approachingVehicles,
+  startsAtBoarding,
+  vehicleWaitingAtStart,
   boardingKey,
   type ApproachingVehicle,
+  type Boarding,
   lookupStopId,
   mergeTransitArrivals,
   patternKey,
@@ -92,6 +95,14 @@ export function useFavoriteDepartures(
   const evidencePatterns = patterns.filter(requiresVehicleEvidence);
   const evidence = useQueries({
     queries: evidencePatterns.map((b) => positionsQuery(b, active, 30_000)),
+  });
+  // At a pattern's first stop the timetable is the time to go by; positions
+  // only tell whether the bus is already standing there.
+  const scheduleFor = (boarding: Boarding) =>
+    schedules[patterns.findIndex((b) => patternKey(b) === patternKey(boarding))]?.data ?? [];
+  const startBoardings = boardings.filter((b) => startsAtBoarding(b, scheduleFor(b), now));
+  const startPositions = useQueries({
+    queries: startBoardings.map((b) => positionsQuery(b, active, 30_000)),
   });
   const contexts = boardings
     .map((boarding) => {
@@ -269,10 +280,21 @@ export function useFavoriteDepartures(
   // Keyed by boarding, closest first; the card picks the vehicle its departure rests on.
   const approaches: Record<string, ApproachingVehicle[]> = {};
   for (const { boarding, approaching } of contexts) approaches[boardingKey(boarding)] = approaching;
+  // Keyed by boarding: the boarding stop is where the route starts, and the
+  // bus TTC shows standing there, if any.
+  const starts: Record<string, { waitingVehicleId: string | null }> = {};
+  startBoardings.forEach((boarding, index) => {
+    const query = startPositions[index];
+    const fresh = query?.data && !query.isError && now - query.dataUpdatedAt <= 90_000 ? query.data : [];
+    starts[boardingKey(boarding)] = {
+      waitingVehicleId: vehicleWaitingAtStart(boarding, scheduleFor(boarding), fresh, now),
+    };
+  });
   return {
     rows,
     overdue,
     approaches,
+    starts,
     passedEarlyCards,
     missingStops,
     loading: schedules.some((query) => query.isLoading),
@@ -285,7 +307,7 @@ export function useFavoriteDepartures(
       : 0,
     refresh: () =>
       Promise.all(
-        [...schedules, ...sourceQueries, ...evidence, ...typical.filter((_, i) => typicalBoardingEnabled(boardings[i])), ...(etaEnabled?eta.filter((_,i)=>etaPreviewBoardingEnabled(boardings[i])):[]), ...(passedEarlyEnabled ? passed.filter((_, i) => passedEarlyBoardingEnabled(boardings[i]) && requiresVehicleEvidence(boardings[i])) : [])].map((query) =>
+        [...schedules, ...sourceQueries, ...evidence, ...startPositions, ...typical.filter((_, i) => typicalBoardingEnabled(boardings[i])), ...(etaEnabled?eta.filter((_,i)=>etaPreviewBoardingEnabled(boardings[i])):[]), ...(passedEarlyEnabled ? passed.filter((_, i) => passedEarlyBoardingEnabled(boardings[i]) && requiresVehicleEvidence(boardings[i])) : [])].map((query) =>
           query.refetch(),
         ),
       ),
