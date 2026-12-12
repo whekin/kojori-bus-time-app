@@ -240,6 +240,58 @@ export const APP_PALETTES = {
   },
 } as const satisfies Record<string, AppPaletteDefinition>;
 
+/**
+ * Gzaap 2.0 has one look, taken from the illustrated map: paper and pine by day,
+ * dusk with lit windows in the dark. The palettes above only colour the widgets
+ * until those are redrawn.
+ */
+export const HILLSIDE: Record<AppResolvedThemeMode, AppColorTokens> = {
+  light: {
+    bg: '#FBF6EA',
+    surface: '#FFFDF7',
+    surfaceHigh: '#F3ECDB',
+    surfaceRaised: '#E9DFC9',
+    panel: '#F7F0E0',
+    panelHigh: '#EFE6D2',
+    border: '#E3DAC5',
+    borderStrong: '#CBBFA3',
+    text: '#143F38',
+    textDim: '#46645C',
+    textFaint: '#5F766D',
+    primary: '#CF4325',
+    route380: '#0D5C50',
+    route316: '#B8432A',
+    live: '#0D7A66',
+    warning: '#9A5A16',
+    error: '#A8323E',
+    sand: '#85551A',
+    rose: '#A13E54',
+    map: '#2F8C93',
+  },
+  dark: {
+    bg: '#171C33',
+    surface: '#222846',
+    surfaceHigh: '#2B3257',
+    surfaceRaised: '#363E66',
+    panel: '#1B2140',
+    panelHigh: '#252C4E',
+    border: '#3A4168',
+    borderStrong: '#545C88',
+    text: '#F6EAD9',
+    textDim: '#C6C2CE',
+    textFaint: '#A0A1BC',
+    primary: '#FF8A68',
+    route380: '#7FDCC2',
+    route316: '#FF9C7D',
+    live: '#7FE0C0',
+    warning: '#FFCF7D',
+    error: '#FF8F98',
+    sand: '#FFE0B0',
+    rose: '#FFB8C2',
+    map: '#7FB4DE',
+  },
+};
+
 export type AppPaletteId = keyof typeof APP_PALETTES;
 export type AppColors = AppColorTokens & {
   id: AppPaletteId;

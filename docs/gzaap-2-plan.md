@@ -1,0 +1,58 @@
+# Gzaap 2.0 plan
+
+Branch `feat/gzaap-2`. Started 2026-12-12. Ships as one big release together with everything unreleased on `main` since v2026.9.23. "2.0" is the public name; version numbers stay date-based.
+
+The artwork style is approved (2026-12-12): real map data rendered as a flat-shaded miniature. How it is made: [scene.md](agents/scene.md).
+
+## Decided
+
+- The boarding-stop map on Departures becomes an illustrated miniature of the real place. The rider recognises a stop by where it is, not by its name.
+- The scene covers 380 and 316. Trips on other routes get the same screen with the real map, recoloured to match.
+- One look replaces the four palettes: light, dark (evening) and New Year.
+- **The Map tab shows the same illustrated world** for 380 and 316. Riders who need directions get a button that opens the stop in Google Maps. Other routes keep the real map.
+- **Landmarks stay at their true positions.** Far ones (Azeula, Udzo, the TV tower) are small discoveries for whoever scrolls there.
+- No more HTML demos. Iterate in the app; judge artwork from rendered stills.
+- Stop names, first match wins: the rider's own name, our landmark name, the TTC name.
+- Browsing the scene never changes the departures. Only confirming a stop does.
+- Dragging does not change the stop being looked at either (2026-12-12): only a tap or the arrows do.
+
+## Defaults, open to change
+
+- **Artwork is made at build time.** A script in this repo builds the scene from map data (streets, river, building footprints, forest, hills) plus hand-made landmarks, and exports image tiles. No new native library, same result on Android, iOS and web. Measured size: 10.1 MB for the day version, 7.3 MB for evening, as AVIF.
+- **The scene is drawn as a 3D model at build time**, with flat, illustrated shading. Evening and winter are then new lighting and snow on the same model, not redrawn art.
+- **Drawn live on top:** route line, pins, buses, snow, lights. Reduced motion turns movement off.
+- **Buses and stops are models too**, lit by the same sun: the Isuzu Novociti Life in Tbilisi green and one family of signs, big for the rider's stop and small for the others (a separate shelter looked clumsy and went, 2026-12-12). The line's number and colour are on a tag under the bus, clear of the sign it stands at.
+- **Positions are true to the map.** Landmarks are enlarged, never moved. Buses and pins use the same projection as the tiles, so they always line up.
+- **The arrows** follow the route. 380 and 316 share their first 42 stops out of Tbilisi and split after Bakradze Street; only there does the rider choose a branch. With 56 stops on 380, dragging and tapping is the fast way to skip ahead.
+- **Confirming a stop that is not saved** adds it to the trip's saved stops.
+- **"Closest stop"** is one button. It moves the scene there and still asks to confirm.
+- **New Year mode** is a switch in Settings, offered from mid-December to mid-January.
+
+## Places to show
+
+Positions from OpenStreetMap; handmade models in `scripts/miniature/landmarks.js`.
+
+- Tbilisi: Liberty Square, Public Service Hall with its car park, flower market, Baratashvili Bridge, Bridge of Peace, Mother of Georgia, Narikala, churches.
+- Mtatsminda: TV tower, the park with its big wheel, funicular, carousels and Wishing Tree.
+- On the hill: Lost Hut, viewpoints and mapped paths. A trail network from the owner's GPX files comes later.
+- Kojori: fountain square, entry monument, Dormition monastery, Bioli, Udzo monastery with its wall, Azeula fortress, 1921 memorial.
+- Kiketi: Kiketi Farm.
+- **Road types matter.** The rider finds the stop by where the side road leaves the main one (Baratashvili Street and Iunkerta Street), so main roads, through streets and lanes keep clearly different widths.
+- Forest is planted only where the map has it, not as filler.
+
+## Steps
+
+1. **Artwork test.** Done, style approved.
+2. **Scene in the app.** Tiles, drag, pins, confirm and live buses on Departures, and the same world on the Map tab with place names, callouts, the tray and directions in Google Maps. Built; open: the owner's check on a real phone (smooth, lines up with the streets).
+3. **Departures redesign.** Stop, next bus, "stops away" and later buses around the scene. All existing states keep working: first stop, no live data, not confirmed, last bus, next day, offline, large text, three languages, tablet and desktop.
+4. **Stop names.** Landmark names in English, Georgian and Russian, starting from `src/constants/curated-stops.ts`; renaming; names shown in the timetable, map and widgets.
+5. **Full artwork.** The whole route, evening version, New Year version.
+6. **Rest of the app.** Start screen, timetable, map, settings, tab bar and widgets in the new look; remove the old palettes.
+7. **Release.** Device checks, store screenshots and texts, changelog, `bun release`.
+
+## Risks
+
+- Artwork quality decides whether this works, so it comes first.
+- Memory on older Android phones: load only the tiles near the view.
+- OpenStreetMap data needs visible credit. The height data (Mapzen Terrain Tiles, SRTM) asks for credit too: add it to Settings → About.
+- Kojori has a 380 loop that passes some streets twice; the scene must show which direction a stop serves.

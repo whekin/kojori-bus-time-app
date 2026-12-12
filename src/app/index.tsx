@@ -18,18 +18,21 @@ import {
 } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 
+import type { KojoriDirection } from "@/components/map-trip";
 import { OverdueNotice } from "@/components/overdue-notice";
 import { PassedEarlyNotice } from "@/components/passed-early-card";
 import type { PassedEarlyCard } from "@/transit/passed-early";
 import { StopSelector } from "@/components/stop-selector";
 import { TtcStatusTopBar } from "@/components/ttc-status-top-bar";
 import { alpha, type AppColors } from "@/constants/theme";
-import { useBottomTabInset } from "@/hooks/use-layout";
+import { useBottomTabInset, useMapBeside, useScreenSize } from "@/hooks/use-layout";
 import { useAppColors } from "@/hooks/use-app-colors";
 import { useClosestTripStop } from "@/hooks/use-closest-stop";
 import { useI18n } from "@/hooks/use-i18n";
 import { useReducedMotion } from "@/hooks/use-reduced-motion";
 import { useStopNames } from "@/hooks/use-stop-names";
+import { sceneTripDirection } from "@/scene/scene-trip";
+import { SHEET_OVERLAP, StopScene } from "@/scene/stop-scene";
 import { createThemedStyles } from "@/utils/themed-styles";
 import { useTransitCopy } from "@/transit/copy";
 import { useFavorites } from "@/transit/favorites";
@@ -1017,12 +1020,17 @@ function NextCard({
 // ── Trip view ─────────────────────────────────────────────────────────────────
 function TripDeparturesView({
   trip,
+  sceneDirection,
   isActive,
+  topInset,
   bottomInset,
   now,
 }: {
   trip: Favorite;
+  /** Set when the trip is drawn as an illustrated place instead of a small map. */
+  sceneDirection: KojoriDirection | null;
   isActive: boolean;
+  topInset: number;
   bottomInset: number;
   now: number;
 }) {
@@ -1034,6 +1042,7 @@ function TripDeparturesView({
   const { setStop } = useFavorites();
   const [isRefreshing, setIsRefreshing] = useState(false);
   const tabInset = useBottomTabInset();
+  const screen = useScreenSize();
   const activeStopId = tripStopId(trip);
   const stops = tripStops(trip).map((stop) => ({
     ...stop,
@@ -1110,6 +1119,16 @@ function TripDeparturesView({
 
   return (
     <View style={styles.modeContainer}>
+      {sceneDirection ? (
+        <StopScene
+          trip={trip}
+          direction={sceneDirection}
+          isActive={isActive}
+          topInset={topInset}
+          height={Math.round(Math.min(Math.max(screen.height * 0.4, 250), 420)) + SHEET_OVERLAP}
+        />
+      ) : null}
+      {sceneDirection ? <TtcStatusTopBar /> : null}
       <ScrollView
         style={styles.pageScroll}
         contentContainerStyle={[
@@ -1127,26 +1146,28 @@ function TripDeparturesView({
           />
         }
       >
-        <View style={styles.fixedSection}>
-          <StopSelector
-            stops={stops}
-            activeStopId={activeStopId}
-            accentColor={accentColor}
-            tripId={trip.id}
-            onSelectStop={(id) => setStop(trip.id, id)}
-            mapReturnRoute="index"
-            closestStopId={closestStopId}
-            userLocation={resolvedLocation}
-            onRequestLocation={handleRequestLocation}
-            showDirectionSwitch
-          />
+        <View style={[styles.fixedSection, sceneDirection && styles.underScene]}>
+          {sceneDirection ? null : (
+            <StopSelector
+              stops={stops}
+              activeStopId={activeStopId}
+              accentColor={accentColor}
+              tripId={trip.id}
+              onSelectStop={(id) => setStop(trip.id, id)}
+              mapReturnRoute="index"
+              closestStopId={closestStopId}
+              userLocation={resolvedLocation}
+              onRequestLocation={handleRequestLocation}
+              showDirectionSwitch
+            />
+          )}
 
           {isError ? <ErrorBanner message={t("homeScheduleLoadFailed")} /> : null}
           {data.missingStops.length > 0 ? (
             <ErrorBanner message={copy("stopsChanged")} />
           ) : null}
 
-          <View style={styles.nextGap} />
+          {sceneDirection ? null : <View style={styles.nextGap} />}
           <OverdueNotice deps={data.overdue} />
           {/* With no schedule at all, "no more buses today" would be a guess; the banner says what happened. */}
           {isError && !next ? null : (
@@ -1249,6 +1270,7 @@ export default function HomeScreen({
 }) {
   const styles = useHomeStyles();
   const insets = useSafeAreaInsets();
+  const mapBeside = useMapBeside();
   const { state, selected, select, setStop } = useFavorites();
   const { widgetFavoriteId, widgetMode, widgetStopId } = useGlobalSearchParams<{
     widgetFavoriteId?: string;
@@ -1329,15 +1351,20 @@ export default function HomeScreen({
     };
   }, [isActive]);
 
+  // Beside the big map the place is already on screen, so the panel keeps plain stop chips.
+  const sceneDirection = selected && !mapBeside ? sceneTripDirection(selected) : null;
+
   return (
-    <View style={[styles.screen, { paddingTop: insets.top }]}>
-      <TtcStatusTopBar />
+    <View style={[styles.screen, { paddingTop: sceneDirection ? 0 : insets.top }]}>
+      {sceneDirection ? null : <TtcStatusTopBar />}
       {selected ? (
         // No key per trip: remounting would reload the stop map from a blank
         // white frame on every direction switch. Per-card state is keyed below.
         <TripDeparturesView
           trip={selected}
+          sceneDirection={sceneDirection}
           isActive={isActive}
+          topInset={insets.top}
           bottomInset={insets.bottom}
           now={now}
         />
@@ -1395,6 +1422,7 @@ function createStyles(C: AppColors) {
     pageScroll: { flex: 1 },
     pageScrollContent: { flexGrow: 1 },
     fixedSection: { paddingHorizontal: CONTENT_SIDE, paddingTop: 12 },
+    underScene: { paddingTop: 4 },
     dividerPadded: { paddingHorizontal: CONTENT_SIDE },
 
     divider: {

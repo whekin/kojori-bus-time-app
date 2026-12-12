@@ -161,7 +161,7 @@ function createStyles(C: AppColors) {
     badgeConstrained: {
       maxWidth: '100%',
     },
-    badgeMain: { flexDirection: 'row', alignItems: 'center', gap: 8, minWidth: 0 },
+    badgeMain: { flexDirection: 'row', alignItems: 'center', gap: 8, flexShrink: 1, minWidth: 0 },
     dot: { width: 8, height: 8, borderRadius: 4 },
     badgeLabel: {
       flexShrink: 1,

@@ -1,0 +1,126 @@
+// @ts-nocheck
+import { describe, expect, it } from 'bun:test';
+
+import {
+  cameraFitting, cameraHolding, clampCamera, containScale, coverScale, flightAt, flightOver, flightTime, planFlight, releaseVelocity, worldAt,
+} from './camera';
+
+const world = { width: 15360, height: 9216 };
+const phone = { width: 390, height: 300, focus: 0.5 };
+const tall = { width: 390, height: 844, focus: 0.5 };
+const edges = (camera, view) => {
+  const from = worldAt(camera, view, 0, 0);
+  const to = worldAt(camera, view, view.width, view.height);
+  return { left: from.x, top: from.y, right: to.x, bottom: to.y };
+};
+const inside = rect => rect.left >= -1e-6 && rect.top >= -1e-6 && rect.right <= world.width + 1e-6 && rect.bottom <= world.height + 1e-6;
+
+describe('keeping the camera on the picture', () => {
+  const limits = { least: coverScale(tall, world), most: 0.75 };
+
+  it('never shows past the edge while the world covers the view', () => {
+    for (const scale of [0.01, 0.1, 0.3, 2]) {
+      for (const [x, y] of [[-500, -500], [0, 9216], [15360, 0], [20000, 20000], [7000, 4000]]) {
+        expect(inside(edges(clampCamera({ x, y, scale }, tall, world, limits), tall))).toBe(true);
+      }
+    }
+  });
+
+  it('centres the whole world when it is smaller than the view, whatever the focus', () => {
+    const view = { ...tall, focus: 0.6 };
+    const least = containScale(view, world);
+    const rect = edges(clampCamera({ x: 0, y: 0, scale: 0 }, view, world, { least, most: 1 }), view);
+    expect(rect.left).toBeCloseTo(0);
+    expect(rect.right).toBeCloseTo(world.width);
+    expect(-rect.top).toBeCloseTo(rect.bottom - world.height);
+  });
+
+  it('keeps the spot between the fingers under them', () => {
+    const camera = { x: 5000, y: 3000, scale: 0.3 };
+    const spot = worldAt(camera, tall, 100, 620);
+    const zoomed = cameraHolding(spot, tall, 100, 620, 0.6);
+    expect(worldAt(zoomed, tall, 100, 620).x).toBeCloseTo(spot.x);
+    expect(worldAt(zoomed, tall, 100, 620).y).toBeCloseTo(spot.y);
+  });
+
+  it('fits a rectangle between the padding', () => {
+    const rect = { left: 900, top: 4000, right: 14400, bottom: 7000 };
+    const padding = { top: 120, right: 30, bottom: 160, left: 30 };
+    const shown = cameraFitting(rect, tall, padding, 0.4);
+    const corner = worldAt(shown, tall, 30, 120);
+    const far = worldAt(shown, tall, 360, 684);
+    expect(corner.x).toBeCloseTo(900);
+    expect(corner.y).toBeLessThan(4000);
+    expect(far.x).toBeCloseTo(14400);
+    expect(far.y).toBeGreaterThan(7000);
+    expect(cameraFitting({ left: 10, top: 10, right: 11, bottom: 11 }, tall, padding, 0.4).scale).toBe(0.4);
+  });
+});
+
+describe('flights', () => {
+  const kojori = { x: 5100, y: 6300, scale: 0.24 };
+  const tbilisi = { x: 14000, y: 2800, scale: 0.345 };
+
+  it('starts and ends exactly where asked', () => {
+    const flight = planFlight(kojori, tbilisi, phone);
+    expect(flightAt(flight, phone, 0)).toEqual(kojori);
+    expect(flightAt(flight, phone, 1)).toEqual(tbilisi);
+    const nearly = flightAt(flight, phone, 0.9999);
+    expect(nearly.x).toBeCloseTo(tbilisi.x, -2);
+    expect(nearly.scale).toBeCloseTo(tbilisi.scale, 2);
+  });
+
+  it('rises on a long trip and moves forward all the way', () => {
+    const flight = planFlight(kojori, tbilisi, phone);
+    const path = Array.from({ length: 21 }, (_, i) => flightAt(flight, phone, i / 20));
+    expect(Math.min(...path.map(camera => camera.scale))).toBeLessThan(kojori.scale / 2);
+    path.slice(1).forEach((camera, i) => expect(camera.x).toBeGreaterThanOrEqual(path[i].x));
+  });
+
+  it('stays clear of the edge of the picture on the way, without a jump at either end', () => {
+    const rim = { width: 420, height: 700 };
+    for (const view of [phone, tall]) {
+      for (const [from, to] of [[kojori, tbilisi], [tbilisi, kojori], [{ x: 2400, y: 7600, scale: 0.3 }, { x: 14600, y: 1800, scale: 0.3 }]]) {
+        const ends = [from, to].map(camera => clampCamera(camera, view, world, { least: coverScale(view, world), most: 0.75 }));
+        const flight = planFlight(ends[0], ends[1], view);
+        const path = Array.from({ length: 201 }, (_, i) => flightOver(flight, view, world, rim, 0.75, i / 200));
+        path.forEach((camera, i) => {
+          const rect = edges(camera, view);
+          expect(inside(rect)).toBe(true);
+          if (i < 40 || i > 160) return;
+          expect(Math.min(rect.left, world.width - rect.right)).toBeGreaterThanOrEqual(rim.width - 1e-6);
+          expect(Math.min(rect.top, world.height - rect.bottom)).toBeGreaterThanOrEqual(rim.height - 1e-6);
+        });
+        for (const [camera, end] of [[path[0], ends[0]], [path[200], ends[1]]]) {
+          expect(camera.x).toBeCloseTo(end.x);
+          expect(camera.y).toBeCloseTo(end.y);
+          expect(camera.scale).toBeCloseTo(end.scale);
+        }
+      }
+    }
+  });
+
+  it('zooms evenly on the spot and stays short', () => {
+    const flight = planFlight(tbilisi, { ...tbilisi, scale: 0.69 }, phone);
+    expect(flight.rise).toBeNull();
+    expect(flightAt(flight, phone, 0.5).scale).toBeCloseTo(0.345 * Math.SQRT2);
+    expect(flightTime(flight)).toBeLessThan(450);
+    expect(flightTime(planFlight(kojori, tbilisi, phone))).toBeLessThanOrEqual(1500);
+  });
+});
+
+describe('letting go', () => {
+  const swipe = Array.from({ length: 10 }, (_, i) => ({ at: i * 10, x: i * 8, y: i * -2 }));
+
+  it('reads the speed of the last moment', () => {
+    const { x, y } = releaseVelocity(swipe, 95);
+    expect(x).toBeCloseTo(800);
+    expect(y).toBeCloseTo(-200);
+  });
+
+  it('is still when the finger rested first or barely moved', () => {
+    expect(releaseVelocity(swipe, 160)).toEqual({ x: 0, y: 0 });
+    expect(releaseVelocity([{ at: 0, x: 0, y: 0 }], 5)).toEqual({ x: 0, y: 0 });
+    expect(releaseVelocity([], 5)).toEqual({ x: 0, y: 0 });
+  });
+});

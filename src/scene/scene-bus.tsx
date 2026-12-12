@@ -1,0 +1,160 @@
+import { Image } from 'expo-image';
+import React, { useEffect, useRef } from 'react';
+import { StyleSheet, Text, View } from 'react-native';
+import Animated, {
+  Easing,
+  makeMutable,
+  useAnimatedStyle,
+  useDerivedValue,
+  useSharedValue,
+  withTiming,
+  type SharedValue,
+} from 'react-native-reanimated';
+
+import { useReducedMotion } from '@/hooks/use-reduced-motion';
+
+import { sceneRoad, type SceneRouteKey } from './projection';
+import { PROP_IMAGES, PROP_SHEETS } from './props.generated';
+import { standOn, type Road } from './road';
+import { MarkerStand, markerSize, markerStyle, type SceneCamera } from './scene-map';
+import { Fade } from './scene-pins';
+import { depth } from './scene-signs';
+import { NUMBER_SPOTS, type NumberSpot } from './spread';
+import type { SceneLook } from './tiles';
+import { DRIVE_MS, type DrivenBus } from './use-driven-buses';
+
+const SHEET = PROP_SHEETS.bus;
+/** From the middle of the drawn bus to an axle, in dp. */
+const AXLE_DP = 13;
+/** A little longer than a step, so a bus is still rolling when the next one arrives. */
+const ROLL_MS = DRIVE_MS * 1.25;
+/** Further than this in one step is a correction, not a drive. */
+const JUMP_M = 150;
+
+// A road is a thousand points. It crosses to the UI thread once, for all its buses.
+const roads = new Map<SceneRouteKey, SharedValue<Road>>();
+function roadOnScreen(key: SceneRouteKey) {
+  let road = roads.get(key);
+  if (!road) {
+    road = makeMutable(sceneRoad(key).road);
+    roads.set(key, road);
+  }
+  return road;
+}
+
+/** The frame of the turning sheet that comes closest to a heading. */
+export function turnFrame(heading: number) {
+  'worklet';
+  const { frames } = SHEET;
+  return ((Math.round((heading / (2 * Math.PI)) * frames) % frames) + frames) % frames;
+}
+
+/**
+ * A live bus driving along the painted road, with its number beside it. Its place and
+ * its turn are worked out on every frame from how far along the road it is, so
+ * it stays on the line through bends at any zoom.
+ */
+export function SceneBus({ camera, look, bus, color, number = 'under', label, onPress, callout }: {
+  camera: SceneCamera;
+  look: SceneLook;
+  bus: DrivenBus;
+  color: string;
+  /** Other buses close by may leave no room under this one. */
+  number?: NumberSpot;
+  label?: string;
+  onPress?: () => void;
+  /** Opened over the roof, above everything else. */
+  callout?: React.ReactNode;
+}) {
+  const reduceMotion = useReducedMotion();
+  const road = roadOnScreen(bus.road);
+  const onRoad = bus.metres != null;
+  // On the road the line gives the heading; left out here, it would set `place` up anew every second.
+  const heading = onRoad ? 0 : bus.heading;
+  const metres = useSharedValue(bus.metres ?? 0);
+  const x = useSharedValue(bus.x);
+  const y = useSharedValue(bus.y);
+  const sent = useRef(bus.metres);
+  useEffect(() => {
+    const roll = { duration: ROLL_MS, easing: Easing.linear };
+    if (bus.metres != null) {
+      const jump = reduceMotion || sent.current == null || Math.abs(bus.metres - sent.current) > JUMP_M;
+      metres.set(jump ? bus.metres : withTiming(bus.metres, roll));
+    }
+    const still = reduceMotion || bus.metres != null || sent.current != null;
+    x.set(still ? bus.x : withTiming(bus.x, roll));
+    y.set(still ? bus.y : withTiming(bus.y, roll));
+    sent.current = bus.metres;
+  }, [bus.metres, bus.x, bus.y, metres, reduceMotion, x, y]);
+
+  const place = useDerivedValue(() => {
+    const scale = camera.scale.get();
+    return onRoad
+      ? standOn(road.get(), metres.get(), (AXLE_DP * markerSize(scale)) / scale)
+      : { x: x.get(), y: y.get(), heading };
+  });
+  const stand = useAnimatedStyle(() => markerStyle(place.get().x, place.get().y, camera.scale.get(), false));
+  const calloutStand = useAnimatedStyle(() => markerStyle(place.get().x, place.get().y, camera.scale.get(), true));
+  const turn = useAnimatedStyle(() => {
+    const frame = turnFrame(place.get().heading);
+    return {
+      transform: [
+        { translateX: -(frame % SHEET.columns) * SHEET.width },
+        { translateY: -Math.floor(frame / SHEET.columns) * SHEET.height },
+      ],
+    };
+  });
+  const below = useAnimatedStyle(() => ({
+    // A bus driving up or down the picture reaches further down than one driving across.
+    transform: [{ translateY: number === 'over' ? 0 : 8 * Math.abs(Math.sin(place.get().heading)) }],
+  }));
+
+  return (
+    <>
+      <MarkerStand style={stand} zIndex={depth(bus, 'bus')} label={label} onPress={onPress}>
+        <Fade>
+          <View style={styles.sprite}>
+            <Animated.View style={turn}>
+              <Image
+                source={PROP_IMAGES[`${look}-bus`] ?? PROP_IMAGES['day-bus']}
+                accessible={false}
+                alt=""
+                // One decoded sheet in memory serves every bus.
+                cachePolicy="memory"
+                contentFit="fill"
+                style={styles.sheet}
+              />
+            </Animated.View>
+          </View>
+          {number === 'none' ? null : (
+            <Animated.View style={[styles.tagStand, number === 'over' ? styles.over : { left: NUMBER_SPOTS[number].x - TAG_WIDTH / 2 }, below]}>
+              <View style={[styles.tag, { backgroundColor: color }]}>
+                <Text style={styles.tagText} maxFontSizeMultiplier={1.2}>{bus.line}</Text>
+              </View>
+            </Animated.View>
+          )}
+        </Fade>
+      </MarkerStand>
+      {callout ? (
+        <MarkerStand style={calloutStand} zIndex={depth(bus, 'callout')}>
+          <View style={styles.callout}>{callout}</View>
+        </MarkerStand>
+      ) : null}
+    </>
+  );
+}
+
+const TAG_WIDTH = 60;
+const CALLOUT_WIDTH = 260;
+const styles = StyleSheet.create({
+  sprite: {
+    position: 'absolute', overflow: 'hidden', width: SHEET.width, height: SHEET.height,
+    left: -SHEET.width / 2, top: -SHEET.height * SHEET.anchor,
+  },
+  sheet: { width: SHEET.width * SHEET.columns, height: SHEET.height * Math.ceil(SHEET.frames / SHEET.columns) },
+  tagStand: { position: 'absolute', left: -TAG_WIDTH / 2, top: 11, width: TAG_WIDTH, alignItems: 'center' },
+  over: { top: 'auto', bottom: 24 },
+  tag: { borderRadius: 7, borderWidth: 1.5, borderColor: '#FFFFFF', paddingHorizontal: 5 },
+  tagText: { color: '#FFFFFF', fontSize: 12.5, lineHeight: 15, fontWeight: '800', fontVariant: ['tabular-nums'] },
+  callout: { position: 'absolute', left: -CALLOUT_WIDTH / 2, bottom: 34, width: CALLOUT_WIDTH },
+});

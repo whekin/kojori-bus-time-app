@@ -3,6 +3,7 @@ import React, { createContext, useContext, useMemo } from 'react';
 import {
   DEFAULT_APP_PALETTE,
   getAppColors,
+  HILLSIDE,
   resolveAppThemeMode,
   type AppResolvedThemeMode,
   type AppColors,
@@ -21,7 +22,7 @@ export function AppColorsProvider({ children }: { children: React.ReactNode }) {
     [settings.themeMode, systemScheme],
   );
   const targetColors = useMemo(
-    () => getAppColors(settings.paletteId, resolvedMode),
+    () => ({ ...getAppColors(settings.paletteId, resolvedMode), ...HILLSIDE[resolvedMode] }),
     [resolvedMode, settings.paletteId],
   );
   if (!isLoaded) return null;

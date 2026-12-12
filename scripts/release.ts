@@ -468,6 +468,9 @@ if (!isDone(state, 'build')) {
   // left by scripts/build-observations-preview.ts (experiment flags on) would be
   // reused as up to date. Force a fresh bundle for the release APK.
   rmSync(resolve(root, 'android/app/build/generated/assets/react/release'), { recursive: true, force: true });
+  // Nor does the expo-updates task track assets: a reused app.manifest misses files
+  // added since, and the app then shows nothing in their place.
+  rmSync(resolve(root, 'android/app/build/generated/assets/createReleaseUpdatesResources'), { recursive: true, force: true });
   run('bun android:apk:release');
 
   if (!existsSync(apkPath)) {

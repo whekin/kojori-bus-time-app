@@ -1,0 +1,86 @@
+<!doctype html><meta charset="utf-8">
+<script type="importmap">{"imports":{"three":"./node_modules/three/build/three.module.js"}}</script>
+<script type="module">
+import * as THREE from 'three';
+import { build, load, PITCH, BASE, LIFT, rural } from './scene.js';
+import { landmarks } from './landmarks.js';
+import { propScene } from './props.js';
+THREE.ColorManagement.enabled = false;
+const SS = 2; let r, size = '';
+const draw = (b, w, h) => { const c = new OffscreenCanvas(w, h), g = c.getContext('2d'); g.imageSmoothingQuality = 'high'; r.setClearColor(0, 0); r.clear(); r.render(b.scene, b.camera); g.drawImage(r.domElement, 0, 0, w, h); return c; };
+const png = async c => { const b = new Uint8Array(await (await c.convertToBlob({ type: 'image/png' })).arrayBuffer()); let s = ''; for (let i = 0; i < b.length; i += 32768) s += String.fromCharCode(...b.subarray(i, i + 32768)); return btoa(s); };
+/** One rectangle of the world at px pixels a metre: the picture, and the handmade places alone (they lie above the route line). */
+const render = async (chunk, look, px) => {
+  const w = Math.round((chunk.x1 - chunk.x0) * px), h = Math.round((chunk.v1 - chunk.v0) * px), b = await build(chunk, look);
+  if (!r) { r = new THREE.WebGLRenderer({ antialias: true, alpha: true, preserveDrawingBuffer: true }); r.outputColorSpace = THREE.LinearSRGBColorSpace; r.toneMapping = THREE.NoToneMapping; r.shadowMap.enabled = true; r.shadowMap.type = THREE.PCFShadowMap; }
+  if (size !== w + 'x' + h) { r.setSize(w * SS, h * SS, false); size = w + 'x' + h; }
+  r.shadowMap.autoUpdate = true; const full = draw(b, w, h), tris = r.info.render.triangles; r.shadowMap.autoUpdate = false;
+  b.scene.traverse(o => { if ((o.isMesh || o.isSprite) && !o.userData.front) o.visible = false; }); const front = draw(b, w, h);
+  const trees = b.trees;
+  b.scene.traverse(o => { o.geometry?.dispose(); for (const m of [o.material ?? []].flat()) { m.map?.dispose(); m.emissiveMap?.dispose(); m.dispose(); } o.shadow?.map?.dispose(); o.dispose?.(); }); return { full, front, tris, trees };
+};
+window.shot = async (chunk, look, px) => { const t = performance.now(), o = await render(chunk, look, px); return { ...o, full: await png(o.full), front: await png(o.front), ms: Math.round(performance.now() - t) }; };
+const LINES = {
+  day: { casing: '#fffaf0', 380: '#0d6a5b', 316: '#b8432a' },
+  evening: { casing: '#2a2547', 380: '#ffcf7d', 316: '#ff8f70' },
+  winter: { casing: '#ffffff', 380: '#1f5f7c', 316: '#c2452f' },
+};
+const canvas = (w, h) => { const c = new OffscreenCanvas(w, h), g = c.getContext('2d'); g.imageSmoothingQuality = 'high'; return [c, g]; };
+
+/** Route lines and stops in picture metres, followed over the hills. */
+window.routes = async () => {
+  const { dem, routes } = await load(), sp = Math.sin(PITCH), cp = Math.cos(PITCH), v = (x, y) => -(y * sp + (dem(x, y) - BASE) * LIFT * cp);
+  return Object.fromEntries(Object.entries(routes).map(([k, r]) => {
+    // The TTC line starts after the first Tbilisi stop, so the missing piece is drawn as a dotted link.
+    const line = [], pts = r.line; pts.forEach((p, i) => { const q = pts[i - 1]; if (q) { const n = Math.ceil(Math.hypot(p[0] - q[0], p[1] - q[1]) / 25); for (let j = 1; j < n; j++) { const x = q[0] + (p[0] - q[0]) * j / n, y = q[1] + (p[1] - q[1]) * j / n; line.push([x, y, v(x, y)]); } } line.push([p[0], p[1], v(...p)]); });
+    let link; if (k.endsWith('toKojori')) { // up to the far end of the bridge only: past it that direction makes a U-turn
+      const back = routes[k.replace('toKojori', 'toTbilisi')].line, [a, b] = r.stops.map(s => s.p), from = back.reduce((m, p, i) => Math.hypot(p[0] - b[0], p[1] - b[1]) < Math.hypot(back[m][0] - b[0], back[m][1] - b[1]) ? i : m, 0), to = back.findIndex((p, i) => i > from && p[0] > a[0] - 45);
+      link = [a, ...back.slice(from, to + 1).reverse(), b].map(p => [p[0], v(...p)]); }
+    return [k, { line, link, stops: r.stops.map(s => ({ id: s.id, x: s.p[0], y: s.p[1], v: v(...s.p) })) }];
+  }));
+};
+
+/** Bakes one look: the picture pyramid, then one transparent line layer for each direction. */
+window.bake = async (look, world, keep) => {
+  const { x0, v0, width, height, tile, bleed, levels } = world, R = await window.routes(), top = levels.length - 1, C = tile * 2, PAD = bleed;
+  const pyramid = levels.map((px, i) => i === top ? null : { full: canvas(width * px, height * px), front: canvas(width * px, height * px) });
+  const save = (layer, level, x, y, c) => png(c).then(b => window.saveTile(look, layer, level, x, y, b));
+  const cut = (src, level, tx, ty, ox, oy) => { const px = levels[level], w = Math.min(tile, width * px - tx * tile), h = Math.min(tile, height * px - ty * tile), [c, g] = canvas(w + bleed * 2, h + bleed * 2); g.drawImage(src, ox, oy); return [c, g]; };
+  const lines = async (level, tx, ty, front, fx, fy) => {
+    const px = levels[level];
+    for (const dir of ['toKojori', 'toTbilisi']) {
+      const w = Math.min(tile, width * px - tx * tile), h = Math.min(tile, height * px - ty * tile), [c, g] = canvas(w + bleed * 2, h + bleed * 2), X = x => (x - x0) * px - tx * tile + bleed, Y = v => (v - v0) * px - ty * tile + bleed; let any = false; g.lineCap = g.lineJoin = 'round';
+      const core = x => level === top ? 12.5 + 4.5 * rural(x) : [8, 9, 10][level];
+      for (const n of ['316', '380']) { const r = R[`${n}_${dir}`]; for (const pass of ['casing', n]) {
+        g.strokeStyle = g.fillStyle = LINES[look][pass]; const k = pass === 'casing' ? 1.85 : 1;
+        if (dir === 'toKojori' && level > 0) { g.setLineDash(pass === 'casing' ? [] : [.1, core(0) * 1.9]); g.lineWidth = core(0) * k * .9; g.beginPath(); r.link.forEach((p, i) => g[i ? 'lineTo' : 'moveTo'](X(p[0]), Y(p[1]))); g.stroke(); g.setLineDash([]); }
+        for (let i = 1; i < r.line.length; i++) { const a = r.line[i - 1], b = r.line[i], ax = X(a[0]), ay = Y(a[2]), bx = X(b[0]), by = Y(b[2]); if (Math.max(ax, bx) < -40 || Math.min(ax, bx) > w + 40 || Math.max(ay, by) < -40 || Math.min(ay, by) > h + 40) continue; any = true; g.lineWidth = core(b[0]) * k; g.beginPath(); g.moveTo(ax, ay); g.lineTo(bx, by); g.stroke(); }
+      } if (level >= top - 1) { g.fillStyle = LINES[look].casing; for (const s of r.stops) { const x = X(s.x), y = Y(s.v); if (x < -20 || y < -20 || x > w + 20 || y > h + 20) continue; any = true; g.beginPath(); g.arc(x, y, core(s.x) * .36, 0, 7); g.fill(); } } }
+      if (!any) continue;
+      g.globalCompositeOperation = 'destination-out'; g.drawImage(front, fx, fy); await save(`line-${dir}`, level, tx, ty, c);
+    }
+  };
+  for (let cy = 0; cy * C < height; cy++) for (let cx = 0; cx * C < width; cx++) {
+    const w = Math.min(C, width - cx * C), h = Math.min(C, height - cy * C), b = await render({ x0: x0 + cx * C - PAD, x1: x0 + cx * C + w + PAD, v0: v0 + cy * C - PAD, v1: v0 + cy * C + h + PAD }, look, 1);
+    for (const n of ['full', 'front']) pyramid[top - 1][n][1].drawImage(b[n], PAD, PAD, w, h, cx * C * levels[top - 1], cy * C * levels[top - 1], w * levels[top - 1], h * levels[top - 1]);
+    for (let j = 0; j * tile < h; j++) for (let i = 0; i * tile < w; i++) { const tx = cx * 2 + i, ty = cy * 2 + j; if (!keep.includes(`${top}_${tx}_${ty}`)) continue; const ox = bleed - PAD - i * tile, oy = bleed - PAD - j * tile; await save('art', top, tx, ty, cut(b.full, top, tx, ty, ox, oy)[0]); await lines(top, tx, ty, b.front, ox, oy); }
+  }
+  for (let l = top - 2; l >= 0; l--) for (const n of ['full', 'front']) { const s = pyramid[l + 1][n][0], d = pyramid[l][n]; d[1].drawImage(s, 0, 0, d[0].width, d[0].height); }
+  for (let l = top - 1; l >= 0; l--) for (let ty = 0; ty * tile < height * levels[l]; ty++) for (let tx = 0; tx * tile < width * levels[l]; tx++) {
+    if (l === top - 1 && !keep.includes(`${l}_${tx}_${ty}`)) continue;
+    // repeat the last row of pixels under the bleed, so a tile never fades out at its edge
+    const [c, g] = cut(pyramid[l].full[0], l, tx, ty, bleed - tx * tile, bleed - ty * tile), [f, fg] = canvas(c.width, c.height); fg.drawImage(c, bleed, bleed, c.width - bleed * 2, c.height - bleed * 2, 0, 0, c.width, c.height); fg.drawImage(c, 0, 0);
+    await save('art', l, tx, ty, f); await lines(l, tx, ty, pyramid[l].front[0], bleed - tx * tile, bleed - ty * tile);
+  }
+};
+window.world = async () => { const { dem } = await load(); return { PITCH, BASE, LIFT, eggs: Object.values(landmarks.AT).map(([x, y]) => [x, -(y * Math.sin(PITCH) + (dem(x, y) - BASE) * LIFT * Math.cos(PITCH))]) }; };
+/** Ground heights on a grid, for anything the app places by itself. */
+window.heights = async (x0, y0, step, nx, ny) => { const { dem } = await load(); return Array.from({ length: nx * ny }, (_, i) => Math.round(dem(x0 + (i % nx) * step, y0 + Math.floor(i / nx) * step))); };
+/** One sprite: a live thing seen from the map's camera. `box` is metres, px is pixels a metre. */
+window.prop = async (kind, look, turn, box, px) => {
+  const w = Math.round(box.w * px), h = Math.round(box.h * px), K = 3;
+  if (!r) { r = new THREE.WebGLRenderer({ antialias: true, alpha: true, preserveDrawingBuffer: true }); r.outputColorSpace = THREE.LinearSRGBColorSpace; r.toneMapping = THREE.NoToneMapping; r.shadowMap.enabled = true; r.shadowMap.type = THREE.PCFShadowMap; }
+  r.shadowMap.autoUpdate = true; r.setSize(w * K, h * K, false); size = ''; return png(draw(propScene(kind, look, turn, box), w, h));
+};
+window.ready = true;
+</script>

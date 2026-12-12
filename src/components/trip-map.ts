@@ -1,0 +1,71 @@
+import type { Ref } from 'react';
+
+import type { KojoriDirection } from '@/components/map-trip';
+import type { AppColors, AppResolvedThemeMode } from '@/constants/theme';
+import type { LngLat } from '@/map';
+import type { PolylinePoint, StopInfo } from '@/services/ttc';
+import type { Boarding, Favorite } from '@/transit/model';
+import type { VehicleFix, VehicleTrack } from '@/transit/vehicle-motion';
+
+/**
+ * What the Map tab hands to the map it shows: the street map, or the
+ * illustrated one for trips that run inside it. Both answer to the same handle.
+ */
+export type TripRoute = {
+  key: string;
+  boarding: Boarding;
+  /** Set for 380/316 patterns. */
+  direction: KojoriDirection | null;
+  stops: StopInfo[];
+  points: PolylinePoint[];
+};
+
+export type TripMapStop = {
+  stop: StopInfo & { lat: number; lon: number };
+  /** Saved or recommended: stays on the map however far out it is zoomed. */
+  isPromoted: boolean;
+  priority: number;
+};
+
+export type TripMapVehicle = {
+  key: string;
+  routeKey: string;
+  /** Route number painted on the marker. */
+  line: string;
+  mode: string;
+  fix: VehicleFix;
+  track: VehicleTrack | undefined;
+  accent: string;
+  title: string;
+  subtitle: string;
+};
+
+export type TripMapHandle = {
+  /** Brings a place into view. False when this map does not reach that far. */
+  show: (point: PolylinePoint, what: 'place' | 'vehicle') => boolean;
+  /** Brings all the points into view. */
+  showAll: (points: PolylinePoint[]) => void;
+};
+
+export type TripMapProps = {
+  ref?: Ref<TripMapHandle>;
+  trip: Favorite;
+  accent: string;
+  routes: TripRoute[];
+  /** Least important first. */
+  stops: TripMapStop[];
+  vehicles: TripMapVehicle[];
+  focusedStop: (StopInfo & { requestedAt: number }) | null;
+  focusedAccent: string;
+  userPosition: LngLat | null;
+  openVehicleKey: string | null;
+  isActive: boolean;
+  colors: AppColors;
+  themeMode: AppResolvedThemeMode;
+  /** What the status bar and the tab bar cover. */
+  insets: { top: number; bottom: number };
+  onReady: () => void;
+  onPressStop: (stop: StopInfo) => void;
+  onPressVehicle: (key: string) => void;
+  onPressMap: () => void;
+};

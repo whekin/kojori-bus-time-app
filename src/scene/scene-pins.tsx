@@ -1,0 +1,131 @@
+import { Image } from 'expo-image';
+import React, { useEffect } from 'react';
+import { StyleSheet, Text, View } from 'react-native';
+import Animated, { useAnimatedStyle, useSharedValue, withTiming } from 'react-native-reanimated';
+
+import { Fonts } from '@/constants/theme';
+import { useReducedMotion } from '@/hooks/use-reduced-motion';
+
+import type { NamedPlace } from './places';
+import { kerbside } from './projection';
+import { PROP_IMAGES, PROP_SHEETS } from './props.generated';
+import { SCENE_INK } from './scene-look';
+import type { SceneLook } from './tiles';
+
+type Sheet = 'sign' | 'signs';
+/** `here` is where the rider boards, `look` a stop being considered. */
+export type SignKind = 'here' | 'look' | 'saved' | 'stop';
+/** Which sheet a sign is on, and its frame there. */
+const SIGN_FRAMES: Record<SignKind, { sheet: Sheet; frame: number }> = {
+  here: { sheet: 'sign', frame: 0 }, look: { sheet: 'sign', frame: 1 }, saved: { sheet: 'signs', frame: 0 }, stop: { sheet: 'signs', frame: 1 },
+};
+
+/** One frame of a baked sheet, standing with its foot on the marker's point. */
+function Sprite({ look, sheet, frame, dx = 0, dy = 0 }: {
+  look: SceneLook;
+  sheet: Sheet;
+  frame: number;
+  dx?: number;
+  dy?: number;
+}) {
+  const { width, height, anchor, columns, frames } = PROP_SHEETS[sheet];
+  const source = PROP_IMAGES[`${look}-${sheet}`] ?? PROP_IMAGES[`day-${sheet}`];
+  return (
+    <View style={[styles.sprite, { width, height, left: dx - width / 2, top: dy - height * anchor }]}>
+      <Image
+        source={source}
+        accessible={false}
+        alt=""
+        // One decoded sheet in memory serves every sign.
+        cachePolicy="memory"
+        contentFit="fill"
+        style={{
+          position: 'absolute',
+          left: -(frame % columns) * width,
+          top: -Math.floor(frame / columns) * height,
+          width: width * columns,
+          height: height * Math.ceil(frames / columns),
+        }}
+      />
+    </View>
+  );
+}
+
+/** Comes and goes softly instead of blinking as the rider zooms or a bus rolls by. */
+export function Fade({ hidden = false, children }: { hidden?: boolean; children: React.ReactNode }) {
+  const reduceMotion = useReducedMotion();
+  const shown = useSharedValue(0);
+  useEffect(() => {
+    shown.set(withTiming(hidden ? 0 : 1, { duration: reduceMotion ? 0 : 180 }));
+  }, [hidden, reduceMotion, shown]);
+  const style = useAnimatedStyle(() => ({ opacity: shown.value }));
+  return <Animated.View style={[styles.point, style]}>{children}</Animated.View>;
+}
+
+/** Small signs stand at the right-hand kerb, this far from the middle of the road in dp. */
+const KERB = 8;
+/** The big sign stands behind the road, so a bus pulls up in front of its post and under its plate. */
+const BEHIND = 5;
+
+/** A stop: its sign. A small one steps aside while a bus is at it. */
+export function StopPlace({ look, kind, heading, busHere = false }: {
+  look: SceneLook;
+  kind: SignKind;
+  heading: number;
+  busHere?: boolean;
+}) {
+  const big = kind === 'here' || kind === 'look';
+  const { x, y } = big ? { x: 0, y: -BEHIND } : kerbside(heading, 0, KERB);
+  return (
+    <Fade hidden={busHere && !big}>
+      <Sprite look={look} {...SIGN_FRAMES[kind]} dx={x} dy={y} />
+    </Fade>
+  );
+}
+
+export function RiderDot({ color }: { color: string }) {
+  return (
+    <View style={[styles.riderHalo, { backgroundColor: `${color}33` }]}>
+      <View style={[styles.rider, { backgroundColor: color }]} />
+    </View>
+  );
+}
+
+/** A name written on the map. */
+export function PlaceName({ look, kind, name, hidden }: {
+  look: SceneLook;
+  kind: NamedPlace['kind'];
+  name: string;
+  hidden: boolean;
+}) {
+  const { label, halo } = SCENE_INK[look];
+  return (
+    <Fade hidden={hidden}>
+      <View style={styles.nameStand}>
+        <Text
+          numberOfLines={2}
+          maxFontSizeMultiplier={1.3}
+          style={[kind === 'area' ? styles.area : styles.sight, { color: label, textShadowColor: halo }]}>
+          {name}
+        </Text>
+      </View>
+    </Fade>
+  );
+}
+
+const NAME_WIDTH = 120;
+const styles = StyleSheet.create({
+  point: { position: 'absolute', left: 0, top: 0, width: 0, height: 0 },
+  sprite: { position: 'absolute', overflow: 'hidden' },
+  riderHalo: { width: 34, height: 34, borderRadius: 17, alignItems: 'center', justifyContent: 'center' },
+  rider: { width: 16, height: 16, borderRadius: 8, borderWidth: 3, borderColor: '#FFFFFF' },
+  nameStand: { position: 'absolute', left: -NAME_WIDTH / 2, top: -18, width: NAME_WIDTH, height: 36, alignItems: 'center', justifyContent: 'center' },
+  area: {
+    fontSize: 15, lineHeight: 18, fontWeight: '800', fontFamily: Fonts.rounded, letterSpacing: 0.3, textAlign: 'center',
+    textShadowOffset: { width: 0, height: 0 }, textShadowRadius: 5,
+  },
+  sight: {
+    fontSize: 11.5, lineHeight: 14, fontWeight: '700', textAlign: 'center',
+    textShadowOffset: { width: 0, height: 0 }, textShadowRadius: 4,
+  },
+});

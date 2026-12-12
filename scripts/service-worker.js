@@ -1,8 +1,12 @@
 /* Build placeholders are replaced by build-pwa.ts. Never cache API responses. */
-/* global __PRECACHE_ASSETS__, __BASE__ */
+/* global __PRECACHE_ASSETS__, __SCENE_TILES__, __BASE__ */
 const CACHE = 'gzaap-app-__BUILD_ID__';
 const BASE = __BASE__;
 const ASSETS = __PRECACHE_ASSETS__;
+// Map artwork is too big to fetch upfront: each tile is kept once it has been
+// seen. Names carry a content hash, so tiles outlive builds that keep them.
+const SCENE_CACHE = 'gzaap-scene';
+const SCENE_TILES = new Set(__SCENE_TILES__);
 // Document keys are normalized without a trailing slash: `/app/` → `/app`.
 const PAGES = ['', '/explore', '/timetable', '/settings'].map(page => BASE + page || '/');
 // Caches from this worker's earlier builds, and from the old root-scoped
@@ -35,6 +39,10 @@ self.addEventListener('activate', event => {
         replacedBuild = true;
       }
     }
+    const scene = await caches.open(SCENE_CACHE);
+    for (const request of await scene.keys()) {
+      if (!SCENE_TILES.has(new URL(request.url).pathname)) await scene.delete(request);
+    }
     await self.clients.claim();
     return replacedBuild;
   })();
@@ -57,6 +65,17 @@ self.addEventListener('fetch', event => {
   const { request } = event;
   const url = new URL(request.url);
   if (request.method !== 'GET' || url.origin !== self.location.origin) return;
+  if (SCENE_TILES.has(url.pathname)) {
+    event.respondWith((async () => {
+      const cache = await caches.open(SCENE_CACHE);
+      const kept = await cache.match(url.pathname);
+      if (kept) return kept;
+      const response = await fetch(request);
+      if (response.ok) event.waitUntil(cache.put(url.pathname, response.clone()));
+      return response;
+    })());
+    return;
+  }
   const pathname = url.pathname.replace(/\/$/, '') || '/';
   const isPage = request.mode === 'navigate' && PAGES.includes(pathname);
   if (!isPage && !ASSETS.includes(url.pathname)) return;

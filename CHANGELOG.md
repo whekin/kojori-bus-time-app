@@ -3,6 +3,9 @@
 ## [UNRELEASED]
 
 ### New
+- The boarding stop on Departures is now a place you recognise: for 380 and 316 the small map became an illustrated miniature of the real route, with real streets, houses, forest and hills, and landmarks from Liberty Square and the Public Service Hall to Udzo and Azeula where they truly stand. Drag and pinch to look around; tap a stop or step along the route with the arrows, and "Board here" picks it (and saves it to the trip if it is new). Live buses are little green Isuzus that drive along the road, round every bend, and light it after dark; your stop has a big sign a bus pulls up under, and every other stop its own small one. Day and evening versions follow the app theme.
+- The Map tab shows the same illustrated world for 380 and 316, from Tbilisi over the hills to Kiketi: live buses driving along the road, every stop, the names of places, and clouds where the map ends. Tap a bus or a stop as before; a stop now also has a Directions button that opens the walk there in Google Maps. Trips on other routes keep the street map.
+- One new look, taken from that map, replaces the old colours across the app: paper and pine by day, dusk in the dark.
 - Tablets, unfolded foldables and desktop browsers get their own layout: a side rail replaces the bottom tab bar, and on wide screens the live map stays beside Departures, Timetable or Settings, with the boarding stop picked from chips instead of a second small map. Tablets and unfolded foldables now follow the device's rotation; phones stay in portrait.
 - Follow any TTC bus, metro or cable-car route, not just 380 and 316.
 - A trip is one or more routes heading the same way, boarded at any of your saved stops; Departures, Map and Timetable show the trip you picked exactly as they showed Kojori before. Adding a trip takes three taps: route, direction, boarding stop (nearest stops first). The app then suggests other routes from that stop going the same way and offers to add the way back.
@@ -44,6 +47,7 @@
 - Less storage writing during normal use: the TTC request log is saved in batches.
 
 ### Fixed
+- On the Map tab the refresh button no longer slides off a narrow screen while TTC is not reachable.
 - Old web links such as /explore redirect to the app over HTTPS instead of bouncing through plain HTTP.
 - Switching direction on the home screen no longer flashes the stop map white while it reloads.
 - When a bus's time passes without anything confirming it has gone, it turns into a short "380 due 18:22 · not confirmed — it may have passed, or it may still come" note above the next bus for 15 minutes, instead of disappearing as if it had left. On routes where the next bus comes within those 15 minutes the note is skipped. The start screen keeps such a bus on its second line instead of quietly moving on to the next one.

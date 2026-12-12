@@ -1,0 +1,679 @@
+import { Image } from 'expo-image';
+import React, { useEffect, useEffectEvent, useImperativeHandle, useRef, useState, type Ref } from 'react';
+import { PixelRatio, Platform, Pressable, StyleSheet, View, type LayoutChangeEvent, type StyleProp, type ViewStyle } from 'react-native';
+import { Gesture, GestureDetector, type GestureTouchEvent } from 'react-native-gesture-handler';
+import Animated, {
+  cancelAnimation,
+  Easing,
+  useAnimatedReaction,
+  useAnimatedStyle,
+  useSharedValue,
+  withDecay,
+  withTiming,
+  type AnimatedStyle,
+  type SharedValue,
+} from 'react-native-reanimated';
+import { scheduleOnRN, scheduleOnUI } from 'react-native-worklets';
+
+import { useReducedMotion } from '@/hooks/use-reduced-motion';
+
+import {
+  cameraFitting,
+  cameraHolding,
+  clampCamera,
+  containScale,
+  coverScale,
+  flightOver,
+  flightTime,
+  planFlight,
+  releaseVelocity,
+  worldAt,
+  type Camera,
+  type Flight,
+  type Sample,
+} from './camera';
+import { SCENE_SIZE, type ScenePoint } from './projection';
+import { CLOUD_RIM, PROP_IMAGES } from './props.generated';
+import { SCENE_INK } from './scene-look';
+import {
+  bakedLook,
+  levelFor,
+  LEVELS,
+  TILE_BLEED,
+  TILE_PIXELS,
+  tilePixels,
+  tilesFor,
+  tileSource,
+  tileSpan,
+  type SceneLayer,
+  type SceneLook,
+  type SceneRect,
+  type TileRef,
+} from './tiles';
+
+/** Tiles are laid out at this size, about one image pixel per screen pixel, then scaled by the camera. */
+const TILE_DP = 256;
+const DP_PER_PIXEL = TILE_DP / TILE_PIXELS;
+const TOP = LEVELS.length - 1;
+/** Metres in one unit of the tile layer. */
+const UNIT = 1 / (LEVELS[TOP]! * DP_PER_PIXEL);
+const IN_OUT = Easing.inOut(Easing.cubic);
+
+/** Tiles and markers this far outside the view are ready before they slide in, in dp. */
+const MARGIN = 100;
+/** How far in from its edge clouds cover the picture, in metres. Flights stay clear of them. */
+const CLOUDY = { width: 420, height: 700 };
+/** Flying to a place from far out comes at least this close to its usual zoom, or it would stay a speck. */
+const LEAST_ZOOM = 0.8;
+/** A finger that moves less than this is still tapping. */
+const TAP_SLOP = 6;
+const TAP_MS = 350;
+/** A second tap this soon and this near belongs to the first. */
+const DOUBLE_TAP_MS = 300;
+const DOUBLE_TAP_REACH = 40;
+/** Fingers never leave the glass together: what is left of a pinch is not a fling until it has gone on for this long. */
+const ALONE_MS = 150;
+/** A drag slower than this, in dp a second, stops where it was let go. */
+const FLING_FROM = 120;
+/** How much of its speed a fling keeps every millisecond. */
+const FLING_KEEPS = 0.998;
+/** A finger put down on a map moving at least this fast, in dp a second, means to stop it, not to tap. */
+const STILL_MOVING = 60;
+/** Sharp tiles of a hidden map are let go after this long. */
+const REST_MS = 45_000;
+
+export type SceneCamera = {
+  /** dp per metre. */
+  scale: SharedValue<number>;
+};
+/** What the camera sees, refreshed as it crosses into new tiles or zooms by a step. `scale` is rounded down to that step. */
+export type SceneView = { rect: SceneRect; level: number; scale: number };
+export type Padding = { top: number; right: number; bottom: number; left: number };
+export type SceneMapHandle = {
+  /** Goes to a place, keeping the zoom the rider chose unless `reset`. */
+  flyTo: (target: ScenePoint, options?: { reset?: boolean }) => void;
+  /** Brings all the points into view, no closer than the usual zoom there. */
+  fit: (points: ScenePoint[], padding: Padding) => void;
+};
+
+type SceneMapProps = {
+  ref?: Ref<SceneMapHandle>;
+  look: SceneLook;
+  lines: SceneLayer[];
+  initial: ScenePoint;
+  /** The usual zoom at a place, in dp per metre: closer in the city, wider in the hills. */
+  scaleAt: (x: number) => number;
+  maxScale: number;
+  /** Off while another tab is in front: the map then keeps only its coarsest tiles. */
+  isActive: boolean;
+  /** Lets the rider zoom out until the whole picture floats in the view; otherwise it always covers it. */
+  wholeWorld?: boolean;
+  /** Where the place in hand sits down the view, 0 to 1. */
+  focus?: number;
+  onTap?: (point: ScenePoint, metresPerDp: number) => void;
+  /** The rider moved or zoomed the map by hand. */
+  onExplore?: () => void;
+  onReady?: () => void;
+  style?: StyleProp<ViewStyle>;
+  testID?: string;
+  /** Stops and buses; see SceneMarker. `view` is the part of the world on screen, with a margin. */
+  children?: (camera: SceneCamera, view: SceneView | null) => React.ReactNode;
+};
+
+/** What the fingers are doing. `rest` is a finger that has not moved enough to be anything but a tap. */
+type Touch = {
+  mode: 'none' | 'rest' | 'drag' | 'zoom' | 'slide';
+  at: number;
+  x: number;
+  y: number;
+  /** Distance between two fingers, and the spot of the picture they hold. */
+  span: number;
+  scale: number;
+  world: ScenePoint;
+  /** This finger came down right after a tap: lifting it zooms in, sliding it zooms by hand. */
+  second: boolean;
+  /** This finger stopped a moving map. */
+  caught: boolean;
+  /** Where the map was flying to when this finger came down. */
+  bound: Camera | null;
+  /** Two fingers that never moved ask to zoom out. */
+  still: boolean;
+  /** When this finger was left alone after a pinch, or 0. */
+  alone: number;
+  samples: Sample[];
+};
+function clock() {
+  'worklet';
+  return Date.now();
+}
+const NO_TOUCH: Touch = {
+  mode: 'none', at: 0, x: 0, y: 0, span: 1, scale: 1, world: { x: 0, y: 0 }, second: false, caught: false, bound: null, still: false, alone: 0, samples: [],
+};
+
+/**
+ * The illustrated world: drag, pinch, double-tap and fling, with live things drawn on top.
+ *
+ * One handler reads every finger itself. Separate pan and pinch recognizers
+ * each wait for their own minimum movement, so a quick pinch started out as a drag.
+ */
+export function SceneMap({
+  ref, look, lines, initial, scaleAt, maxScale, isActive, wholeWorld = false, focus = 0.5, onTap, onExplore, onReady, style, testID, children,
+}: SceneMapProps) {
+  const reduceMotion = useReducedMotion();
+  const density = PixelRatio.get();
+  const frame = useRef<React.ComponentRef<typeof View>>(null);
+  const x = useSharedValue(initial.x);
+  const y = useSharedValue(initial.y);
+  const scale = useSharedValue(scaleAt(initial.x));
+  const width = useSharedValue(0);
+  const height = useSharedValue(0);
+  const touch = useSharedValue<Touch>(NO_TOUCH);
+  const lastTap = useSharedValue({ at: 0, x: 0, y: 0 });
+  const flight = useSharedValue<Flight | null>(null);
+  const progress = useSharedValue(0);
+  /** When the map was last thrown, how fast in dp a second, and how many directions it still moves in. */
+  const fling = useSharedValue({ at: 0, speed: 0, moving: 0 });
+  const [size, setSize] = useState({ width: 0, height: 0 });
+  const [view, setView] = useState<SceneView | null>(null);
+  // Sharp tiles take tens of megabytes, too much to keep for a map behind another tab.
+  const [resting, setResting] = useState(!isActive);
+  if (isActive && resting) setResting(false);
+  useEffect(() => {
+    if (isActive) return;
+    const timer = setTimeout(() => setResting(true), REST_MS);
+    return () => clearTimeout(timer);
+  }, [isActive]);
+
+  function viewport() {
+    'worklet';
+    return { width: width.get(), height: height.get(), focus };
+  }
+  function limits() {
+    'worklet';
+    return { least: wholeWorld ? containScale(viewport(), SCENE_SIZE) : coverScale(viewport(), SCENE_SIZE), most: maxScale };
+  }
+  function camera(): Camera {
+    'worklet';
+    return { x: x.get(), y: y.get(), scale: scale.get() };
+  }
+  function lookAt(next: Camera) {
+    'worklet';
+    const kept = clampCamera(next, viewport(), SCENE_SIZE, limits());
+    x.set(kept.x);
+    y.set(kept.y);
+    scale.set(kept.scale);
+  }
+  function halt() {
+    'worklet';
+    cancelAnimation(progress);
+    cancelAnimation(x);
+    cancelAnimation(y);
+    flight.set(null);
+    fling.set({ at: 0, speed: 0, moving: 0 });
+  }
+  function isMoving() {
+    'worklet';
+    const { at, speed, moving } = fling.get();
+    return (flight.get() != null && progress.get() < 0.9) || (moving > 0 && speed * FLING_KEEPS ** (clock() - at) > STILL_MOVING);
+  }
+
+  function fly(to: Camera) {
+    'worklet';
+    halt();
+    if (!width.get() || reduceMotion) {
+      if (width.get()) lookAt(to);
+      else {
+        // Not laid out yet: the first layout will bring it inside the picture.
+        x.set(to.x);
+        y.set(to.y);
+        scale.set(to.scale);
+      }
+      return;
+    }
+    const target = clampCamera(to, viewport(), SCENE_SIZE, limits());
+    const plan = planFlight(camera(), target, viewport());
+    flight.set(plan);
+    progress.set(0);
+    progress.set(withTiming(1, { duration: flightTime(plan), easing: IN_OUT }));
+  }
+  useAnimatedReaction(
+    () => progress.get(),
+    t => {
+      const plan = flight.get();
+      if (!plan) return;
+      const next = flightOver(plan, viewport(), SCENE_SIZE, CLOUDY, maxScale, t);
+      x.set(next.x);
+      y.set(next.y);
+      scale.set(next.scale);
+      if (t >= 1) flight.set(null);
+    },
+  );
+  useAnimatedReaction(
+    () => width.get() * 10_000 + height.get(),
+    laidOut => {
+      if (laidOut) lookAt(camera());
+    },
+  );
+
+  function goTo(target: ScenePoint, reset: boolean) {
+    'worklet';
+    const chosen = reset ? 1 : Math.max(scale.get() / scaleAt(x.get()), LEAST_ZOOM);
+    fly({ x: target.x, y: target.y, scale: scaleAt(target.x) * chosen });
+  }
+  function goToAll(rect: SceneRect, padding: Padding) {
+    'worklet';
+    fly(cameraFitting(rect, viewport(), padding, scaleAt((rect.left + rect.right) / 2)));
+  }
+  useImperativeHandle(ref, () => ({
+    flyTo(target, { reset = false } = {}) {
+      scheduleOnUI(goTo, { x: target.x, y: target.y }, reset);
+    },
+    fit(points, padding) {
+      if (!points.length) return;
+      scheduleOnUI(goToAll, {
+        left: Math.min(...points.map(point => point.x)),
+        top: Math.min(...points.map(point => point.y)),
+        right: Math.max(...points.map(point => point.x)),
+        bottom: Math.max(...points.map(point => point.y)),
+      }, padding);
+    },
+  }));
+
+  const ready = useEffectEvent(() => onReady?.());
+  const laidOut = size.width > 0;
+  useEffect(() => {
+    if (laidOut) ready();
+  }, [laidOut]);
+  function handleLayout(event: LayoutChangeEvent) {
+    const next = event.nativeEvent.layout;
+    width.set(next.width);
+    height.set(next.height);
+    setSize(previous => (previous.width === next.width && previous.height === next.height
+      ? previous
+      : { width: next.width, height: next.height }));
+  }
+
+  // Which tiles are needed changes far less often than the camera moves, so
+  // the view is told only when the camera crosses into new ones. Reanimated runs
+  // this again only for shared values named right here, not for those read inside camera() and viewport().
+  useAnimatedReaction(
+    () => {
+      const at = { x: x.get(), y: y.get(), scale: scale.get() };
+      const screen = { width: width.get(), height: height.get(), focus };
+      if (!screen.width || !screen.height) return null;
+      const level = levelFor(at.scale, density);
+      const span = tileSpan(level);
+      const step = Math.floor(Math.log2(at.scale) * 2);
+      const from = worldAt(at, screen, -MARGIN, -MARGIN);
+      const to = worldAt(at, screen, screen.width + MARGIN, screen.height + MARGIN);
+      const rect = { left: from.x, top: from.y, right: to.x, bottom: to.y };
+      return {
+        rect, level, scale: 2 ** (step / 2),
+        key: [level, step, ...[rect.left, rect.top, rect.right, rect.bottom].map(edge => Math.floor(edge / span))].join(),
+      };
+    },
+    (next, previous) => {
+      if (next && next.key !== previous?.key) scheduleOnRN(setView, { rect: next.rect, level: next.level, scale: next.scale });
+    },
+  );
+
+  function explored() {
+    onExplore?.();
+  }
+  function tapped(point: ScenePoint, metresPerDp: number) {
+    onTap?.(point, metresPerDp);
+  }
+  /** Zooms so that the spot under a point of the screen stays there. */
+  function zoomBy(factor: number, screenX: number, screenY: number) {
+    'worklet';
+    const { least, most } = limits();
+    const next = Math.min(Math.max(scale.get() * factor, least), most);
+    return cameraHolding(worldAt(camera(), viewport(), screenX, screenY), viewport(), screenX, screenY, next);
+  }
+
+  /** Takes hold of the map with whatever fingers are down. */
+  function hold(fingers: GestureTouchEvent['allTouches'], mode: 'rest' | 'drag' | 'zoom', tap?: Pick<Touch, 'second' | 'caught' | 'bound'>) {
+    'worklet';
+    const [a, b] = fingers;
+    if (!a) return;
+    const two = mode === 'zoom' && b;
+    const at = { x: two ? (a.x + b.x) / 2 : a.x, y: two ? (a.y + b.y) / 2 : a.y };
+    touch.set({
+      mode, ...at,
+      at: clock(),
+      span: two ? Math.max(Math.hypot(a.x - b.x, a.y - b.y), 1) : 1,
+      scale: scale.get(),
+      world: worldAt(camera(), viewport(), at.x, at.y),
+      second: false,
+      caught: false,
+      bound: null,
+      ...tap,
+      still: mode === 'zoom' && touch.get().mode === 'rest',
+      alone: 0,
+      samples: [],
+    });
+  }
+
+  const gesture = Gesture.Manual()
+    .onTouchesDown((event, manager) => {
+      const caught = isMoving();
+      const bound = flight.get()?.to ?? null;
+      halt();
+      if (event.allTouches.length >= 2) {
+        hold(event.allTouches, 'zoom');
+        manager.activate();
+        scheduleOnRN(explored);
+        return;
+      }
+      const finger = event.allTouches[0]!;
+      const tap = lastTap.get();
+      const second = clock() - tap.at < DOUBLE_TAP_MS && Math.hypot(finger.x - tap.x, finger.y - tap.y) < DOUBLE_TAP_REACH;
+      hold(event.allTouches, 'rest', { second, caught, bound });
+    })
+    .onTouchesMove((event, manager) => {
+      const now = touch.get();
+      const [a, b] = event.allTouches;
+      if (!a || now.mode === 'none') return;
+      if (b) {
+        if (now.mode !== 'zoom') {
+          hold(event.allTouches, 'zoom');
+          return;
+        }
+        const span = Math.max(Math.hypot(a.x - b.x, a.y - b.y), 1);
+        const middle = { x: (a.x + b.x) / 2, y: (a.y + b.y) / 2 };
+        const { least, most } = limits();
+        const next = Math.min(Math.max(now.scale * (span / now.span), least), most);
+        lookAt(cameraHolding(now.world, viewport(), middle.x, middle.y, next));
+        if (now.still && Math.abs(span - now.span) < TAP_SLOP && Math.hypot(middle.x - now.x, middle.y - now.y) < TAP_SLOP) return;
+        // Taking hold again at every step lets the map answer at once when the
+        // fingers turn back after running into the edge or the last zoom.
+        touch.set({
+          ...now, ...middle, span, scale: scale.get(), still: false, world: worldAt(camera(), viewport(), middle.x, middle.y),
+        });
+        return;
+      }
+      if (now.mode === 'rest') {
+        if (Math.hypot(a.x - now.x, a.y - now.y) < TAP_SLOP) return;
+        manager.activate();
+        scheduleOnRN(explored);
+        if (now.second) touch.set({ ...now, mode: 'slide' });
+        else hold(event.allTouches, 'drag');
+        return;
+      }
+      if (now.mode === 'slide') {
+        const { least, most } = limits();
+        const next = Math.min(Math.max(now.scale * Math.exp((a.y - now.y) / 120), least), most);
+        lookAt(cameraHolding(now.world, viewport(), now.x, now.y, next));
+        return;
+      }
+      if (now.mode === 'drag') {
+        lookAt(cameraHolding(now.world, viewport(), a.x, a.y, scale.get()));
+        const at = clock();
+        touch.set({
+          ...now,
+          still: now.still && Math.hypot(a.x - now.x, a.y - now.y) < TAP_SLOP,
+          world: worldAt(camera(), viewport(), a.x, a.y),
+          samples: [...now.samples.filter(sample => at - sample.at <= 100), { at, x: a.x, y: a.y }],
+        });
+      }
+    })
+    .onTouchesUp((event, manager) => {
+      const now = touch.get();
+      const lifted = event.changedTouches;
+      const left = event.allTouches.filter(finger => !lifted.some(other => other.id === finger.id));
+      if (left.length) {
+        // One finger of a pinch is up: the other goes on dragging from where it is.
+        hold(left, left.length >= 2 ? 'zoom' : 'drag');
+        touch.set({ ...touch.get(), at: now.at, still: now.still, alone: clock() });
+        return;
+      }
+      touch.set(NO_TOUCH);
+      const quick = clock() - now.at < TAP_MS;
+      if (now.mode === 'rest') {
+        manager.fail();
+        if (!quick) return;
+        if (now.second) {
+          lastTap.set({ at: 0, x: 0, y: 0 });
+          // The first tap may have sent the map to a stop: zoom in there, not halfway.
+          fly(now.bound ? { ...now.bound, scale: now.bound.scale * 2 } : zoomBy(2, now.x, now.y));
+          scheduleOnRN(explored);
+        } else {
+          lastTap.set({ at: clock(), x: now.x, y: now.y });
+          if (!now.caught) scheduleOnRN(tapped, now.world, 1 / scale.get());
+        }
+        return;
+      }
+      manager.end();
+      if (now.mode !== 'drag') return;
+      if (now.still && quick) {
+        fly(zoomBy(0.5, now.x, now.y));
+        return;
+      }
+      const speed = releaseVelocity(now.samples, clock());
+      if (reduceMotion || clock() - now.alone < ALONE_MS || Math.hypot(speed.x, speed.y) < FLING_FROM) return;
+      fling.set({ at: clock(), speed: Math.hypot(speed.x, speed.y), moving: 2 });
+      // Also called when the edge of the picture stops it.
+      const stopped = (finished?: boolean) => {
+        'worklet';
+        if (finished) fling.set({ ...fling.get(), moving: fling.get().moving - 1 });
+      };
+      const at = scale.get();
+      const first = clampCamera({ x: -1e9, y: -1e9, scale: at }, viewport(), SCENE_SIZE, limits());
+      const last = clampCamera({ x: 1e9, y: 1e9, scale: at }, viewport(), SCENE_SIZE, limits());
+      x.set(withDecay({ velocity: -speed.x / at, deceleration: FLING_KEEPS, clamp: [first.x, last.x] }, stopped));
+      y.set(withDecay({ velocity: -speed.y / at, deceleration: FLING_KEEPS, clamp: [first.y, last.y] }, stopped));
+    })
+    .onTouchesCancelled((_event, manager) => {
+      touch.set(NO_TOUCH);
+      manager.fail();
+    });
+
+  // A mouse wheel or a trackpad zooms, and the keyboard moves, as on any web map.
+  const onWheel = useEffectEvent((event: WheelEvent) => {
+    event.preventDefault();
+    const box = (event.currentTarget as HTMLElement).getBoundingClientRect();
+    const unit = event.deltaMode === 1 ? 18 : 1;
+    halt();
+    lookAt(zoomBy(Math.exp(-event.deltaY * unit * (event.ctrlKey ? 0.01 : 0.002)), event.clientX - box.left, event.clientY - box.top));
+    onExplore?.();
+  });
+  const onKey = useEffectEvent((event: KeyboardEvent) => {
+    if (event.target !== event.currentTarget || event.ctrlKey || event.metaKey || event.altKey) return;
+    const middle = [width.get() / 2, height.get() * focus] as const;
+    const step = { ArrowLeft: [-90, 0], ArrowRight: [90, 0], ArrowUp: [0, -90], ArrowDown: [0, 90] }[event.key];
+    const zoom = { '+': 1.5, '=': 1.5, '-': 1 / 1.5 }[event.key];
+    if (!step && !zoom) return;
+    event.preventDefault();
+    if (step) fly({ x: x.get() + step[0]! / scale.get(), y: y.get() + step[1]! / scale.get(), scale: scale.get() });
+    else fly(zoomBy(zoom!, ...middle));
+    onExplore?.();
+  });
+  useEffect(() => {
+    const node = frame.current as unknown as HTMLElement | null;
+    if (Platform.OS !== 'web' || !node) return;
+    const wheel = (event: WheelEvent) => onWheel(event);
+    const key = (event: KeyboardEvent) => onKey(event);
+    node.addEventListener('wheel', wheel, { passive: false });
+    node.addEventListener('keydown', key);
+    return () => {
+      node.removeEventListener('wheel', wheel);
+      node.removeEventListener('keydown', key);
+    };
+  }, []);
+
+  const worldStyle = useAnimatedStyle(() => ({
+    transform: [
+      { translateX: width.get() / 2 - x.get() * scale.get() },
+      { translateY: height.get() * focus - y.get() * scale.get() },
+      { scale: scale.get() * UNIT },
+    ],
+  }));
+  // Markers ride on a layer that only slides. Dragging then moves this one
+  // view, and the markers themselves change only while zooming.
+  const markersStyle = useAnimatedStyle(() => ({
+    transform: [
+      { translateX: width.get() / 2 - x.get() * scale.get() },
+      { translateY: height.get() * focus - y.get() * scale.get() },
+    ],
+  }));
+
+  return (
+    <GestureDetector gesture={gesture}>
+      <View
+        ref={frame}
+        testID={testID}
+        style={[styles.frame, { backgroundColor: SCENE_INK[look].sky }, style]}
+        onLayout={handleLayout}
+        collapsable={false}
+        {...(Platform.OS === 'web' ? { tabIndex: 0 as const } : null)}>
+        <Animated.View style={[styles.world, worldStyle]} pointerEvents="none">
+          {laidOut ? <Tiles look={look} lines={lines} view={resting ? null : view} /> : null}
+        </Animated.View>
+        <Animated.View style={[styles.world, markersStyle]} pointerEvents="none">{children?.({ scale }, view)}</Animated.View>
+      </View>
+    </GestureDetector>
+  );
+}
+
+const WHOLE_WORLD: SceneRect = { left: 0, top: 0, right: SCENE_SIZE.width - 1, bottom: SCENE_SIZE.height - 1 };
+
+function Tiles({ look, lines, view }: {
+  look: SceneLook;
+  lines: SceneLayer[];
+  view: SceneView | null;
+}) {
+  const baked = bakedLook(look);
+  const has = (key: string) => tileSource(baked, 'art', key) != null;
+  // The whole world at its coarsest always lies underneath, so a fast fling
+  // shows a soft picture instead of holes. The level below the current one
+  // stays for the same reason while its sharper tiles load.
+  const tiles = new Map<string, TileRef>();
+  for (const tile of tilesFor(WHOLE_WORLD, 0, has)) tiles.set(tile.key, tile);
+  if (view) {
+    for (let level = Math.max(0, view.level - 1); level <= view.level; level++) {
+      for (const tile of tilesFor(view.rect, level, has)) tiles.set(tile.key, tile);
+    }
+  }
+  const layers: SceneLayer[] = ['art', ...lines];
+  return (
+    <>
+      {LEVELS.map((pixels, level) => (
+        <View key={level} style={[styles.world, { transform: [{ scale: LEVELS[TOP]! / pixels }] }]}>
+          {layers.map(layer => [...tiles.values()].filter(tile => tile.level === level).map(tile => (
+            <Tile key={`${baked}/${layer}/${tile.key}`} look={baked} layer={layer} tile={tile} />
+          )))}
+        </View>
+      ))}
+      {/* The picture ends in clouds, not in a straight edge. */}
+      <Image
+        source={PROP_IMAGES[`${baked}-clouds`]}
+        accessible={false}
+        alt=""
+        cachePolicy="memory"
+        contentFit="fill"
+        style={styles.clouds}
+      />
+    </>
+  );
+}
+
+const Tile = React.memo(function Tile({ look, layer, tile }: { look: SceneLook; layer: SceneLayer; tile: TileRef }) {
+  const source = tileSource(look, layer, tile.key);
+  if (source == null) return null;
+  const { width, height } = tilePixels(tile);
+  return (
+    <Image
+      source={source}
+      accessible={false}
+      alt=""
+      cachePolicy="memory"
+      contentFit="fill"
+      transition={layer === 'art' ? 140 : 0}
+      style={{
+        position: 'absolute',
+        left: tile.column * TILE_DP - TILE_BLEED * DP_PER_PIXEL,
+        top: tile.row * TILE_DP - TILE_BLEED * DP_PER_PIXEL,
+        width: (width + TILE_BLEED * 2) * DP_PER_PIXEL,
+        height: (height + TILE_BLEED * 2) * DP_PER_PIXEL,
+      }}
+    />
+  );
+});
+
+/** Zoomed out this far, signs and buses start to shrink so they leave some of the map visible. */
+const SMALLER_BELOW = 0.16;
+const SMALLEST_AT = 0.03;
+const SMALLEST = 0.62;
+
+/** How much smaller markers are drawn at this zoom. */
+export function markerSize(scale: number) {
+  'worklet';
+  const far = Math.min(Math.max((scale - SMALLEST_AT) / (SMALLER_BELOW - SMALLEST_AT), 0), 1);
+  return SMALLEST + (1 - SMALLEST) * far;
+}
+
+/** Puts a marker on its point of the picture, keeping its size whatever the zoom, except far out. */
+export function markerStyle(x: number, y: number, scale: number, steady: boolean) {
+  'worklet';
+  return { transform: [{ translateX: x * scale }, { translateY: y * scale }, { scale: steady ? 1 : markerSize(scale) }] };
+}
+type MarkerProps = {
+  zIndex?: number;
+  /** `point` leaves the content to place itself around the point; `center` puts its middle there. */
+  anchor?: 'point' | 'center';
+  /** With `onPress`, a button for screen readers and the keyboard. Fingers are read by the map itself. */
+  label?: string;
+  onPress?: () => void;
+  children: React.ReactNode;
+};
+
+/** Something live standing on the picture. */
+export function SceneMarker({ camera, at, glideMs = 0, steady = false, ...marker }: MarkerProps & {
+  camera: SceneCamera;
+  at: ScenePoint;
+  /** Time to slide to a new place; 0 jumps there. */
+  glideMs?: number;
+  /** Keeps its size far out too, for things to read. */
+  steady?: boolean;
+}) {
+  const reduceMotion = useReducedMotion();
+  const x = useSharedValue(at.x);
+  const y = useSharedValue(at.y);
+  const duration = reduceMotion ? 0 : glideMs;
+  useEffect(() => {
+    const config = { duration, easing: Easing.linear };
+    x.set(duration ? withTiming(at.x, config) : at.x);
+    y.set(duration ? withTiming(at.y, config) : at.y);
+  }, [at.x, at.y, duration, x, y]);
+  const style = useAnimatedStyle(() => markerStyle(x.get(), y.get(), camera.scale.get(), steady));
+  return <MarkerStand {...marker} style={style} />;
+}
+
+/** A marker whose place comes from an animated `markerStyle`. */
+export function MarkerStand({ zIndex = 0, anchor = 'point', label, onPress, style, children }: MarkerProps & {
+  style: AnimatedStyle<ViewStyle>;
+}) {
+  return (
+    <Animated.View style={[styles.marker, { zIndex }, style]}>
+      {anchor === 'center' ? <View style={styles.centred}>{children}</View> : children}
+      {onPress ? <Pressable accessibilityRole="button" accessibilityLabel={label} onPress={onPress} style={styles.target} /> : null}
+    </Animated.View>
+  );
+}
+
+const MARKER_BOX = 120;
+const TARGET = 44;
+const styles = StyleSheet.create({
+  frame: { overflow: 'hidden', ...(Platform.OS === 'web' ? { cursor: 'grab' as 'pointer' } : null) },
+  world: { position: 'absolute', left: 0, top: 0, width: 0, height: 0, transformOrigin: 'top left' },
+  clouds: {
+    position: 'absolute', left: -CLOUD_RIM / UNIT, top: -CLOUD_RIM / UNIT,
+    width: (SCENE_SIZE.width + CLOUD_RIM * 2) / UNIT, height: (SCENE_SIZE.height + CLOUD_RIM * 2) / UNIT,
+  },
+  marker: { position: 'absolute', left: 0, top: 0, width: 0, height: 0, transformOrigin: 'top left' },
+  centred: {
+    position: 'absolute', left: -MARKER_BOX / 2, top: -MARKER_BOX / 2,
+    width: MARKER_BOX, height: MARKER_BOX, alignItems: 'center', justifyContent: 'center',
+  },
+  target: { position: 'absolute', left: -TARGET / 2, top: -TARGET * 0.75, width: TARGET, height: TARGET },
+});

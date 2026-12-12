@@ -1,0 +1,107 @@
+import { useQueries, useQueryClient } from '@tanstack/react-query';
+import { useMemo } from 'react';
+
+import { kojoriPatternDirection, kojoriTripDirection, routePointsOf } from '@/components/map-trip';
+import type { TripRoute } from '@/components/trip-map';
+import { useI18n } from '@/hooks/use-i18n';
+import { useSettings } from '@/hooks/use-settings';
+import { getDemoVehiclePositions } from '@/hooks/use-vehicle-positions';
+import { ROUTES, type PolylinePoint, type StopInfo, type VehiclePosition } from '@/services/ttc';
+import { geometryQuery, positionsQuery, stopsQuery } from '@/transit/data';
+import { patternKey, tripPatterns, type Favorite } from '@/transit/model';
+import { buildVehicleFix, buildVehicleTrack, type VehicleFix, type VehicleTrack } from '@/transit/vehicle-motion';
+
+const NO_STOPS: StopInfo[] = [];
+const NO_VEHICLES: VehiclePosition[] = [];
+
+// Module-level combiners: TanStack structurally shares their output, so the
+// arrays below keep their identity until the underlying data really changes.
+export function combineData<T>(results: { data: T | undefined }[]) {
+  return results.map(result => result.data);
+}
+
+function combineVehicles(results: {
+  data: VehiclePosition[] | undefined;
+  isError: boolean;
+  isFetching: boolean;
+  status: string;
+}[]) {
+  return {
+    vehicles: results.map(result => (result.isError ? NO_VEHICLES : (result.data ?? NO_VEHICLES))),
+    isFetching: results.some(result => result.isFetching),
+    settled: results.every(result => result.status !== 'pending'),
+  };
+}
+
+/** One entry per route pattern of the trip: the lines, stops and vehicles a map draws. */
+export function useTripRoutes(trip: Favorite | undefined, isActive: boolean): TripRoute[] {
+  const { ttcLocale } = useI18n();
+  const patterns = useMemo(() => (trip ? tripPatterns(trip) : []), [trip]);
+  const stopsData = useQueries({
+    queries: patterns.map(boarding => ({ ...stopsQuery(boarding, ttcLocale), enabled: isActive })),
+    combine: combineData<StopInfo[]>,
+  });
+  const geometryData = useQueries({
+    queries: patterns.map(boarding => ({ ...geometryQuery(boarding), enabled: isActive })),
+    combine: combineData<PolylinePoint[]>,
+  });
+  return useMemo(() => patterns.map((boarding, index) => ({
+    key: patternKey(boarding),
+    boarding,
+    direction: kojoriPatternDirection(boarding),
+    stops: stopsData[index] ?? NO_STOPS,
+    points: routePointsOf(geometryData[index], stopsData[index]),
+  })), [geometryData, patterns, stopsData]);
+}
+
+export type TripVehicle = {
+  key: string;
+  route: TripRoute;
+  fix: VehicleFix;
+  track: VehicleTrack | undefined;
+};
+
+/** The trip's live buses, each with its last fix on its route line. */
+export function useTripVehicles(
+  trip: Favorite | undefined,
+  routes: TripRoute[],
+  isActive: boolean,
+  { refreshMs, demoNow }: { refreshMs?: number; demoNow?: number } = {},
+) {
+  const { settings } = useSettings();
+  const queryClient = useQueryClient();
+  const { vehicles: live, isFetching, settled } = useQueries({
+    queries: routes.map(({ boarding }) => positionsQuery(boarding, isActive, refreshMs)),
+    combine: combineVehicles,
+  });
+  const tracks = useMemo(
+    () => routes.map(({ points, direction }) => buildVehicleTrack(points, direction) ?? undefined),
+    [routes],
+  );
+  // The cancelled-bus demo only knows the 380/316 Kojori lines.
+  const demoDirection = settings.cancelledBusDemo && trip ? kojoriTripDirection(trip) : null;
+
+  const vehicles = useMemo(() => {
+    const demo = demoDirection ? getDemoVehiclePositions(demoDirection, demoNow) : [];
+    return routes.flatMap((route, index): TripVehicle[] => [
+      ...demo.filter(({ bus }) => ROUTES[bus].id === route.boarding.route.id),
+      ...(live[index] ?? NO_VEHICLES).filter(({ vehicleId }) => !demoDirection || !vehicleId.startsWith('demo-')),
+    ].map(position => ({
+      key: `${route.key}-${position.vehicleId}`,
+      route,
+      fix: buildVehicleFix(position, tracks[index]),
+      track: tracks[index],
+    })));
+  }, [demoDirection, demoNow, live, routes, tracks]);
+
+  return {
+    vehicles,
+    isFetching,
+    settled,
+    refresh() {
+      routes.forEach(({ boarding }) => {
+        void queryClient.refetchQueries({ queryKey: positionsQuery(boarding, true).queryKey, exact: true });
+      });
+    },
+  };
+}

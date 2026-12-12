@@ -45,6 +45,8 @@ scripts/         # Release, icon gen, data baking
 
 Shell, theme and widget details: [docs/agents/architecture.md](docs/agents/architecture.md).
 
+Gzaap 2.0 redesign (decisions, steps): [docs/gzaap-2-plan.md](docs/gzaap-2-plan.md). Illustrated map (bake, tiles, rules): [docs/agents/scene.md](docs/agents/scene.md).
+
 ## TTC API
 
 - Base: `https://transit.ttc.com.ge/pis-gateway/api`; `x-api-key` header (value in `src/services/ttc-endpoint.ts`)

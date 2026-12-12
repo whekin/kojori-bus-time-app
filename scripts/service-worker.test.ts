@@ -2,15 +2,17 @@ import { expect, test } from 'bun:test';
 import { readFileSync } from 'node:fs';
 import { runInNewContext } from 'node:vm';
 
-function worker(failInstall = false, existingCaches = ['gzaap-app-old', 'gzaap-app-test', 'unrelated-cache']) {
+function worker(failInstall = false, existingCaches = ['gzaap-app-old', 'gzaap-app-test', 'unrelated-cache'], online = false) {
   const handlers: Record<string, (event: any) => void> = {};
   const deleted: string[] = [];
   const cached: string[] = [];
   const reloaded: string[] = [];
+  const sceneCache = new Map<string, string>([['/app/assets/scene/3_0_0.old.avif', 'old tile']]);
   let skippedWaiting = false;
   const code = readFileSync(new URL('./service-worker.js', import.meta.url), 'utf8')
     .replace('__BUILD_ID__', 'test').replace('__BASE__;', '"/app";')
-    .replace('__PRECACHE_ASSETS__;', '["/app/app.js"];');
+    .replace('__PRECACHE_ASSETS__;', '["/app/app.js"];')
+    .replace('new Set(__SCENE_TILES__)', 'new Set(["/app/assets/scene/3_1_2.hash.avif"])');
   runInNewContext(code, {
     URL,
     Request: class { constructor(public url: string) {} },
@@ -26,7 +28,12 @@ function worker(failInstall = false, existingCaches = ['gzaap-app-old', 'gzaap-a
       addEventListener: (name: string, handler: any) => { handlers[name] = handler; },
     },
     caches: {
-      open: async () => ({
+      open: async (name: string) => name === 'gzaap-scene' ? {
+        keys: async () => [...sceneCache.keys()].map(path => ({ url: `https://app.test${path}` })),
+        match: async (path: string) => sceneCache.get(path),
+        put: async (path: string, response: { body: string }) => { sceneCache.set(path, response.body); },
+        delete: async (request: { url: string }) => sceneCache.delete(new URL(request.url).pathname),
+      } : ({
         addAll: async (requests: { url: string }[]) => {
           if (failInstall) throw new Error('network unavailable');
           cached.push(...requests.map(request => request.url));
@@ -36,7 +43,10 @@ function worker(failInstall = false, existingCaches = ['gzaap-app-old', 'gzaap-a
       keys: async () => existingCaches,
       delete: async (name: string) => { deleted.push(name); },
     },
-    fetch: () => { throw new Error('offline'); },
+    fetch: (request: { url: string }) => {
+      if (!online) throw new Error('offline');
+      return { ok: true, body: `network:${request.url}`, clone: () => ({ body: `network:${request.url}` }) };
+    },
   });
   async function lifecycle(name: string) {
     let result: Promise<void> | undefined;
@@ -46,10 +56,10 @@ function worker(failInstall = false, existingCaches = ['gzaap-app-old', 'gzaap-a
   function request(path: string, mode = 'cors', method = 'GET') {
     let result: Promise<string> | undefined;
     handlers.fetch({ request: { url: new URL(path, 'https://app.test').href, mode, method },
-      respondWith: (promise: Promise<string>) => { result = promise; } });
+      respondWith: (promise: Promise<string>) => { result = promise; }, waitUntil: () => {} });
     return result;
   }
-  return { lifecycle, request, cached, deleted, reloaded, skipped: () => skippedWaiting };
+  return { lifecycle, request, cached, deleted, reloaded, sceneCache, skipped: () => skippedWaiting };
 }
 
 test('prepares every screen and lazy asset for offline startup', async () => {
@@ -133,4 +143,14 @@ test('the root worker retires the old app worker and reloads its windows from th
   expect(unregistered).toBe(true);
   await new Promise(resolve => setTimeout(resolve, 0));
   expect(reloaded).toEqual(['https://app.test/']);
+});
+
+test('keeps a map tile once seen and drops tiles the new build no longer has', async () => {
+  const app = worker(false, [], true);
+  const tile = '/app/assets/scene/3_1_2.hash.avif';
+  await app.lifecycle('activate');
+  expect([...app.sceneCache.keys()]).toEqual([]);
+  await app.request(tile);
+  expect(app.sceneCache.get(tile)).toBe(`network:https://app.test${tile}`);
+  expect(await app.request(tile)).toBe(`network:https://app.test${tile}`);
 });
