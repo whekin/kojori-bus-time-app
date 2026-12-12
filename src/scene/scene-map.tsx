@@ -41,6 +41,7 @@ import type { SceneRoute } from './scene-trip';
 import {
   bakedLook,
   DP_PER_PIXEL,
+  INSIDE_LEVEL,
   levelFor,
   LEVELS,
   levelsUnder,
@@ -543,6 +544,58 @@ export function SceneMap({
   );
 }
 
+/**
+ * A piece of the picture that never moves, for a card: no fingers, no camera, only the
+ * tiles it covers. `at` sits in the middle across and `focus` of the way down.
+ */
+export function SceneStill({ look, routes, at, scale, focus = 0.5, style, children }: {
+  look: SceneLook;
+  routes: SceneRoute[];
+  at: ScenePoint;
+  /** dp per metre. */
+  scale: number;
+  focus?: number;
+  style?: StyleProp<ViewStyle>;
+  /** Things standing on the picture, placed with `StillPin`. */
+  children?: React.ReactNode;
+}) {
+  const [size, setSize] = useState({ width: 0, height: 0 });
+  const { width, height } = size;
+  const left = width / 2 - at.x * scale;
+  const top = height * focus - at.y * scale;
+  const view: SceneView | null = width && height ? {
+    rect: { left: -left / scale, top: -top / scale, right: (width - left) / scale, bottom: (height - top) / scale },
+    level: levelFor(scale, PixelRatio.get()),
+    scale,
+  } : null;
+  return (
+    <View
+      style={[styles.frame, { backgroundColor: SCENE_INK[look].sky }, style]}
+      onLayout={({ nativeEvent: { layout } }) => setSize(previous => (
+        previous.width === layout.width && previous.height === layout.height ? previous : { width: layout.width, height: layout.height }))}
+      pointerEvents="none">
+      {view ? (
+        <>
+          <View style={[styles.world, { transform: [{ translateX: left }, { translateY: top }, { scale: scale * UNIT }] }]}>
+            <Tiles look={look} routes={routes} view={view} underlay={false} levels={[...new Set([Math.min(INSIDE_LEVEL, view.level), view.level])]} />
+          </View>
+          <StillScale.Provider value={scale}>
+            <View style={[styles.world, { transform: [{ translateX: left }, { translateY: top }] }]}>{children}</View>
+          </StillScale.Provider>
+        </>
+      ) : null}
+    </View>
+  );
+}
+
+const StillScale = React.createContext(1);
+
+/** Something standing on a `SceneStill`, its foot on `at`. */
+export function StillPin({ at, zIndex = 0, children }: { at: ScenePoint; zIndex?: number; children: React.ReactNode }) {
+  const scale = React.useContext(StillScale);
+  return <View style={[styles.marker, { zIndex, transform: [{ translateX: at.x * scale }, { translateY: at.y * scale }] }]}>{children}</View>;
+}
+
 const WHOLE_WORLD: SceneRect = { left: 0, top: 0, right: SCENE_SIZE.width - 1, bottom: SCENE_SIZE.height - 1 };
 
 /** Whether the clouds may be in sight. */
@@ -550,17 +603,21 @@ function nearEdge({ left, top, right, bottom }: SceneRect) {
   return left < CLOUDY.width || top < CLOUDY.height || right > SCENE_SIZE.width - CLOUDY.width || bottom > SCENE_SIZE.height - CLOUDY.height;
 }
 
-function Tiles({ look, routes, view }: {
+function Tiles({ look, routes, view, underlay = true, levels }: {
   look: SceneLook;
   routes: SceneRoute[];
   view: SceneView | null;
+  /** The whole world at its coarsest underneath, for a map that can be flung. */
+  underlay?: boolean;
+  /** Levels to draw; a moving map keeps one more between the sharp one and what ships inside. */
+  levels?: number[];
 }) {
   const baked = bakedLook(look);
   const has = (key: string) => tileSource(baked, 'art', key) != null;
   // The whole world at its coarsest always lies underneath, so a fast fling
   // shows a soft picture instead of holes.
-  const tiles = new Map(tilesFor(WHOLE_WORLD, 0, has).map(tile => [tile.key, tile]));
-  for (const level of view ? levelsUnder(view.level) : []) {
+  const tiles = new Map(underlay ? tilesFor(WHOLE_WORLD, 0, has).map(tile => [tile.key, tile]) : []);
+  for (const level of view ? levels ?? levelsUnder(view.level) : []) {
     for (const tile of tilesFor(view!.rect, level, has)) tiles.set(tile.key, tile);
   }
   // Handmade places rise in front of the lines that pass behind them, so they are needed only where one does.
