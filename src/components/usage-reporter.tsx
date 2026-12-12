@@ -12,7 +12,8 @@ const appVersion = Constants.expoConfig?.version ?? 'unknown';
 /** Anonymous usage count (see src/services/usage-report.ts); off when the user turns it off. */
 export function UsageReporter() {
   const { settings, isLoaded } = useSettings();
-  const enabled = isLoaded && settings.shareUsageCount;
+  // A development run is not a person using the app.
+  const enabled = !__DEV__ && isLoaded && settings.shareUsageCount;
 
   useEffect(() => {
     if (!enabled) return;

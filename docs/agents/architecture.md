@@ -8,13 +8,15 @@ Expo Router (file-based) app targeting Android primarily. Entry point is `expo-r
 
 **Theming** (`src/constants/theme.ts`): Single source of truth. `Colors` (light/dark), `Fonts` (platform-specific), `Spacing` (numeric scale 2–64), `BottomTabInset`, `MaxContentWidth`. Access via `useTheme()` / `useAppColors()`; `useTheme()` resolves the theme mode from settings and the system scheme.
 
-**Components** (`src/components/`): Shared UI pulls colors, spacing, and typography from the theme constants/hooks. Platform-specific variants use `.web.tsx` suffix (e.g. `app-tabs.web.tsx`, `animated-icon.web.tsx`).
+**Components** (`src/components/`): Shared UI pulls colors, spacing, and typography from the theme constants/hooks. Platform-specific variants use `.web.tsx` suffix (e.g. `app-tabs.web.tsx`, `splash-overlay.web.tsx`).
 
 **Map header** (`src/components/trip-header.tsx`): the same on Departures and Map. The trip's name is the button that opens the list of trips and gets all the width; the only button beside it turns the trip around. Trip names can be 40 characters, or two headsigns joined by "/", so nothing else belongs in that row except `TtcStatusButton`, which shows only when something is wrong with TTC's data. Map tools go to the bottom right. Buttons over a map are `RoundButton`.
 
 **Departures** (`src/app/index.tsx` only wires data): `rider-departure.ts` turns an estimate into what the rider reads (clock, minutes left, drift, status) and is tested; `use-countdown.ts` words it; `next-bus-card.tsx`, `approach-road.tsx`, `departure-rows.tsx` and `time-sources.tsx` draw it. Large type is the answer: minutes when the bus is seen, the clock when it is only planned. The road needs a vehicle TTC places before the boarding stop, so it never appears for a planned time or at a first stop. `EXPO_PUBLIC_GZAAP_DEPARTURES_DEMO=true bun start` opens a gallery with every state of the card (development only); check it in Russian and Georgian at 360 dp after changing text or sizes.
 
 **Line height**: text that can be Georgian (names of stops and trips, every translated heading) needs a line of at least 1.3 × the font size. Android cuts off whatever sticks out of the line, and Georgian letters have long tails.
+
+**Logo** (`scripts/icons/art.ts`): the bus coming down from Azeula, as plain shapes in day, night and tinted colours. `bun run icons` makes everything from it: `assets/brand/` (SVG, Android vectors, `Gzaap.icon` for iPhone), the few PNGs that stores, Android 7, the iPhone splash and old browsers need, the website's icon and `brand-mark-art.ts` for `<BrandMark>`. Change the drawing only there and commit the results. Android themed icons (Material You) use the one-colour layer: `ink` is a shape's strength, a shape without `ink` is a hole. `plugins/with-android-vector-icon.js` puts the vector layers in, as Expo takes only PNG. The tower, the rock and the cross follow the real Azeula.
 
 ## Android Widget
 

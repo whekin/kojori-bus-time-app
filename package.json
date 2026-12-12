@@ -17,6 +17,7 @@
     "web:serve": "NODE_ENV=production bun scripts/serve-web.ts",
     "bake:ttc": "bun scripts/bake-ttc.ts",
     "bake:check": "bun scripts/check-baked-freshness.ts",
+    "icons": "cd scripts/icons && bun install --frozen-lockfile && bun generate.ts",
     "i18n:check": "bun scripts/check-i18n-parity.ts",
     "runtime:check": "node scripts/check-runtime-version.js",
     "lint": "NODE_ENV=development expo lint",

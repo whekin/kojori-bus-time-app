@@ -7,7 +7,6 @@ import {
   Animated,
   AppState,
   Easing,
-  Image,
   Pressable,
   ScrollView,
   StyleSheet,
@@ -17,6 +16,7 @@ import {
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 
+import { BrandMark } from '@/components/brand-mark';
 import { SettingsSwitch } from '@/components/settings-switch';
 import { TtcStatusButton } from '@/components/ttc-status-button';
 import { alpha, Fonts, MaxContentWidth, Spacing, type AppColors } from '@/constants/theme';
@@ -49,8 +49,6 @@ import Svg, { Circle, Path } from 'react-native-svg';
 
 const DISPLAY = Fonts.serif;
 const MONO = Fonts.mono;
-const APP_ICON = require('@/assets/images/icon.png');
-
 
 /** A departure as a trip card lists it. */
 type ServiceDeparture = {
@@ -486,7 +484,7 @@ export function StartScreen({ onDone }: { onDone: () => void }) {
         showsVerticalScrollIndicator={false}>
         <View style={styles.topBar}>
           <View style={styles.brandRow}>
-            <Image source={APP_ICON} style={styles.brandIcon} />
+            <BrandMark size={36} />
             <Text style={styles.brandName} numberOfLines={1}>Gzaap</Text>
           </View>
           <TtcStatusButton />
@@ -588,12 +586,6 @@ function createStyles(C: AppColors) {
       flexDirection: 'row',
       alignItems: 'center',
       gap: 11,
-    },
-    brandIcon: {
-      width: 34,
-      height: 34,
-      borderRadius: 9,
-      tintColor: C.text,
     },
     brandName: {
       flex: 1,

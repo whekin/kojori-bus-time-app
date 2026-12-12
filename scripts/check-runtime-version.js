@@ -16,7 +16,7 @@ const nativeRuntimePatterns = [
   /^android\//,
   /^ios\//,
   /^plugins\//,
-  /^assets\/images\/(?:icon|android-icon|splash)/,
+  /^assets\/(?:brand\/|images\/(?:icon|splash))/,
 ];
 
 // package.json is watched by key rather than as a whole file: adding a script

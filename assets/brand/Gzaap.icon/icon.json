@@ -1,0 +1,136 @@
+{
+  "fill-specializations": [
+    {
+      "value": {
+        "solid": "srgb:0.66275,0.86667,0.89412,1.00000"
+      }
+    },
+    {
+      "appearance": "dark",
+      "value": {
+        "solid": "srgb:0.20392,0.23137,0.44706,1.00000"
+      }
+    }
+  ],
+  "groups": [
+    {
+      "layers": [
+        {
+          "glass": false,
+          "image-name-specializations": [
+            {
+              "value": "bus-day.svg"
+            },
+            {
+              "appearance": "dark",
+              "value": "bus-night.svg"
+            },
+            {
+              "appearance": "tinted",
+              "value": "bus-tinted.svg"
+            }
+          ],
+          "name": "bus"
+        }
+      ],
+      "shadow": {
+        "kind": "neutral",
+        "opacity": 0.35
+      },
+      "translucency": {
+        "enabled": false,
+        "value": 0.5
+      }
+    },
+    {
+      "layers": [
+        {
+          "glass": false,
+          "image-name-specializations": [
+            {
+              "value": "road-day.svg"
+            },
+            {
+              "appearance": "dark",
+              "value": "road-night.svg"
+            },
+            {
+              "appearance": "tinted",
+              "value": "road-tinted.svg"
+            }
+          ],
+          "name": "road"
+        }
+      ],
+      "shadow": {
+        "kind": "neutral",
+        "opacity": 0
+      },
+      "translucency": {
+        "enabled": false,
+        "value": 0.5
+      }
+    },
+    {
+      "layers": [
+        {
+          "glass": false,
+          "image-name-specializations": [
+            {
+              "value": "azeula-day.svg"
+            },
+            {
+              "appearance": "dark",
+              "value": "azeula-night.svg"
+            },
+            {
+              "appearance": "tinted",
+              "value": "azeula-tinted.svg"
+            }
+          ],
+          "name": "azeula"
+        }
+      ],
+      "shadow": {
+        "kind": "neutral",
+        "opacity": 0
+      },
+      "translucency": {
+        "enabled": false,
+        "value": 0.5
+      }
+    },
+    {
+      "layers": [
+        {
+          "glass": false,
+          "image-name-specializations": [
+            {
+              "value": "sky-day.svg"
+            },
+            {
+              "appearance": "dark",
+              "value": "sky-night.svg"
+            },
+            {
+              "appearance": "tinted",
+              "value": "sky-tinted.svg"
+            }
+          ],
+          "name": "sky"
+        }
+      ],
+      "shadow": {
+        "kind": "neutral",
+        "opacity": 0
+      },
+      "translucency": {
+        "enabled": false,
+        "value": 0.5
+      }
+    }
+  ],
+  "supported-platforms": {
+    "squares": "shared"
+  }
+}

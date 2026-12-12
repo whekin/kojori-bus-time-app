@@ -14,7 +14,7 @@ import React, { useEffect, useRef, useState } from 'react';
 import { AppState, BackHandler, Platform, StyleSheet, View } from 'react-native';
 import { GestureHandlerRootView } from 'react-native-gesture-handler';
 
-import { AnimatedSplashOverlay, AppReveal } from '@/components/animated-icon';
+import { AnimatedSplashOverlay, AppReveal } from '@/components/splash-overlay';
 import AppTabs from '@/components/app-tabs';
 import { useAutoRotation } from '@/hooks/use-auto-rotation';
 import { StartScreen } from '@/components/start-screen';

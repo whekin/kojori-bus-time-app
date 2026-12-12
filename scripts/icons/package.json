@@ -1,0 +1,9 @@
+{
+  "name": "icons",
+  "private": true,
+  "type": "module",
+  "dependencies": {
+    "paper": "^0.17.0",
+    "sharp": "^0.35.6"
+  }
+}

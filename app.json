@@ -18,10 +18,7 @@
       "bundleIdentifier": "com.whekin.kojoribus",
       "buildNumber": "2026092300",
       "supportsTablet": false,
-      "icon": {
-        "light": "./assets/images/ios-icon.png",
-        "dark": "./assets/images/icon.png"
-      },
+      "icon": "./assets/brand/Gzaap.icon",
       "infoPlist": {
         "ITSAppUsesNonExemptEncryption": false
       }
@@ -39,12 +36,7 @@
         "android.permission.WRITE_EXTERNAL_STORAGE"
       ],
       "allowBackup": false,
-      "adaptiveIcon": {
-        "foregroundImage": "./assets/images/android-icon-foreground.png",
-        "backgroundColor": "#09090B",
-        "monochromeImage": "./assets/images/android-icon-monochrome.png"
-      },
-      "backgroundColor": "#0F0B10",
+      "backgroundColor": "#171C33",
       "versionCode": 2026092300,
       "predictiveBackGestureEnabled": false
     },
@@ -74,14 +66,22 @@
       [
         "expo-splash-screen",
         {
-          "backgroundColor": "#111316",
+          "backgroundColor": "#FBF6EA",
+          "dark": {
+            "backgroundColor": "#171C33"
+          },
           "android": {
-            "image": "./assets/images/splash-icon.png",
-            "imageWidth": 128
+            "drawable": {
+              "icon": "./assets/brand/android/splash.xml",
+              "darkIcon": "./assets/brand/android/splash_night.xml"
+            }
           },
           "ios": {
-            "image": "./assets/images/splash-icon.png",
-            "imageWidth": 128
+            "image": "./assets/images/splash.png",
+            "imageWidth": 160,
+            "dark": {
+              "image": "./assets/images/splash-night.png"
+            }
           }
         }
       ]

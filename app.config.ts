@@ -54,6 +54,7 @@ export default ({ config }: ConfigContext): ExpoConfig => {
     plugins: [
       ...(config.plugins ?? []),
       'expo-localization',
+      './plugins/with-android-vector-icon',
       './plugins/with-ios-widget',
       './plugins/with-ios-pod-deployment-target',
       // MapLibre Native draws every map; tiles come from OpenFreeMap, so no
