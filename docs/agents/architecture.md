@@ -12,6 +12,8 @@ Expo Router (file-based) app targeting Android primarily. Entry point is `expo-r
 
 **Map header** (`src/components/trip-header.tsx`): the same on Departures and Map. The trip's name is the button that opens the list of trips and gets all the width; the only button beside it turns the trip around. Trip names can be 40 characters, or two headsigns joined by "/", so nothing else belongs in that row except `TtcStatusButton`, which shows only when something is wrong with TTC's data. Map tools go to the bottom right. Buttons over a map are `RoundButton`.
 
+**Departures** (`src/app/index.tsx` only wires data): `rider-departure.ts` turns an estimate into what the rider reads (clock, minutes left, drift, status) and is tested; `use-countdown.ts` words it; `next-bus-card.tsx`, `approach-road.tsx`, `departure-rows.tsx` and `time-sources.tsx` draw it. Large type is the answer: minutes when the bus is seen, the clock when it is only planned. The road needs a vehicle TTC places before the boarding stop, so it never appears for a planned time or at a first stop. `EXPO_PUBLIC_GZAAP_DEPARTURES_DEMO=true bun start` opens a gallery with every state of the card (development only); check it in Russian and Georgian at 360 dp after changing text or sizes.
+
 **Line height**: text that can be Georgian (names of stops and trips, every translated heading) needs a line of at least 1.3 × the font size. Android cuts off whatever sticks out of the line, and Georgian letters have long tails.
 
 ## Android Widget

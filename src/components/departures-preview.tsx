@@ -1,0 +1,112 @@
+// Development-only gallery of every state Departures can be in; never shown in release builds.
+// EXPO_PUBLIC_GZAAP_DEPARTURES_DEMO=true bun start
+import * as SplashScreen from 'expo-splash-screen';
+import React, { useEffect, useState } from 'react';
+import { Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
+
+import { DepartureRows } from '@/components/departure-rows';
+import { NextBusCard, type NextBusCardProps } from '@/components/next-bus-card';
+import { OverdueNotice } from '@/components/overdue-notice';
+import { useAppColors } from '@/hooks/use-app-colors';
+import { useI18n } from '@/hooks/use-i18n';
+import { useSettings } from '@/hooks/use-settings';
+import { boardingKey, type Boarding, type Favorite } from '@/transit/model';
+import type { EstimatedDeparture } from '@/transit/our-times';
+import { riderDeparture } from '@/transit/rider-departure';
+
+const MIN = 60_000;
+const stop = { id: '1:3932', label: 'Baratashvili Street' };
+const boarding = (id: string, shortName: string, mode: Boarding['route']['mode'] = 'BUS'): Boarding => ({
+  route: { id, shortName, longName: '', mode }, pattern: { patternSuffix: '0:01', headsign: 'Kojori' }, stop,
+});
+const B380 = boarding('1:R97505', '380');
+const B316 = boarding('1:R98445', '316');
+const B531 = boarding('1:R531', '531');
+const METRO = boarding('1:Metro1', '1', 'SUBWAY');
+const trip = (...boardings: Boarding[]): Favorite => ({ id: 'demo', title: '', boardings, stopId: stop.id });
+
+/** Minutes from now: by the timetable, and where the live estimate puts it. */
+function bus(now: number, at: Boarding, planned: number, live?: number, more: Partial<EstimatedDeparture> = {}): EstimatedDeparture {
+  const scheduledEpochMs = now + planned * MIN + 20_000;
+  const epochMs = live == null ? scheduledEpochMs : now + live * MIN + 20_000;
+  return {
+    key: `${boardingKey(at)}/${scheduledEpochMs}`, boarding: at, epochMs, scheduledEpochMs, live: live != null, confirmed: true,
+    basis: live == null ? 'timetable' : 'ttc_live', ttcLiveMs: live == null ? null : epochMs, ourLive: null, altScheduledEpochMs: null,
+    typical: null, unscheduled: false, window: { from: epochMs, to: epochMs + MIN }, ...more,
+  };
+}
+
+type Scene = { name: string; trip: Favorite; next?: EstimatedDeparture; card?: Partial<NextBusCardProps>; overdue?: EstimatedDeparture[]; later?: EstimatedDeparture[]; nextDay?: boolean };
+
+function scenes(now: number): Scene[] {
+  const both = trip(B380, B316);
+  const van = trip(B531);
+  const away = (stopsAway: number) => ({ approach: [{ vehicleId: 'v', stopsAway, nextStop: { id: '1:1', name: 'Vake Park' }, drive: null }] });
+  const ours = (from: number, to: number): Partial<EstimatedDeparture> => ({
+    basis: 'ours_live', ourLive: { from: now + from * MIN, to: now + to * MIN, freshAt: now - 12_000, vehicleId: 'v' }, window: { from: now + from * MIN + 5000, to: now + to * MIN },
+  });
+  return [
+    { name: 'live, two stops away, late', trip: van, next: bus(now, B531, -21, 3), card: away(2), later: [bus(now, B531, 17, 11), bus(now, B531, 32), bus(now, B531, 76)] },
+    { name: 'live, your stop is next', trip: both, next: bus(now, B316, 1, 1), card: away(0), later: [bus(now, B380, 18, 14), bus(now, B316, 25), bus(now, B380, 41)] },
+    { name: 'live, far away, early', trip: both, next: bus(now, B380, 19, 14), card: away(9) },
+    { name: 'any minute', trip: both, next: bus(now, B380, 0, -1), card: away(0) },
+    { name: 'live, bus not placed', trip: van, next: bus(now, B531, 12, 12) },
+    { name: 'live, over an hour', trip: both, next: bus(now, B380, 70, 78) },
+    { name: 'our forecast, a range', trip: both, next: bus(now, B380, 10, 13, ours(12, 16)), card: away(4) },
+    { name: 'our forecast, either slot', trip: both, next: bus(now, B380, 10, 13, { ...ours(12, 13), altScheduledEpochMs: now + 22 * MIN }), card: away(3) },
+    { name: 'live, not in the timetable', trip: both, next: bus(now, B380, 8, 8, { unscheduled: true }), card: away(4) },
+    { name: 'timetable only', trip: both, next: bus(now, B316, 12), overdue: [bus(now, B380, -4)], later: [bus(now, B380, 28), bus(now, B316, 43)] },
+    { name: 'the bus before passed early', trip: both, next: bus(now, B380, 18), card: { passed: [{ id: 'p', boarding: B380, scheduledAt: now + 3 * MIN, passedFrom: now - 5 * MIN, passedTo: now - 4 * MIN, hideAt: now + 3 * MIN, timetableSource: 'confirmed_dates' }] } },
+    { name: 'timetable, should be running', trip: van, next: bus(now, B531, 6), card: { unseen: true } },
+    { name: 'first stop', trip: both, next: bus(now, B380, 26), card: { start: { waitingVehicleId: null } } },
+    { name: 'first stop, bus is there', trip: both, next: bus(now, B380, 7), card: { start: { waitingVehicleId: 'v' } } },
+    { name: 'usual time, a range', trip: both, next: bus(now, B380, 10, undefined, { basis: 'typical', typical: { at: now + 14 * MIN, from: now + 12 * MIN, to: now + 17 * MIN, samples: 23 }, window: { from: now + 12 * MIN + 5000, to: now + 17 * MIN }, epochMs: now + 14 * MIN }) },
+    { name: 'metro', trip: trip(METRO), next: bus(now, METRO, 3) },
+    { name: 'last bus today', trip: both, next: bus(now, B380, 34), card: { news: 'homeLastDeparture' }, later: [bus(now, B380, 590), bus(now, B316, 610)], nextDay: true },
+    { name: 'first bus tomorrow', trip: both, next: bus(now, B380, 584), card: { news: 'homeFirstBusTomorrow' } },
+    { name: 'loading', trip: both, card: { isLoading: true } },
+    { name: 'nothing', trip: both },
+  ];
+}
+
+export function DeparturesPreview() {
+  const colors = useAppColors();
+  const { t, setLanguage } = useI18n();
+  const { update } = useSettings();
+  const [now] = useState(() => Date.now());
+  // The app does this once its own screens are ready, and here they never are.
+  useEffect(() => { void SplashScreen.hideAsync(); }, []);
+  const pick = (label: string, onPress: () => void) => (
+    <Pressable key={label} accessibilityRole="button" onPress={onPress} style={styles.pick}><Text style={{ color: colors.text }}>{label}</Text></Pressable>
+  );
+  return (
+    <ScrollView style={{ backgroundColor: colors.bg }} contentContainerStyle={styles.page} testID="departures-preview">
+      <View style={styles.picks}>
+        {(['en', 'ru', 'ka'] as const).map(language => pick(language, () => setLanguage(language)))}
+        {(['light', 'dark'] as const).map(themeMode => pick(themeMode, () => update({ themeMode })))}
+      </View>
+      {scenes(now).map(({ name, trip: favorite, next, card, overdue = [], later = [], nextDay }) => (
+        <View key={name} style={styles.scene} testID={`scene-${name}`}>
+          <Text style={[styles.name, { color: colors.textFaint }]}>{name}</Text>
+          <OverdueNotice deps={overdue} />
+          <NextBusCard
+            dep={next && riderDeparture(next, now)} trip={favorite} isLoading={false} approach={[]} passed={[]} start={null} unseen={false}
+            {...card}
+            news={card?.news ? t(card.news as 'homeLastDeparture') : null}
+          />
+          {later.length ? (
+            <DepartureRows label={t(nextDay ? 'widgetTomorrow' : 'homeUpcoming')} departures={later.map(dep => riderDeparture(dep, now))} trip={favorite} anotherDay={nextDay} />
+          ) : null}
+        </View>
+      ))}
+    </ScrollView>
+  );
+}
+
+const styles = StyleSheet.create({
+  page: { padding: 16, paddingTop: 48, gap: 28, flexDirection: 'row', flexWrap: 'wrap' },
+  picks: { flexDirection: 'row', width: '100%' },
+  pick: { padding: 10 },
+  scene: { width: 328, gap: 8 },
+  name: { fontSize: 11 },
+});

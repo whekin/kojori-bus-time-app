@@ -35,6 +35,12 @@ export const SCENE_INK: Record<SceneLook, {
   },
 };
 
+/** The colour of a route's line. `alone` when the trip has no other route to tell it from. */
+export function lineColor(look: SceneLook, accent: number, alone: boolean) {
+  const { lines, onlyLine } = SCENE_INK[look];
+  return alone && !accent ? onlyLine : lines[accent]!;
+}
+
 export function sceneLookFor(mode: AppResolvedThemeMode): SceneLook {
   return mode === 'dark' ? 'evening' : 'day';
 }

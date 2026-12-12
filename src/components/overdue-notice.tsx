@@ -1,6 +1,6 @@
 import MaterialCommunityIcons from '@expo/vector-icons/MaterialCommunityIcons';
 import { StyleSheet, Text, View } from 'react-native';
-import { alpha, Fonts } from '@/constants/theme';
+import { alpha } from '@/constants/theme';
 import { useAppColors } from '@/hooks/use-app-colors';
 import { useI18n } from '@/hooks/use-i18n';
 import { transitTime } from '@/transit/model';
@@ -32,11 +32,9 @@ export function OverdueNotice({ deps }: { deps: readonly EstimatedDeparture[] })
       accessibilityLabel={`${titles.map((title) => title.text).join('. ')}. ${body}`}
       style={[
         styles.notice,
-        { backgroundColor: alpha(colors.warning, '10'), borderColor: alpha(colors.warning, '40') },
+        { backgroundColor: alpha(colors.warning, '1A') },
       ]}>
-      <View style={[styles.icon, { backgroundColor: alpha(colors.warning, '22') }]}>
-        <MaterialCommunityIcons name="bus-alert" size={16} color={colors.warning} />
-      </View>
+      <MaterialCommunityIcons name="bus-alert" size={22} color={colors.warning} />
       <View style={styles.copy}>
         {titles.map((title) => (
           <Text key={title.key} style={[styles.title, { color: colors.text }]} numberOfLines={2}>
@@ -55,14 +53,12 @@ const styles = StyleSheet.create({
   notice: {
     flexDirection: 'row',
     alignItems: 'flex-start',
-    gap: 10,
-    borderWidth: 1,
-    borderRadius: 14,
-    padding: 10,
-    marginBottom: 10,
+    gap: 12,
+    borderRadius: 18,
+    paddingHorizontal: 16,
+    paddingVertical: 12,
   },
-  icon: { width: 28, height: 28, borderRadius: 14, alignItems: 'center', justifyContent: 'center' },
-  copy: { flex: 1, gap: 3 },
-  title: { fontFamily: Fonts?.sans, fontSize: 14, lineHeight: 18, fontWeight: '800' },
-  detail: { fontFamily: Fonts?.sans, fontSize: 12, lineHeight: 16, fontWeight: '600' },
+  copy: { flex: 1, gap: 2 },
+  title: { fontSize: 15, lineHeight: 20, fontWeight: '800' },
+  detail: { fontSize: 13, lineHeight: 18, fontWeight: '500' },
 });

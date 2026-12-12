@@ -17,6 +17,6 @@ export function PassedEarlyPreview() {
  return <View style={{flex:1,backgroundColor:colors.bg,padding:Spacing.four,paddingTop:Spacing.six,gap:Spacing.three}}>
   <Text style={{color:colors.warning,fontFamily:Fonts?.mono}}>DEVELOPMENT PREVIEW · SYNTHETIC DATA</Text>
   <View style={{flexDirection:'row',gap:Spacing.three}}>{(['en','ru','ka','system'] as const).map(language=><Pressable accessibilityRole="button" key={language} onPress={()=>setLanguage(language)} style={{padding:Spacing.two}}><Text style={{color:colors.text}}>{language}</Text></Pressable>)}</View>
-  {expired?<Text accessibilityLabel="Preview expired" style={{color:colors.text}}>Preview expired at the scheduled minute.</Text>:<PassedEarlyNotice card={card} variant="card"/>}
+  {expired?<Text accessibilityLabel="Preview expired" style={{color:colors.text}}>Preview expired at the scheduled minute.</Text>:<PassedEarlyNotice card={card}/>}
  </View>;
 }

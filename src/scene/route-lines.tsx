@@ -3,7 +3,7 @@ import { StyleSheet, View } from 'react-native';
 import Svg, { Circle, G, Path } from 'react-native-svg';
 
 import { around, CASING, dotInTile, lineInTile, linkInTile, tileBox } from './line-shapes';
-import { SCENE_INK } from './scene-look';
+import { SCENE_INK, lineColor } from './scene-look';
 import type { SceneRoute } from './scene-trip';
 import { DP_PER_PIXEL, LEVELS, TILE_BLEED, TILE_DP, tilesFor, TOP_LEVEL, type SceneLook, type SceneRect, type TileRef } from './tiles';
 
@@ -29,12 +29,12 @@ export function RouteLines({ look, routes, level, rect }: {
 const LineTile = React.memo(function LineTile({ look, routes, tile }: { look: SceneLook; routes: SceneRoute[]; tile: TileRef }) {
   const { level } = tile;
   const box = tileBox(tile);
-  const { casing, lines, onlyLine } = SCENE_INK[look];
+  const { casing } = SCENE_INK[look];
   // The trip's first route is drawn last and stays on top where several share a street.
   const drawn = [...routes].sort((a, b) => b.accent - a.accent).flatMap(({ key, accent, road, link }) => {
     const shapes = road ? lineInTile(road, level, box) : [];
     const dots = linkInTile(link, level, box);
-    return shapes.length || dots ? [{ key, color: routes.length > 1 || accent ? lines[accent]! : onlyLine, shapes, dots }] : [];
+    return shapes.length || dots ? [{ key, color: lineColor(look, accent, routes.length === 1), shapes, dots }] : [];
   });
   if (!drawn.length) return null;
   const inside = ({ x, y }: { x: number; y: number }) => x > box.left && x < box.right && y > box.top && y < box.bottom;

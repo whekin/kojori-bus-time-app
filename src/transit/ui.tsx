@@ -245,6 +245,45 @@ export function Button({
   );
 }
 
+/** The route's number on its colour, as on the tags of the map. */
+export function RouteTag({
+  route,
+  trip,
+  large = false,
+}: {
+  route: TransitRoute;
+  trip: Favorite;
+  large?: boolean;
+}) {
+  const colors = useAppColors();
+  return (
+    <View style={[tagStyles.tag, large && tagStyles.tagLarge, { backgroundColor: routeColor(route, colors, trip) }]}>
+      {!isPlainBus(route) ? (
+        <MaterialCommunityIcons name={transitModeIcon(route)} size={large ? 19 : 14} color={colors.bg} />
+      ) : null}
+      <Text style={[tagStyles.text, large && tagStyles.textLarge, { color: colors.bg }]} maxFontSizeMultiplier={1.3}>
+        {route.shortName}
+      </Text>
+    </View>
+  );
+}
+
+const tagStyles = StyleSheet.create({
+  tag: {
+    minWidth: 44,
+    height: 26,
+    paddingHorizontal: 8,
+    borderRadius: 13,
+    flexDirection: "row",
+    alignItems: "center",
+    justifyContent: "center",
+    gap: 4,
+  },
+  tagLarge: { minWidth: 64, height: 42, paddingHorizontal: 13, borderRadius: 21, gap: 6 },
+  text: { fontSize: 14, lineHeight: 18, fontWeight: "800", fontVariant: ["tabular-nums"] },
+  textLarge: { fontSize: 21, lineHeight: 26, fontFamily: Fonts.rounded },
+});
+
 export function RouteBadge({ route }: { route: TransitRoute }) {
   const { colors, s } = useTransitStyles();
   const color = routeColor(route, colors);

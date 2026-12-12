@@ -50,6 +50,8 @@ export type TransitDeparture = {
   scheduledEpochMs: number;
   live: boolean;
   confirmed: boolean;
+  /** Set when nobody gave a believable timetable time; `scheduledEpochMs` then only repeats `epochMs`. */
+  unscheduled?: boolean;
 };
 
 export function patternKey(boarding: Pick<Boarding, "route" | "pattern">) {
@@ -101,7 +103,29 @@ export type ApproachingVehicle = {
   /** Stops still to pass before the boarding stop; 0 means it is next. */
   stopsAway: number;
   nextStop: { id: string; name: string };
+  /**
+   * Minutes the timetable gives it to the boarding stop: `from` its next stop,
+   * `to` is the same from the stop before that. Null when the timetable cannot tell.
+   */
+  drive: { from: number; to: number } | null;
 };
+
+function timetableMinutes(time: string | undefined) {
+  const match = time?.trim().match(/^(\d{1,2}):(\d{2})$/);
+  if (!match) return null;
+  const [hours, minutes] = [Number(match[1]), Number(match[2])];
+  return hours < 48 && minutes < 60 ? hours * 60 + minutes : null;
+}
+
+/** Planned minutes between two stops, read off a trip in the middle of the day. */
+function plannedDrive(stops: SchedulePeriod["stops"], from: number, to: number) {
+  const [start, end] = [from, to].map((index) => stops[index]!.arrivalTimes.split(","));
+  // Lists of different lengths do not line up trip by trip.
+  if (start!.length !== end!.length) return null;
+  const middle = Math.floor(start!.length / 2);
+  const [left, reached] = [timetableMinutes(start![middle]), timetableMinutes(end![middle])];
+  return left == null || reached == null || reached < left ? null : reached - left;
+}
 
 /**
  * Every vehicle still heading to the boarding stop, closest first, read from
@@ -131,10 +155,13 @@ export function approachingVehicles(
     const current = found.get(position.vehicleId);
     if (current && current.stopsAway <= stopsAway) continue;
     const stop = period.stops[next]!;
+    const from = plannedDrive(period.stops, next, selected);
+    const to = plannedDrive(period.stops, Math.max(0, next - 1), selected);
     found.set(position.vehicleId, {
       vehicleId: position.vehicleId,
       stopsAway,
       nextStop: { id: stop.id, name: stop.name },
+      drive: from == null || to == null ? null : { from, to },
     });
   }
   return [...found.values()].sort((a, b) => a.stopsAway - b.stopsAway);
@@ -164,12 +191,6 @@ export function tripStartEpochMs(
   periods: SchedulePeriod[],
   scheduledEpochMs: number,
 ): number | null {
-  const minutesOf = (time: string | undefined) => {
-    const match = time?.trim().match(/^(\d{1,2}):(\d{2})$/);
-    if (!match) return null;
-    const [hours, minutes] = [Number(match[1]), Number(match[2])];
-    return hours < 48 && minutes < 60 ? hours * 60 + minutes : null;
-  };
   const date = transitDate(scheduledEpochMs);
   // A 24:xx trip belongs to the service day before its calendar date.
   for (const serviceDate of [date, shiftTransitDate(date, -1)]) {
@@ -181,10 +202,10 @@ export function tripStartEpochMs(
     if (!first || !here || first.length !== here.length) continue;
     const midnight = serviceMidnight(serviceDate);
     const index = here.findIndex((time) => {
-      const minutes = minutesOf(time);
+      const minutes = timetableMinutes(time);
       return minutes != null && midnight + minutes * 60_000 === scheduledEpochMs;
     });
-    const start = index < 0 ? null : minutesOf(first[index]);
+    const start = index < 0 ? null : timetableMinutes(first[index]);
     if (start != null) return midnight + start * 60_000;
   }
   return null;
@@ -612,7 +633,7 @@ export function mergeTransitArrivals(
   nowMs: number,
   updatedAt: number,
   vehicleCount?: number,
-) {
+): TransitDeparture[] {
   const result = scheduled.map((departure) => ({ ...departure }));
   if (!updatedAt || nowMs - updatedAt > 90_000)
     return result.filter((dep) => dep.epochMs > nowMs);
@@ -657,6 +678,7 @@ export function mergeTransitArrivals(
       confirmed:
         scheduled.find((row) => row.key === dep.key)?.confirmed ??
         Boolean(dep.live),
+      ...(dep.live && dep.scheduledMinsUntil == null ? { unscheduled: true } : null),
     }));
   }
   for (const arrival of live) {
@@ -692,6 +714,7 @@ export function mergeTransitArrivals(
         scheduledEpochMs: anchorMs,
         live: true,
         confirmed: true,
+        ...(plausibleAnchor ? null : { unscheduled: true }),
       });
     }
   }

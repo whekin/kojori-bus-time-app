@@ -1,0 +1,190 @@
+import {
+  boardingKey,
+  transitTime,
+  type ApproachingVehicle,
+  type TransitRoute,
+} from "./model";
+import {
+  riderCountdown,
+  riderPhase,
+  type EstimatedDeparture,
+  type RiderPhase,
+  type TimeBasis,
+} from "./our-times";
+
+/** Windows narrower than this read as a single time. */
+const RANGE_MIN_MS = 2 * 60_000;
+/** A bus standing at the first stop this long before departure is likely the next one's. */
+const START_WAIT_MINUTES = 20;
+
+/** Every time we know for one departure, for the side-by-side comparison. */
+export type TimeSources = {
+  timetable: number | null;
+  ttcLive: number | null;
+  ourLive: { from: number; to: number; seenSecondsAgo: number } | null;
+  typical: { from: number; to: number; samples: number } | null;
+};
+
+/** A departure as Departures draws it. */
+export type RiderDeparture = {
+  key: string;
+  boardingKey: string;
+  route: TransitRoute;
+  /** Whole minutes until the window opens (rounded down). */
+  minsUntil: number;
+  /** Whole minutes until the window closes (rounded up). */
+  minsUntilEnd: number;
+  phase: RiderPhase;
+  /** Window start, and its end when the window is wide enough to show as a range. */
+  fromTime: string;
+  toTime: string | null;
+  /** The vehicle our model sees for this departure. */
+  vehicleId: string | null;
+  /** The next slot's timetable time when our sighting could be either bus. */
+  altScheduledTime?: string;
+  /** TTC's official timetable time; absent for a bus that fits no slot. */
+  scheduledTime?: string;
+  live: boolean;
+  /** Minutes off the timetable; null when no single seen time can be held against it. */
+  driftMinutes: number | null;
+  basis: TimeBasis;
+  sources: TimeSources;
+};
+
+/**
+ * Whole minutes between the clock on screen and the timetable, so "2 min early" is what the
+ * two times say. TTC drops the seconds, so less than a minute early is still on time.
+ */
+function minutesOff(ms: number) {
+  const seconds = Math.round(ms / 1000);
+  return seconds < 0 && seconds > -60 ? 0 : Math.floor(seconds / 60);
+}
+
+export function riderDeparture(dep: EstimatedDeparture, now: number): RiderDeparture {
+  const countdown = riderCountdown(dep, now);
+  const isRange = dep.window.to - dep.window.from >= RANGE_MIN_MS;
+  const fromTime = transitTime(dep.window.from);
+  const scheduledTime = dep.unscheduled ? undefined : transitTime(dep.scheduledEpochMs);
+  // A range, or a sighting that could be either of two buses, is not late; it only differs from the plan.
+  const timed = dep.live && !dep.unscheduled && !isRange && dep.altScheduledEpochMs == null;
+  return {
+    key: dep.key,
+    boardingKey: boardingKey(dep.boarding),
+    route: dep.boarding.route,
+    minsUntil: countdown.from,
+    minsUntilEnd: countdown.to,
+    phase: riderPhase(dep, now),
+    fromTime,
+    toTime: isRange ? transitTime(dep.window.to) : null,
+    vehicleId: dep.ourLive?.vehicleId ?? null,
+    altScheduledTime:
+      dep.altScheduledEpochMs != null ? transitTime(dep.altScheduledEpochMs) : undefined,
+    scheduledTime,
+    live: dep.live,
+    driftMinutes: timed ? minutesOff(dep.window.from - dep.scheduledEpochMs) : null,
+    basis: dep.basis,
+    sources: {
+      timetable: dep.unscheduled ? null : dep.scheduledEpochMs,
+      ttcLive: dep.ttcLiveMs,
+      ourLive: dep.ourLive
+        ? {
+            from: dep.ourLive.from,
+            to: dep.ourLive.to,
+            seenSecondsAgo: Math.max(0, Math.round((now - dep.ourLive.freshAt) / 1000)),
+          }
+        : null,
+      typical: dep.typical
+        ? { from: dep.typical.from, to: dep.typical.to, samples: dep.typical.samples }
+        : null,
+    },
+  };
+}
+
+/** TTC's live time and its timetable already stand side by side; only our own times need a list. */
+export function canCompare({ ourLive, typical }: TimeSources) {
+  return ourLive != null || typical != null;
+}
+
+/** Clock times always show the window start, so a narrow window never reads later than it opens. */
+export function clockLabel(dep: Pick<RiderDeparture, "fromTime" | "toTime">) {
+  return dep.toTime ? `${dep.fromTime}–${dep.toTime}` : dep.fromTime;
+}
+
+/**
+ * How long is left, or null when the bus can come any minute. Counted from the
+ * window start, so a bus that may come early is never shown as further away
+ * than it is. `to` is set while the window is wide enough to matter.
+ */
+export function minutesLeft(
+  dep: Pick<RiderDeparture, "phase" | "minsUntil" | "minsUntilEnd" | "toTime">,
+): { from: number; to: number | null } | null {
+  if (dep.phase !== "upcoming" || dep.minsUntil < 1) return null;
+  const wide = dep.toTime != null && dep.minsUntilEnd - dep.minsUntil >= 2 && dep.minsUntilEnd < 60;
+  return { from: dep.minsUntil, to: wide ? dep.minsUntilEnd : null };
+}
+
+/** What is known about the next bus besides its time, best evidence first. */
+export type NextBusStatus =
+  /** Seen on its way, this many stops before yours. */
+  | { kind: "approaching"; vehicle: ApproachingVehicle }
+  /** Timed live, but nobody says where the bus is. */
+  | { kind: "live" }
+  /** Standing at the first stop, which is yours. */
+  | { kind: "waiting" }
+  | { kind: "usual" }
+  | { kind: "first-stop" }
+  | { kind: "no-live-data" }
+  | { kind: "timetable" };
+
+/**
+ * A TTC estimate does not name its vehicle. On a busy route the closest bus may be
+ * the one pulling in right now, which TTC no longer times, so a bus only counts when
+ * it could plausibly take that long: up to twice the planned drive, or half of it.
+ */
+function couldArriveIn(minutes: number, { drive }: ApproachingVehicle) {
+  return !drive || (minutes <= drive.to * 2 + 4 && minutes >= drive.from / 2 - 3);
+}
+
+export function nextBusStatus(
+  dep: Pick<RiderDeparture, "live" | "basis" | "vehicleId" | "minsUntil">,
+  {
+    approach,
+    start,
+    unseen,
+  }: {
+    /** Vehicles heading to this departure's stop, closest first. */
+    approach: readonly ApproachingVehicle[];
+    /** Set when the departure's route starts at the boarding stop. */
+    start: { waitingVehicleId: string | null } | null;
+    /** The trip should have left its first stop, yet TTC neither times nor places the bus. */
+    unseen: boolean;
+  },
+): NextBusStatus {
+  if (dep.live) {
+    // Our model's sighting names its vehicle; for a TTC estimate it is the closest bus that fits.
+    const vehicle = dep.vehicleId
+      ? approach.find((candidate) => candidate.vehicleId === dep.vehicleId)
+      : dep.basis === "ttc_live"
+        ? approach.find((candidate) => couldArriveIn(dep.minsUntil, candidate))
+        : undefined;
+    return vehicle ? { kind: "approaching", vehicle } : { kind: "live" };
+  }
+  // TTC often shows the bus only in its last minutes at the stop, so only its
+  // presence is news. A bus standing there long before is likely the one after.
+  if (start?.waitingVehicleId != null && dep.minsUntil <= START_WAIT_MINUTES) return { kind: "waiting" };
+  if (dep.basis === "typical") return { kind: "usual" };
+  // Where the route starts, buses leave by the timetable: it is the time to go
+  // by, not a fallback for missing live data.
+  if (start) return { kind: "first-stop" };
+  return { kind: unseen ? "no-live-data" : "timetable" };
+}
+
+/** Stops drawn on the road before yours; a bus further away waits at its start. */
+export const ROAD_STOPS = 4;
+
+/** Where a bus is on the drawn road, from 0 at its start to 1 at your stop. */
+export function roadPosition(stopsAway: number) {
+  if (stopsAway > ROAD_STOPS) return 0;
+  // It is between two stops: past the last one, on the way to the next.
+  return (ROAD_STOPS - stopsAway + 0.5) / (ROAD_STOPS + 1);
+}

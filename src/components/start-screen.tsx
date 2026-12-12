@@ -276,7 +276,7 @@ function TripCard({
   const trip = trips.find(item => item.id === chosen) ?? trips[0];
   const other = trips.find(item => item.id !== trip.id);
   const accent = tripAccent(trip, colors);
-  const data = useFavoriteDepartures(trip, true, now);
+  const data = useFavoriteDepartures(trip, true, now, { places: false });
   const departures = data.rows.slice(0, 2)
     .map(dep => toServiceDeparture(dep, now));
   // A bus that may still come is not silently replaced by the next one.

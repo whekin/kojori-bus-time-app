@@ -240,6 +240,12 @@ describe("TTC calendars and live data", () => {
     expect(
       mergeTransitArrivals(legacy, scheduled, [arrival], now, now, 1)[0].live,
     ).toBe(true);
+    // TTC's timetable time is over an hour off here, so nobody can call the bus on time.
+    const [noisy] = mergeTransitArrivals(legacy, [], [{ ...arrival, scheduledArrivalMinutes: 80 }], now, now, 1);
+    expect(noisy).toMatchObject({ live: true, unscheduled: true });
+    expect(
+      mergeTransitArrivals(legacy, scheduled, [arrival], now, now, 1)[0].unscheduled,
+    ).toBeUndefined();
     expect(
       upstreamVehicleCount(
         legacy,
@@ -260,7 +266,7 @@ describe("TTC calendars and live data", () => {
         id: `1:${i}`,
         name,
         position: i + 1,
-        arrivalTimes: "10:00",
+        arrivalTimes: ["10:00", "10:03", "10:05", "10:09", "10:10"][i]!,
       })),
     };
     const at = (id: string) => ({ ...boarding, stop: { id, label: id } });
@@ -274,6 +280,7 @@ describe("TTC calendars and live data", () => {
       vehicleId: "near",
       stopsAway: 1,
       nextStop: { id: "1:2", name: "C" },
+      drive: { from: 4, to: 6 },
     });
     expect(
       approachingVehicle(at("1:2"), [period], positions, now)?.stopsAway,
@@ -422,6 +429,9 @@ describe("TTC calendars and live data", () => {
       now,
     )[0];
     expect(noisy.scheduledEpochMs).toBe(noisy.epochMs);
+    // Repeating the live time is not a timetable: nobody may call this bus on time.
+    expect(noisy.unscheduled).toBe(true);
+    expect(mergeTransitArrivals(boarding, [], [arrival], now, now)[0].unscheduled).toBeUndefined();
     const withSchedule = mergeTransitArrivals(
       boarding,
       schedule,

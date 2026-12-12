@@ -1,7 +1,6 @@
 import MaterialCommunityIcons from '@expo/vector-icons/MaterialCommunityIcons';
 import React from 'react';
 import {
-  Platform,
   Pressable,
   StyleSheet,
   Text,
@@ -24,9 +23,6 @@ import { useTripUi } from '@/transit/trip-ui';
 import { useFavoriteTitle } from '@/transit/ui';
 import { createThemedStyles } from '@/utils/themed-styles';
 
-const MONO = Platform.select({ android: 'monospace', ios: 'Menlo', default: 'monospace' });
-const DISPLAY = Platform.select({ android: 'serif', ios: 'Georgia', default: 'serif' });
-
 interface StopSelectorItem {
   id: string;
   label: string;
@@ -47,10 +43,6 @@ interface StopSelectorProps {
   label?: string;
   mapReturnRoute: TabRoute;
   showDirectionSwitch?: boolean;
-}
-
-function stopCode(id: string) {
-  return '#' + (id.split(':')[1] ?? id);
 }
 
 /**
@@ -202,10 +194,11 @@ export function StopSelector({
   showDirectionSwitch = false,
 }: StopSelectorProps) {
   const styles = useStopSelectorStyles();
+  const colors = useAppColors();
   const { t } = useI18n();
   const { requestStopFocus } = useMapFocus();
   const navigateToTab = useTabNav();
-  const resolvedLabel = label ?? t('stopBoarding');
+  const resolvedLabel = label ?? t('sceneYourStop');
   const mapBeside = useMapBeside();
 
   const activeStop = stops.find(stop => stop.id === activeStopId) ?? stops[0];
@@ -247,25 +240,18 @@ export function StopSelector({
   if (!hasGeometry || mapBeside) {
     return (
       <View style={styles.fallbackStack}>
-      {showDirectionSwitch ? <TripSwitch accentColor={accentColor} compact style={styles.fallbackSwitch} /> : null}
+      {/* The header of the map beside turns the trip around. */}
+      {showDirectionSwitch && !mapBeside ? <TripSwitch accentColor={accentColor} compact style={styles.fallbackSwitch} /> : null}
       <Pressable
         accessibilityRole="button"
         accessibilityLabel={t('stopShowOnMap', { stop: activeStop.label })}
         onPress={handleOpenFullMap}
-        style={({ pressed }) => [
-          styles.fallbackRow,
-          {
-            borderColor: pressed ? alpha(accentColor, '55') : alpha(accentColor, '30'),
-          },
-        ]}>
-        <MaterialCommunityIcons name="bus-stop" size={22} color={accentColor} />
+        style={({ pressed }) => [styles.fallbackRow, pressed && { opacity: 0.6 }]}>
         <View style={styles.fallbackCopy}>
-          <Text style={styles.fallbackLabel}>{resolvedLabel}</Text>
-          <Text style={[styles.fallbackName, { fontFamily: DISPLAY }]} numberOfLines={1}>
-            {activeStop.label}
-          </Text>
+          <Text style={styles.fallbackName} numberOfLines={2}>{activeStop.label}</Text>
+          <Text style={styles.fallbackLabel} numberOfLines={1}>{resolvedLabel}</Text>
         </View>
-        <Text style={[styles.fallbackCode, { fontFamily: MONO }]}>{stopCode(activeStop.id)}</Text>
+        <MaterialCommunityIcons name="map-marker-outline" size={22} color={colors.textDim} />
       </Pressable>
       {stops.length > 1 ? (
         <View style={styles.fallbackChips}>
@@ -337,49 +323,24 @@ function createStyles(C: ReturnType<typeof useAppColors>) {
     directionSwapSegmentCompact: {
       width: 30,
     },
-    fallbackRow: {
-      flexDirection: 'row',
-      alignItems: 'center',
-      gap: 12,
-      borderWidth: 1,
-      borderRadius: 16,
-      backgroundColor: C.surface,
-      paddingHorizontal: 14,
-      paddingVertical: 12,
-    },
+    fallbackRow: { flexDirection: 'row', alignItems: 'center', gap: 12, paddingHorizontal: 6 },
     fallbackStack: { gap: 10, alignItems: 'stretch' },
     fallbackSwitch: { alignSelf: 'flex-start' },
     fallbackChips: { flexDirection: 'row', flexWrap: 'wrap', gap: 8 },
     fallbackChip: {
-      height: 32,
+      height: 36,
       maxWidth: '100%',
-      borderRadius: 16,
+      borderRadius: 18,
       borderWidth: 1,
       borderColor: C.border,
       paddingHorizontal: 12,
       justifyContent: 'center',
     },
     fallbackChipText: { color: C.text, fontSize: 13, fontWeight: '700' },
-    fallbackCopy: { flex: 1, minWidth: 0, gap: 2 },
-    fallbackLabel: {
-      color: C.textFaint,
-      fontSize: 10,
-      lineHeight: 13,
-      fontWeight: '900',
-      letterSpacing: 0.8,
-    },
-    fallbackName: {
-      color: C.text,
-      fontSize: 17,
-      lineHeight: 22,
-      fontWeight: '700',
-    },
-    fallbackCode: {
-      color: C.textFaint,
-      fontSize: 11,
-      lineHeight: 15,
-      fontWeight: '700',
-    },
+    fallbackCopy: { flex: 1, minWidth: 0, gap: 1 },
+    // The same as on the sheet under the illustrated map.
+    fallbackName: { color: C.text, fontSize: 19, lineHeight: 25, fontWeight: '800', letterSpacing: -0.2 },
+    fallbackLabel: { color: C.textDim, fontSize: 13, lineHeight: 18, fontWeight: '600' },
   });
 }
 

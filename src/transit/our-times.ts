@@ -108,7 +108,7 @@ export function withOurTimes(
 ): EstimatedDeparture[] {
   const estimated = rows.map((row): Omit<EstimatedDeparture, "window"> => {
     const model = typical.get(boardingKey(row.boarding));
-    const slot = model ? typicalSlotFor(model, row.scheduledEpochMs) : null;
+    const slot = model && !row.unscheduled ? typicalSlotFor(model, row.scheduledEpochMs) : null;
     const usual = slot
       ? {
           at: row.scheduledEpochMs + slot.offsetMs,
@@ -126,7 +126,7 @@ export function withOurTimes(
       ourLive: null,
       altScheduledEpochMs: null,
       typical: usual,
-      unscheduled: false,
+      unscheduled: row.unscheduled ?? false,
     };
   });
 

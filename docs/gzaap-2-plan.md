@@ -45,7 +45,7 @@ Positions from OpenStreetMap; handmade models in `scripts/miniature/landmarks.js
 
 1. **Artwork test.** Done, style approved.
 2. **Scene in the app.** Tiles, drag, pins, confirm and live buses on Departures, and the same world on the Map tab with place names, callouts, the tray and directions in Google Maps. Built; open: the owner's check on a real phone (smooth, lines up with the streets).
-3. **Departures redesign.** Stop, next bus, "stops away" and later buses around the scene. All existing states keep working: first stop, no live data, not confirmed, last bus, next day, offline, large text, three languages, tablet and desktop.
+3. **Departures redesign.** Stop, next bus, "stops away" and later buses around the scene. All existing states keep working: first stop, no live data, not confirmed, last bus, next day, offline, large text, three languages, tablet and desktop. Built; open: `couldArriveIn` against real buses on busy routes.
 4. **Stop names.** Landmark names in English, Georgian and Russian, starting from `src/constants/curated-stops.ts`; renaming; names shown in the timetable, map and widgets.
 5. **Full artwork.** The whole route, evening version, New Year version. `SCENE_INK.winter` still has green at index 2; minibuses need blue there.
 6. **Rest of the app.** Start screen, timetable, map, settings, tab bar and widgets in the new look; remove the old palettes. Android widget: the trip's pill should wear the colour of its first route (it is always the first colour now), its picker preview still has the old colours, and after the phone switches between day and night the text keeps the old theme's colours until the next minute's refresh.
