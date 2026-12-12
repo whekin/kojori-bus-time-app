@@ -153,6 +153,43 @@ export function startsAtBoarding(
   return resolve(period.stops[0]!.id) === resolve(boarding.stop.id);
 }
 
+/**
+ * When the trip behind a timetable departure leaves the first stop of its
+ * pattern. TTC lists each stop's times trip by trip, so the departure's place
+ * in its stop's list is its place in the first stop's list. Null when the
+ * lists do not line up or the departure is not in the timetable.
+ */
+export function tripStartEpochMs(
+  boarding: Boarding,
+  periods: SchedulePeriod[],
+  scheduledEpochMs: number,
+): number | null {
+  const minutesOf = (time: string | undefined) => {
+    const match = time?.trim().match(/^(\d{1,2}):(\d{2})$/);
+    if (!match) return null;
+    const [hours, minutes] = [Number(match[1]), Number(match[2])];
+    return hours < 48 && minutes < 60 ? hours * 60 + minutes : null;
+  };
+  const date = transitDate(scheduledEpochMs);
+  // A 24:xx trip belongs to the service day before its calendar date.
+  for (const serviceDate of [date, shiftTransitDate(date, -1)]) {
+    const { period } = periodForDate(periods, serviceDate);
+    const first = period?.stops[0]?.arrivalTimes.split(",");
+    const here = period?.stops
+      .find((stop) => stop.id === lookupStopId(boarding))
+      ?.arrivalTimes.split(",");
+    if (!first || !here || first.length !== here.length) continue;
+    const midnight = serviceMidnight(serviceDate);
+    const index = here.findIndex((time) => {
+      const minutes = minutesOf(time);
+      return minutes != null && midnight + minutes * 60_000 === scheduledEpochMs;
+    });
+    const start = index < 0 ? null : minutesOf(first[index]);
+    if (start != null) return midnight + start * 60_000;
+  }
+  return null;
+}
+
 /** Close enough to the first stop to be standing at it rather than driving past. */
 const WAITING_RADIUS_M = 150;
 

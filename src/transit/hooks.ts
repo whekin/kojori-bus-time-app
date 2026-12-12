@@ -21,6 +21,7 @@ import {
   activeBoardings,
   approachingVehicles,
   startsAtBoarding,
+  tripStartEpochMs,
   vehicleWaitingAtStart,
   boardingKey,
   type ApproachingVehicle,
@@ -290,11 +291,17 @@ export function useFavoriteDepartures(
       waitingVehicleId: vehicleWaitingAtStart(boarding, scheduleFor(boarding), fresh, now),
     };
   });
+  // Keyed by departure: when its trip leaves the first stop by the timetable.
+  const tripStarts: Record<string, number | null> = {};
+  for (const row of rows) {
+    if (!row.unscheduled) tripStarts[row.key] = tripStartEpochMs(row.boarding, scheduleFor(row.boarding), row.scheduledEpochMs);
+  }
   return {
     rows,
     overdue,
     approaches,
     starts,
+    tripStarts,
     passedEarlyCards,
     missingStops,
     loading: schedules.some((query) => query.isLoading),

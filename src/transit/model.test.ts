@@ -4,6 +4,7 @@ import type { SchedulePeriod } from "@/services/ttc";
 import {
   approachingVehicle,
   startsAtBoarding,
+  tripStartEpochMs,
   vehicleWaitingAtStart,
   boardingKey,
   departureWindow,
@@ -297,6 +298,29 @@ describe("TTC calendars and live data", () => {
     expect(vehicleWaitingAtStart(middle, [period], [atStart], now)).toBeNull();
     // Without the stop's coordinates there is no telling.
     expect(vehicleWaitingAtStart({ ...start, stop: { id: "1:0", label: "A" } }, [period], [atStart], now)).toBeNull();
+  });
+  it("finds when a departure's trip leaves the first stop", () => {
+    const stops = (times: string[]) =>
+      ["A", "B", "C"].map((name, i) => ({
+        id: `1:${i}`,
+        name,
+        position: i + 1,
+        arrivalTimes: times[i]!,
+      }));
+    const period: SchedulePeriod = {
+      ...weekday,
+      stops: stops(["10:00,10:30,23:50", "10:20,10:50,24:10", "10:40,11:10,24:30"]),
+    };
+    const at = (id: string) => ({ ...boarding, stop: { id, label: id } });
+    const ms = (iso: string) => Date.parse(`${iso}+04:00`);
+    expect(tripStartEpochMs(at("1:2"), [period], ms("2026-10-29T11:10:00"))).toBe(ms("2026-10-29T10:30:00"));
+    expect(tripStartEpochMs(at("1:0"), [period], ms("2026-10-29T10:00:00"))).toBe(ms("2026-10-29T10:00:00"));
+    // A 24:xx time runs on the service day before its calendar date.
+    expect(tripStartEpochMs(at("1:1"), [period], ms("2026-10-30T00:10:00"))).toBe(ms("2026-10-29T23:50:00"));
+    // Not in the timetable, or lists that do not line up: no guess.
+    expect(tripStartEpochMs(at("1:2"), [period], ms("2026-10-29T11:00:00"))).toBeNull();
+    const ragged = { ...period, stops: stops(["10:00", "10:20,10:50", "10:40,11:10"]) };
+    expect(tripStartEpochMs(at("1:2"), [ragged], ms("2026-10-29T11:10:00"))).toBeNull();
   });
   it("uses Tbilisi service dates even if the device runs in another timezone", () => {
     expect(transitDate(Date.parse("2026-10-30T21:00:00Z"))).toBe("2026-10-31");

@@ -746,6 +746,7 @@ function NextCard({
   approach,
   passed,
   start,
+  unseen,
 }: {
   dep: Departure | undefined;
   trip: Favorite;
@@ -759,6 +760,8 @@ function NextCard({
   passed: PassedEarlyCard[];
   /** Set when the departure's route starts at the boarding stop. */
   start: { waitingVehicleId: string | null } | null;
+  /** The trip should have left its first stop, yet TTC neither times nor places the bus. */
+  unseen: boolean;
 }) {
   const colors = useAppColors();
   const styles = useHomeStyles();
@@ -779,6 +782,7 @@ function NextCard({
           approach={approach}
           passed={[]}
           start={start}
+          unseen={unseen}
         />
       </>
     );
@@ -976,7 +980,9 @@ function NextCard({
                       ? t("homeUsualTime")
                       : fromStart
                         ? t("homeFirstStop")
-                        : t("homeNoLiveData")}
+                        : unseen
+                          ? t("homeNoLiveData")
+                          : t("homeSourceTimetable")}
                   </Text>
                 )}
               </>
@@ -1060,6 +1066,15 @@ function TripDeparturesView({
       ? data.approaches[next.boardingKey] ?? []
       : []
     : [];
+  // Before its trip leaves the first stop a bus has nothing to report, so
+  // missing live data only means something once that time has passed.
+  const nextStart = next ? data.tripStarts[next.key] ?? null : null;
+  const nextUnseen =
+    next != null &&
+    !next.live &&
+    nextStart != null &&
+    now >= nextStart &&
+    (data.approaches[next.boardingKey] ?? []).length === 0;
   const carryOverKeys = new Set(carryOver.map((dep) => dep.key));
   const upcomingToday = upcoming.filter((dep) => !carryOverKeys.has(dep.key));
   const upcomingNextDay = upcoming.filter((dep) => carryOverKeys.has(dep.key));
@@ -1146,6 +1161,7 @@ function TripDeparturesView({
               approach={next ? nextApproach : []}
               passed={data.passedEarlyCards}
               start={next ? data.starts[next.boardingKey] ?? null : null}
+              unseen={nextUnseen}
             />
           )}
         </View>
