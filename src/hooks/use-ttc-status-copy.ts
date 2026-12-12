@@ -28,7 +28,7 @@ function formatServiceDay(serviceDate: string, language: ResolvedLanguage) {
   });
 }
 
-/** Shared wording for the status banner and the status top bar. Null while healthy. */
+/** What to say about TTC's data. Null while healthy. */
 export function useTtcStatusCopy(): TtcStatusCopy | null {
   const { t, formatRelativeDuration, resolvedLanguage } = useI18n();
   const { status, lastSuccessAt, scheduleCoverageEnd } = useEffectiveTtcHealth();

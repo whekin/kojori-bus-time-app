@@ -4,7 +4,7 @@ const KX = 83140, KY = 111130, P = (lat, lon) => [(lon - 44.802) * KX, (lat - 41
 // Places drawn by hand. Positions are the real ones; sizes are exaggerated to read on a phone.
 const AT = {
   tower: [-1417, 224], wheel: [-1737, 201], liberty: P(41.69339, 44.8015), peace: [503, -91], market: P(41.69708, 44.80307), metro: [-154, 129], mother: P(41.68812, 44.8046), narikala: P(41.68773, 44.80869), clock: [2, -175], sameba: [1207, 417], justice: [380, 583],
-  fountain: P(41.66339, 44.70665), gate: [-6563, -3866], lost: P(41.68741, 44.73869), kvtime: [-1091, 226], udzo: P(41.67378, 44.70011), azeula: [-9139, -5938], bioli: P(41.66674, 44.7189), memorial: P(41.65543, 44.72563), farm: P(41.64314, 44.64369), manor: P(41.66327, 44.70418), shop: P(41.6637, 44.7077),
+  fountain: P(41.66339, 44.70665), gate: [-6563, -3866], lost: P(41.68741, 44.73869), kvtime: [-1091, 226], udzo: P(41.67378, 44.70011), azeula: [-9139, -5938], bioli: P(41.66674, 44.7189), memorial: P(41.65543, 44.72563), farm: P(41.64314, 44.64369), manor: P(41.66327, 44.70418), shop: P(41.6637, 44.7077), chronicle: [577, 8515],
 };
 const CHURCH = { 585352693: 2.4, 1064270003: 1.5, 77895547: 1.35, 65299828: 1.35, 163799009: 1.3, 1321494840: 2.9, 79394532: 0 };
 const skip = [1066392731, 539852617, 1175460030, 1315650616, 374400161, 1132240803, 1132249823, 1522933362, 1132240783, 25699467, 1587070672, 539852613, 1305761984, 1018836829, 1207561125, 437940450, 79394532, 1487263640, 79398754, 1321494753, 1062718406];
@@ -21,7 +21,7 @@ export const landmarks = {
   AT, skip,
   /** Walled gardens: lawn and paths go on the ground, and the woods keep out. */
   yards: [{ ring: udzo([...UDZO.wall, ...UDZO.back]), lawn: udzo(UDZO.wall), paths: UDZO.paths.map(udzo) }],
-  clear: [...udzo([[-62, 42], [-52, 2], [-44, -40], [2, -66], [34, -40]]).map((q, i) => [...q, [34, 32, 26, 30, 20][i]]), [...AT.justice, 58], [...AT.fountain, 44], [...AT.gate, 17], [...AT.azeula, 44], [...AT.liberty, 38], [...AT.mother, 14], [...AT.memorial, 16], [...AT.wheel, 30], [...AT.lost, 10], [-1476, 0, 14], [-1523, 17, 14], [-1585, 196, 14], [-1504, 101, 12], [...AT.market, 34], [...AT.tower, 50]],
+  clear: [...udzo([[-62, 42], [-52, 2], [-44, -40], [2, -66], [34, -40]]).map((q, i) => [...q, [34, 32, 26, 30, 20][i]]), [...AT.justice, 58], [...AT.fountain, 44], [...AT.gate, 17], [...AT.azeula, 44], [...AT.liberty, 38], [...AT.mother, 14], [...AT.memorial, 16], [...AT.chronicle, 42], [...AT.wheel, 30], [...AT.lost, 10], [-1476, 0, 14], [-1523, 17, 14], [-1585, 196, 14], [-1504, 101, 12], [...AT.market, 34], [...AT.tower, 50]],
   style(o, c) { if (Math.hypot(c[0] + 6909, c[1] + 3007) < 330 && Math.hypot(c[0] + 6970, c[1] + 2865) > 70) return { wall: '#b98a60', roof: 'grass' }; if (o.t.building === 'greenhouse') return { wall: '#d4ece4', roof: '#bfe0d8', pitch: true }; if (Math.hypot(c[0] + 13162, c[1] + 5630) < 270) return { wall: '#f7ead0', roof: '#98a3a5', pitch: true }; },
   owns: o => o.t.amenity === 'place_of_worship' && o.t.religion !== 'muslim' && o.t.religion !== 'jewish',
   add({ scene, look, ground, hits, C, Soup, solid, data, LM, rural, lookName }) {
@@ -59,7 +59,7 @@ export const landmarks = {
       if (gold) for (const [x, z] of [[-9, 6], [9, 6], [-9, -6], [9, -6]]) { o.cyl(x, 8, z, 2, 2, 6, st, 8); o.cyl(x, 14, z, 2.5, 0, 5, rf, 8); }
       halo(p, 14 * k, 34 * k, '#ffc774', .5);
     };
-    for (const b of data.build) if (landmarks.owns(b) && !skip.includes(b.id)) { const r = b.r[0], cx = r.slice(1).reduce((s, q) => s + q[0], 0) / (r.length - 1), cy = r.slice(1).reduce((s, q) => s + q[1], 0) / (r.length - 1); if (!near([cx, cy])) continue; let A = 0; for (let i = 0; i < r.length - 1; i++) A += r[i][0] * r[i + 1][1] - r[i + 1][0] * r[i][1]; church([cx, cy], CHURCH[b.id] ?? Math.max(.62, Math.min(1.25, Math.sqrt(Math.abs(A) / 2) / 20)) * (1 + .6 * rural(cx)), 0, b.id === 585352693); }
+    for (const b of data.build) if (landmarks.owns(b) && !skip.includes(b.id)) { const r = b.r[0], cx = r.slice(1).reduce((s, q) => s + q[0], 0) / (r.length - 1), cy = r.slice(1).reduce((s, q) => s + q[1], 0) / (r.length - 1); if (!near([cx, cy])) continue; let A = 0; for (let i = 0; i < r.length - 1; i++) A += r[i][0] * r[i + 1][1] - r[i + 1][0] * r[i][1]; church([cx, cy], CHURCH[b.id] ?? Math.max(.62, Math.min(1.25, Math.sqrt(Math.abs(A) / 2) / 20)) * (1 + .6 * rural(cx, cy)), 0, b.id === 585352693); }
 
     if (near(AT.tower)) { // Mtatsminda TV tower
       const o = kit(AT.tower, 1.12), red = col('#e0523a'), wh = col('#fff3df'), dk = col('#a03c30');
@@ -108,10 +108,20 @@ export const landmarks = {
     LM = big; if (near(AT.market)) { // Flower market stalls
       const p = AT.market, g = pad(p, 24), o = kit(p, 1, .12, g), fl = ['#f2769a', '#ffd84f', '#fff4d8', '#e8475a', '#b98be0', '#ff9a5c']; for (let i = 0; i < 4; i++) { const x = -19.5 + i * 13, aw = i % 2 ? '#e6533e' : '#2f9488'; o.box(x, 0, 2, 11, 4, 6, col('#b9794f')); for (let s = 0; s < 5; s++) { const u = x - 6 + s * 2.4, c = snow && s % 2 ? C('#f4f8fd') : col(s % 2 ? '#fff4dc' : aw); o.q([u, 11, 7], [u + 2.4, 11, 7], [u + 2.4, 15.5, -5], [u, 15.5, -5], c); } o.bar([x - 5.5, 0, 6.6], [x - 5.5, 11, 6.6], .7, col('#fff4dc')); o.bar([x + 5.5, 0, 6.6], [x + 5.5, 11, 6.6], .7, col('#fff4dc')); for (let s = 0; s < 12; s++) o.dome(x - 4.6 + (s % 6) * 1.85, 4 + (s > 5 ? 1.2 : 0), s > 5 ? 2 : 4.6, 1.5, col(fl[(s * 5 + i) % 6]), 6); } for (let s = 0; s < 16; s++) o.dome(-21 + s * 2.8, .4, 12 + (s % 2) * 2.6, 1.9, col(fl[(s * 7) % 6]), 6); halo(p, 8, 34, '#ffce85', .5);
     }
-    if (near(AT.metro)) { const o = kit(AT.metro, 1.5), rd = col('#e0432f'); o.box(0, 0, 0, 9, 4.6, 6, night ? lit('#ffe2a6') : col('#cfe6e4')); o.box(0, 4.6, 0, 10.4, 1, 7.4, rd); o.bar([0, 5, 0], [0, 13, 0], 1, col('#8c6a58'));
-      const c = document.createElement('canvas'); c.width = c.height = 128; const x = c.getContext('2d'); x.fillStyle = '#fff'; x.beginPath(); x.arc(64, 64, 63, 0, 7); x.fill(); x.fillStyle = '#e0432f'; x.beginPath(); x.arc(64, 64, 55, 0, 7); x.fill(); x.fillStyle = '#fff'; x.font = '900 78px Arial'; x.textAlign = 'center'; x.fillText('M', 64, 92); const tx = new THREE.CanvasTexture(c); tx.colorSpace = THREE.NoColorSpace; const m = new THREE.Sprite(new THREE.SpriteMaterial({ map: tx })); m.position.set(...o.W([0, 18.5, 0])); m.scale.set(13 * 1.5 * LM, 13 * 1.5 * LM, 1); m.userData.front = true; scene.add(m); }
+    const metro = p => { const o = kit(p, 1.5), rd = col('#e0432f'); o.box(0, 0, 0, 9, 4.6, 6, night ? lit('#ffe2a6') : col('#cfe6e4')); o.box(0, 4.6, 0, 10.4, 1, 7.4, rd); o.bar([0, 5, 0], [0, 13, 0], 1, col('#8c6a58'));
+      const c = document.createElement('canvas'); c.width = c.height = 128; const x = c.getContext('2d'); x.fillStyle = '#fff'; x.beginPath(); x.arc(64, 64, 63, 0, 7); x.fill(); x.fillStyle = '#e0432f'; x.beginPath(); x.arc(64, 64, 55, 0, 7); x.fill(); x.fillStyle = '#fff'; x.font = '900 78px Arial'; x.textAlign = 'center'; x.fillText('M', 64, 92); const tx = new THREE.CanvasTexture(c); tx.colorSpace = THREE.NoColorSpace; const m = new THREE.Sprite(new THREE.SpriteMaterial({ map: tx })); m.position.set(...o.W([0, 18.5, 0])); m.scale.set(13 * 1.5 * LM, 13 * 1.5 * LM, 1); m.userData.front = true; scene.add(m); };
+    // One sign for each station, by the entrance nearest to it.
+    { const doors = data.node.filter(v => v.t.railway === 'subway_entrance').map(v => v.p), away = (a, b) => Math.hypot(a[0] - b[0], a[1] - b[1]), put = [AT.metro];
+      for (const v of data.node) if (v.t.station === 'subway') { const p = doors.filter(d => away(d, v.p) < 260).sort((a, b) => away(a, v.p) - away(b, v.p))[0] ?? v.p; if (put.every(q => away(q, p) > 300)) put.push(p); }
+      for (const p of put) if (near(p)) metro(p); }
     if (near(AT.mother)) { const o = kit(AT.mother, 2.1), m = night ? lit('#e6edf5') : col('#dfe6e6'), d = col('#b9c6ca'); o.cyl(0, -6, 0, 4, 3.2, 9, col('#f1d7ae'), 8); o.cyl(0, 3, 0, 3, 1.9, 11, m, 8); o.cyl(0, 14, 0, 2.1, 1.5, 4.6, m, 8); o.dome(0, 18.6, 0, 1.5, m, 8, 1.3); o.bar([-1.8, 17, 0], [-5.6, 15, 1], 1.1, m); o.cyl(-6, 14.4, 1, .5, 1.5, 1.4, d, 8); o.bar([1.8, 17, 0], [4.4, 13.4, 1], 1.1, m); o.bar([4, 13.6, 1.2], [4.6, 3, 1.2], .9, d); halo(AT.mother, 24, 34, '#dfe9ff', .4); }
     LM = 1; if (near(AT.narikala)) { const pts = [[-70, 30], [-30, 38], [8, 20], [40, 34], [78, 8], [62, -26], [20, -18], [-26, -8], [-70, 30]], o = p => [AT.narikala[0] + p[0], AT.narikala[1] + p[1]], s = col('#e0b27c'); for (let i = 0; i < pts.length - 1; i++) { const a = o(pts[i]), b = o(pts[i + 1]); for (let j = 0; j < 8; j++) { const u = [a[0] + (b[0] - a[0]) * (j + .5) / 8, a[1] + (b[1] - a[1]) * (j + .5) / 8], k = kit(u, 1, Math.atan2(b[1] - a[1], b[0] - a[0])); k.box(0, -8, 0, Math.hypot(b[0] - a[0], b[1] - a[1]) / 8 * 1.04, 19 + (j % 2) * 3, 4, s, cap('#e8c08c')); } const t = kit(a, 1); t.cyl(0, -8, 0, 8, 7, 30, s, 10, cap('#e8c08c')); } }
+
+    LM = big; if (near(AT.chronicle)) { // Chronicle of Georgia: sixteen bronze pillars on a terrace above the Tbilisi Sea
+      const p = AT.chronicle, g = pad(p, 34), o = kit(p, 1, 0, g), st = col('#f1ddba'), lo = col('#b9a184'), br = col('#6f7f74'), dk = col('#55645c');
+      for (let i = 0; i < 5; i++) o.box(0, i * 1.1, 1 - i * .9, 50 - i * 2.4, 1.1, 34 - i * 2, st);
+      for (const z of [-8, 4]) for (let i = 0; i < 8; i++) { const x = -17.5 + i * 5; o.box(x, 5.5, z, 3.1, 8, 3.1, lo); o.box(x, 13.5, z, 3.3, 19, 3.3, i % 2 ? br : dk, br); o.box(x, 32.5, z, 4, 2, 4, dk); }
+      halo(p, 18, 56, '#ffd39a', .5); }
 
     LM = big; // --- Kojori
     const pine = (o, x, z, k = 1) => { const c = snow ? C('#9dbcc0') : C(look.pine[0]); o.cyl(x, 2 * k, z, 4 * k, 0, 8 * k, c, 6); o.cyl(x, 6 * k, z, 3 * k, 0, 7 * k, snow ? C('#dbe8ee') : C(look.pine[1]), 6); };

@@ -480,7 +480,7 @@ export default function TimetableScreen({
                     label={route.shortName}
                     accessibilityLabel={`${t("commonRoute")} ${route.shortName}`}
                     selected={filter === route.id}
-                    color={routeColor(route.id, colors, trip)}
+                    color={routeColor(route, colors, trip)}
                     onPress={() => setRouteFilter(route.id)}
                   />
                 ))}
@@ -493,7 +493,7 @@ export default function TimetableScreen({
           <View style={[styles.nextRow, { borderColor: alpha(accentColor, "55"), backgroundColor: alpha(accentColor, "0D") }]}>
             <RouteTag
               route={nextRow.boarding.route}
-              color={routeColor(nextRow.boarding.route.id, colors, trip)}
+              color={routeColor(nextRow.boarding.route, colors, trip)}
             />
             <Text style={[styles.timeText, { fontFamily: MONO }]} numberOfLines={1}>
               {transitTime(nextRow.epochMs)}
@@ -548,7 +548,7 @@ export default function TimetableScreen({
                     <MinuteChip
                       key={row.key}
                       row={row}
-                      color={routeColor(row.boarding.route.id, colors, trip)}
+                      color={routeColor(row.boarding.route, colors, trip)}
                       showRoute={routes.length > 1 && !filter}
                       past={date === today && isPast(row)}
                       next={row === nextRow && nextHint !== null}

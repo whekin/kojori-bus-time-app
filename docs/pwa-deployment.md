@@ -24,6 +24,23 @@ provider key is needed: every platform draws OpenFreeMap tiles with MapLibre.
 Experimental backend feature
 flags stay at their defaults.
 
+## Map tiles
+
+The sharp tiles of the illustrated map are not in the repository or the image.
+`scripts/miniature/bake.ts` writes them to `scripts/miniature/out/map/<look>-<hash>/`;
+both the web app and the phone apps load them from `https://gzaap.whekin.dev/map/`.
+
+- Mount a persistent volume read-only at `/map` in the application and set `MAP_DIR=/map`.
+- Copy new folders into the volume before deploying or releasing a version that
+  names them (`src/scene/tiles.generated.ts`). Add folders, never change one: they
+  are served as immutable.
+- Keep the folders of every app version still in use. Without them that version
+  falls back to the softer tiles it ships with.
+- Check after a copy: `GET /map/<folder>/art/<a tile>.avif` returns `200` with
+  `Cache-Control: public, max-age=31536000, immutable`.
+
+## Other settings
+
 The optional `TTC_API_KEY` runtime variable overrides the existing TTC key in
 the same-origin `/ttc` endpoint. No database credentials are needed.
 

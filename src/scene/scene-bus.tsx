@@ -13,7 +13,6 @@ import Animated, {
 
 import { useReducedMotion } from '@/hooks/use-reduced-motion';
 
-import { sceneRoad, type SceneRouteKey } from './projection';
 import { PROP_IMAGES, PROP_SHEETS } from './props.generated';
 import { standOn, type Road } from './road';
 import { MarkerStand, markerSize, markerStyle, type SceneCamera } from './scene-map';
@@ -23,23 +22,26 @@ import { NUMBER_SPOTS, type NumberSpot } from './spread';
 import type { SceneLook } from './tiles';
 import { DRIVE_MS, type DrivenBus } from './use-driven-buses';
 
+/** The minibus has a sheet of its own, cut the same way. */
 const SHEET = PROP_SHEETS.bus;
-/** From the middle of the drawn bus to an axle, in dp. */
-const AXLE_DP = 13;
+/** From the middle of the drawn bus, or minibus, to an axle, in dp. */
+const AXLE_DP = { bus: 13, minibus: 11 };
 /** A little longer than a step, so a bus is still rolling when the next one arrives. */
 const ROLL_MS = DRIVE_MS * 1.25;
 /** Further than this in one step is a correction, not a drive. */
 const JUMP_M = 150;
 
 // A road is a thousand points. It crosses to the UI thread once, for all its buses.
-const roads = new Map<SceneRouteKey, SharedValue<Road>>();
-function roadOnScreen(key: SceneRouteKey) {
-  let road = roads.get(key);
-  if (!road) {
-    road = makeMutable(sceneRoad(key).road);
-    roads.set(key, road);
+const roads = new WeakMap<Road, SharedValue<Road>>();
+const NO_ROAD = makeMutable<Road | null>(null);
+function roadOnScreen(road: Road | null): SharedValue<Road | null> {
+  if (!road) return NO_ROAD;
+  let shared = roads.get(road);
+  if (!shared) {
+    shared = makeMutable(road);
+    roads.set(road, shared);
   }
-  return road;
+  return shared as SharedValue<Road | null>;
 }
 
 /** The frame of the turning sheet that comes closest to a heading. */
@@ -67,8 +69,10 @@ export function SceneBus({ camera, look, bus, color, number = 'under', label, on
   callout?: React.ReactNode;
 }) {
   const reduceMotion = useReducedMotion();
+  const kind = bus.minibus ? 'minibus' : 'bus';
+  const axle = AXLE_DP[kind];
   const road = roadOnScreen(bus.road);
-  const onRoad = bus.metres != null;
+  const onRoad = bus.road != null && bus.metres != null;
   // On the road the line gives the heading; left out here, it would set `place` up anew every second.
   const heading = onRoad ? 0 : bus.heading;
   const metres = useSharedValue(bus.metres ?? 0);
@@ -89,8 +93,9 @@ export function SceneBus({ camera, look, bus, color, number = 'under', label, on
 
   const place = useDerivedValue(() => {
     const scale = camera.scale.get();
-    return onRoad
-      ? standOn(road.get(), metres.get(), (AXLE_DP * markerSize(scale)) / scale)
+    const way = road.get();
+    return onRoad && way
+      ? standOn(way, metres.get(), (axle * markerSize(scale)) / scale)
       : { x: x.get(), y: y.get(), heading };
   });
   const stand = useAnimatedStyle(() => markerStyle(place.get().x, place.get().y, camera.scale.get(), false));
@@ -116,7 +121,7 @@ export function SceneBus({ camera, look, bus, color, number = 'under', label, on
           <View style={styles.sprite}>
             <Animated.View style={turn}>
               <Image
-                source={PROP_IMAGES[`${look}-bus`] ?? PROP_IMAGES['day-bus']}
+                source={PROP_IMAGES[`${look}-${kind}`] ?? PROP_IMAGES[`day-${kind}`]}
                 accessible={false}
                 alt=""
                 // One decoded sheet in memory serves every bus.

@@ -1,7 +1,7 @@
 // @ts-nocheck
 import { describe, expect, it } from 'bun:test';
 
-import { findOnRoad, pointAlong, standOn } from './road';
+import { findOnRoad, pointAlong, simplify, standOn } from './road';
 
 /** A road drawn from above (nothing squeezed), through the given corners. */
 function roadThrough(corners) {
@@ -68,5 +68,18 @@ describe('finding a bus on the road', () => {
   it('does not drag a bus to a far leg only because it was there', () => {
     const wide = roadThrough([[0, 0], [300, 0], [300, 90], [0, 90]]);
     expect(findOnRoad(wide, { east: 120, north: 88 }, { heading: 0, near: 100 }).metres).toBeCloseTo(300 + 90 + 180);
+  });
+});
+
+describe('simplify', () => {
+  it('drops what lies on the straight way and keeps the bends', () => {
+    expect(simplify([[0, 0], [10, 0.2], [20, 0], [20, 15], [20, 30]])).toEqual([[0, 0], [20, 0], [20, 30]]);
+  });
+
+  it('counts height like any other direction, and copes with a loop', () => {
+    expect(simplify([[0, 0, 0], [10, 0, 5], [20, 0, 0]])).toHaveLength(3);
+    expect(simplify([[0, 0], [10, 0], [10, 10], [0, 0]])).toHaveLength(4);
+    expect(simplify([[3, 4]])).toEqual([[3, 4]]);
+    expect(simplify([])).toEqual([]);
   });
 });

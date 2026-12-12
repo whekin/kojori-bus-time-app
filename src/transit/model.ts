@@ -293,37 +293,51 @@ export function favoriteTitle(favorite: Favorite) {
   );
 }
 
-export function routeAccentIndex(routeId: string) {
-  if (routeId === "1:R97505") return 0;
-  if (routeId === "1:R98445") return 1;
-  return (
-    [...routeId].reduce(
-      (value, char) => (value * 31 + char.charCodeAt(0)) >>> 0,
-      0,
-    ) % 4
+/** What tells the kind of a route: TTC lists its minibuses as buses, and only the number gives them away. */
+export type RouteKind = Pick<TransitRoute, "id" | "mode" | "shortName">;
+
+/** The blue minibuses (marshrutkas) run every route of the 400s and 500s. Green buses have all the others. */
+export function isMinibus({ mode, shortName }: Pick<TransitRoute, "mode" | "shortName">) {
+  return mode === "BUS" && /^[45]\d\d$/.test(shortName);
+}
+
+export function isPlainBus(route: Pick<TransitRoute, "mode" | "shortName">) {
+  return route.mode === "BUS" && !isMinibus(route);
+}
+
+const BLUE = 2;
+const BRAND_ACCENTS: Record<string, number> = { "1:R97505": 0, "1:R98445": 1 };
+
+function routeAccentIndex(route: RouteKind) {
+  if (isMinibus(route)) return BLUE;
+  const hash = [...route.id].reduce(
+    (value, char) => (value * 31 + char.charCodeAt(0)) >>> 0,
+    0,
   );
+  return BRAND_ACCENTS[route.id] ?? hash % 4;
 }
 
 /**
- * 380 and 316 keep their brand accents everywhere. Inside a trip, other routes
- * take the first accent no earlier route of that trip uses, so a trip never
- * shows two routes in the same colour; outside a trip they hash to an accent.
+ * 380 and 316 keep their brand accents everywhere, and the first minibus of a
+ * trip is blue like the real ones. The other routes take the first accent left,
+ * so a trip never shows two of its first four routes in the same colour; outside
+ * a trip they hash to an accent.
  */
-export function tripRouteAccentIndex(routeId: string, favorite?: Favorite) {
-  if (!favorite || routeId === "1:R97505" || routeId === "1:R98445")
-    return routeAccentIndex(routeId);
-  const used = new Set<number>();
-  for (const route of tripRoutes(favorite)) {
-    const fixed =
-      route.id === "1:R97505" ? 0 : route.id === "1:R98445" ? 1 : null;
+export function tripRouteAccentIndex(route: RouteKind, favorite?: Favorite) {
+  if (!favorite || route.id in BRAND_ACCENTS) return routeAccentIndex(route);
+  const routes = tripRoutes(favorite);
+  const used = new Set(routes.flatMap(({ id }) => BRAND_ACCENTS[id] ?? []));
+  // Buses leave the blue one to a minibus for as long as they can.
+  const order = routes.some(isMinibus) ? [0, 1, 3, BLUE] : [0, 1, 2, 3];
+  for (const other of routes) {
+    if (other.id in BRAND_ACCENTS) continue;
     const index =
-      fixed ??
-      [0, 1, 2, 3].find((i) => !used.has(i)) ??
-      routeAccentIndex(route.id);
-    if (route.id === routeId) return index;
+      (isMinibus(other) ? [BLUE, 0, 1, 3] : order).find((i) => !used.has(i)) ??
+      routeAccentIndex(other);
+    if (other.id === route.id) return index;
     used.add(index);
   }
-  return routeAccentIndex(routeId);
+  return routeAccentIndex(route);
 }
 
 /** Nearby stops cannot resolve the rider's destination when choices overlap. */

@@ -21,22 +21,25 @@ import { useI18n } from "@/hooks/use-i18n";
 import { useAppColors } from "@/hooks/use-app-colors";
 import { createThemedStyles } from "@/utils/themed-styles";
 import {
+  isMinibus,
+  isPlainBus,
   tripRouteAccentIndex,
   type Favorite,
+  type RouteKind,
   type TransitRoute,
 } from "./model";
 
 function accents(colors: AppColors) {
-  return [colors.route380, colors.route316, colors.map, colors.primary];
+  return [colors.route380, colors.route316, colors.route3, colors.route4];
 }
 
 /** A route's accent, distinct from the other routes of `favorite` if given. */
 export function routeColor(
-  routeId: string,
+  route: RouteKind,
   colors: AppColors,
   favorite?: Favorite,
 ) {
-  return accents(colors)[tripRouteAccentIndex(routeId, favorite)];
+  return accents(colors)[tripRouteAccentIndex(route, favorite)];
 }
 
 /**
@@ -53,12 +56,13 @@ export function tripAccent(favorite: Favorite | undefined, colors: AppColors) {
       (kojori.route.id === "1:R97505" ? "0:01" : "1:01");
     return toKojori ? colors.route380 : colors.route316;
   }
-  const first = favorite?.boardings[0]?.route.id;
+  const first = favorite?.boardings[0]?.route;
   return first ? routeColor(first, colors, favorite) : colors.route380;
 }
 
-export function transitModeIcon(mode: string) {
-  return mode === "SUBWAY" ? "train" : mode === "GONDOLA" ? "gondola" : "bus";
+export function transitModeIcon(route: Pick<TransitRoute, "mode" | "shortName">) {
+  if (isMinibus(route)) return "van-passenger";
+  return route.mode === "SUBWAY" ? "train" : route.mode === "GONDOLA" ? "gondola" : "bus";
 }
 
 const getStyles = createThemedStyles((C: AppColors) =>
@@ -243,7 +247,7 @@ export function Button({
 
 export function RouteBadge({ route }: { route: TransitRoute }) {
   const { colors, s } = useTransitStyles();
-  const color = routeColor(route.id, colors);
+  const color = routeColor(route, colors);
   return (
     <View
       style={[
@@ -256,9 +260,9 @@ export function RouteBadge({ route }: { route: TransitRoute }) {
         },
       ]}
     >
-      {route.mode !== "BUS" ? (
+      {!isPlainBus(route) ? (
         <MaterialCommunityIcons
-          name={transitModeIcon(route.mode)}
+          name={transitModeIcon(route)}
           size={16}
           color={colors.text}
         />

@@ -30,7 +30,9 @@ type AppColorTokens = {
   error: string;
   sand: string;
   rose: string;
-  map: string;
+  /** A trip's third and fourth route; its first two wear `route380` and `route316`. */
+  route3: string;
+  route4: string;
 };
 
 type AppPaletteDefinition = {
@@ -66,7 +68,8 @@ export const APP_PALETTES = {
       error: '#9F5C69',
       sand: '#F2D8B7',
       rose: '#E7C7CF',
-      map: '#7B6E8C',
+      route3: '#7B6E8C',
+      route4: '#DB795F',
     },
     light: {
       bg: '#FAF7F8',
@@ -88,7 +91,8 @@ export const APP_PALETTES = {
       error: '#8D5663',
       sand: '#8F6542',
       rose: '#935D6B',
-      map: '#756888',
+      route3: '#756888',
+      route4: '#C76D56',
     },
   },
   brakeDust: {
@@ -115,7 +119,8 @@ export const APP_PALETTES = {
       error: '#A84B3A',
       sand: '#D1B06F',
       rose: '#B65E36',
-      map: '#77725F',
+      route3: '#77725F',
+      route4: '#B08A45',
     },
     light: {
       bg: '#F4F0E7',
@@ -137,7 +142,8 @@ export const APP_PALETTES = {
       error: '#9A4538',
       sand: '#735923',
       rose: '#894A31',
-      map: '#625F51',
+      route3: '#625F51',
+      route4: '#8A6B32',
     },
   },
   woodlandParty: {
@@ -164,7 +170,8 @@ export const APP_PALETTES = {
       error: '#D98FA7',
       sand: '#BFB7A8',
       rose: '#D9A7BE',
-      map: '#62703E',
+      route3: '#62703E',
+      route4: '#D9A7BE',
     },
     light: {
       bg: '#F8F4EF',
@@ -186,7 +193,8 @@ export const APP_PALETTES = {
       error: '#A25F78',
       sand: '#9A8D7A',
       rose: '#AD6F8D',
-      map: '#62703E',
+      route3: '#62703E',
+      route4: '#AD6F8D',
     },
   },
   sorbetStatic: {
@@ -213,7 +221,8 @@ export const APP_PALETTES = {
       error: '#C64F82',
       sand: '#F9E7C9',
       rose: '#FFD9E8',
-      map: '#7860C8',
+      route3: '#7860C8',
+      route4: '#C64F82',
     },
     light: {
       bg: '#FFF8FC',
@@ -235,15 +244,16 @@ export const APP_PALETTES = {
       error: '#B65476',
       sand: '#7E5632',
       rose: '#9F4668',
-      map: '#6D58B8',
+      route3: '#6D58B8',
+      route4: '#B84F7B',
     },
   },
 } as const satisfies Record<string, AppPaletteDefinition>;
 
 /**
  * Gzaap 2.0 has one look, taken from the illustrated map: paper and pine by day,
- * dusk with lit windows in the dark. The palettes above only colour the widgets
- * until those are redrawn.
+ * dusk with lit windows in the dark. The palettes above only fill the picker in
+ * Settings until both are removed.
  */
 export const HILLSIDE: Record<AppResolvedThemeMode, AppColorTokens> = {
   light: {
@@ -266,7 +276,8 @@ export const HILLSIDE: Record<AppResolvedThemeMode, AppColorTokens> = {
     error: '#A8323E',
     sand: '#85551A',
     rose: '#A13E54',
-    map: '#2F8C93',
+    route3: '#2B628F',
+    route4: '#74458F',
   },
   dark: {
     bg: '#171C33',
@@ -288,7 +299,8 @@ export const HILLSIDE: Record<AppResolvedThemeMode, AppColorTokens> = {
     error: '#FF8F98',
     sand: '#FFE0B0',
     rose: '#FFB8C2',
-    map: '#7FB4DE',
+    route3: '#8FC3FF',
+    route4: '#DCAAF2',
   },
 };
 

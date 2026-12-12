@@ -12,12 +12,18 @@ import { patternKey, tripPatterns, type Favorite } from '@/transit/model';
 import { buildVehicleFix, buildVehicleTrack, type VehicleFix, type VehicleTrack } from '@/transit/vehicle-motion';
 
 const NO_STOPS: StopInfo[] = [];
+const NO_LINE: PolylinePoint[] = [];
 const NO_VEHICLES: VehiclePosition[] = [];
 
 // Module-level combiners: TanStack structurally shares their output, so the
 // arrays below keep their identity until the underlying data really changes.
 export function combineData<T>(results: { data: T | undefined }[]) {
   return results.map(result => result.data);
+}
+
+/** Like `combineData`, but says with an empty line that TTC has none to give; `undefined` is still on its way. */
+function combineLines(results: { data: PolylinePoint[] | undefined; fetchStatus: string }[]) {
+  return results.map(({ data, fetchStatus }) => data ?? (fetchStatus === 'fetching' ? undefined : NO_LINE));
 }
 
 function combineVehicles(results: {
@@ -43,14 +49,15 @@ export function useTripRoutes(trip: Favorite | undefined, isActive: boolean): Tr
   });
   const geometryData = useQueries({
     queries: patterns.map(boarding => ({ ...geometryQuery(boarding), enabled: isActive })),
-    combine: combineData<PolylinePoint[]>,
+    combine: combineLines,
   });
   return useMemo(() => patterns.map((boarding, index) => ({
     key: patternKey(boarding),
     boarding,
     direction: kojoriPatternDirection(boarding),
     stops: stopsData[index] ?? NO_STOPS,
-    points: routePointsOf(geometryData[index], stopsData[index]),
+    // Straight lines from stop to stop stand in for a missing line, not for one still loading.
+    points: geometryData[index] ? routePointsOf(geometryData[index], stopsData[index]) : NO_LINE,
   })), [geometryData, patterns, stopsData]);
 }
 

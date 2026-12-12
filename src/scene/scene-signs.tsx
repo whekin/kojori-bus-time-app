@@ -1,14 +1,12 @@
 import React from 'react';
 
-import type { StopInfo } from '@/services/ttc';
-
-import type { RoadPoint, ScenePoint } from './projection';
+import type { ScenePoint } from './projection';
 import { SceneMarker, type SceneCamera, type SceneView } from './scene-map';
 import { StopPlace, type SignKind } from './scene-pins';
+import type { PlacedStop } from './scene-trip';
 import { spread } from './spread';
 import type { SceneLook } from './tiles';
 
-export type PlacedStop = RoadPoint & { id: string; stop: StopInfo };
 /** `rank` 0 always shows; the rest make room for each other, lowest first. */
 export type SceneSign = PlacedStop & { kind: SignKind; rank: number };
 
@@ -18,8 +16,8 @@ const SIGN_GAP_DP = 30;
 const ORDINARY_FROM = 0.11;
 /** Ranks from here on are ordinary stops. */
 export const ORDINARY_RANK = 5;
-/** A bus this near covers a sign: half its length along, and its height across. */
-const BUS_REACH_DP = { x: 30, y: 24 };
+/** A sign this near to a bus is in its way: half a bus to either side, its height up, and down past the number under it. */
+const BUS_REACH_DP = { side: 30, up: 24, down: 52 };
 /** A finger this near a sign or a bus means it. */
 export const TAP_REACH_DP = 34;
 const PLATE_DP: Record<SignKind, number> = { here: 51, look: 51, saved: 18, stop: 14 };
@@ -54,8 +52,10 @@ export function SceneSigns({ camera, view, look, signs, buses, onPress }: {
     SIGN_GAP_DP / (view?.scale ?? 1),
   );
   const scale = view?.scale ?? 1;
-  const busAt = (sign: ScenePoint) => buses.some(bus =>
-    Math.abs(bus.x - sign.x) * scale < BUS_REACH_DP.x && Math.abs(bus.y - sign.y) * scale < BUS_REACH_DP.y);
+  const busAt = (sign: ScenePoint) => buses.some(bus => {
+    const down = (sign.y - bus.y) * scale;
+    return Math.abs(bus.x - sign.x) * scale < BUS_REACH_DP.side && down > -BUS_REACH_DP.up && down < BUS_REACH_DP.down;
+  });
   return shown.map(sign => (
     <SceneMarker
       key={sign.id}
@@ -64,7 +64,7 @@ export function SceneSigns({ camera, view, look, signs, buses, onPress }: {
       zIndex={depth(sign, 'sign')}
       label={sign.stop.label}
       onPress={onPress && (() => onPress(sign))}>
-      <StopPlace look={look} kind={sign.kind} heading={sign.heading} busHere={busAt(sign)} />
+      <StopPlace look={look} kind={sign.kind} mode={sign.mode} heading={sign.heading} busHere={busAt(sign)} />
     </SceneMarker>
   ));
 }

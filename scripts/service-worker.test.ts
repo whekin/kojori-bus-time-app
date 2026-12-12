@@ -7,11 +7,15 @@ function worker(failInstall = false, existingCaches = ['gzaap-app-old', 'gzaap-a
   const deleted: string[] = [];
   const cached: string[] = [];
   const reloaded: string[] = [];
-  const sceneCache = new Map<string, string>([['/app/assets/scene/3_0_0.old.avif', 'old tile']]);
+  const tiles: Record<string, Map<string, string>> = {
+    'gzaap-scene': new Map([['/app/assets/scene/3_0_0.old.avif', 'old tile']]),
+    'gzaap-map': new Map([['/map/day-old/art/5_0_0.avif', 'old tile'], ['/map/day-new/art/5_0_0.avif', 'tile']]),
+  };
   let skippedWaiting = false;
   const code = readFileSync(new URL('./service-worker.js', import.meta.url), 'utf8')
     .replace('__BUILD_ID__', 'test').replace('__BASE__;', '"/app";')
     .replace('__PRECACHE_ASSETS__;', '["/app/app.js"];')
+    .replace('__MAP_FOLDERS__;', '["day-new"];').replace('MAP_LIMIT = 800', 'MAP_LIMIT = 2')
     .replace('new Set(__SCENE_TILES__)', 'new Set(["/app/assets/scene/3_1_2.hash.avif"])');
   runInNewContext(code, {
     URL,
@@ -28,11 +32,11 @@ function worker(failInstall = false, existingCaches = ['gzaap-app-old', 'gzaap-a
       addEventListener: (name: string, handler: any) => { handlers[name] = handler; },
     },
     caches: {
-      open: async (name: string) => name === 'gzaap-scene' ? {
-        keys: async () => [...sceneCache.keys()].map(path => ({ url: `https://app.test${path}` })),
-        match: async (path: string) => sceneCache.get(path),
-        put: async (path: string, response: { body: string }) => { sceneCache.set(path, response.body); },
-        delete: async (request: { url: string }) => sceneCache.delete(new URL(request.url).pathname),
+      open: async (name: string) => name in tiles ? {
+        keys: async () => [...tiles[name]!.keys()].map(path => ({ url: `https://app.test${path}` })),
+        match: async (path: string) => tiles[name]!.get(path),
+        put: async (path: string, response: { body: string }) => { tiles[name]!.set(path, response.body); },
+        delete: async (request: { url: string }) => tiles[name]!.delete(new URL(request.url).pathname),
       } : ({
         addAll: async (requests: { url: string }[]) => {
           if (failInstall) throw new Error('network unavailable');
@@ -53,13 +57,14 @@ function worker(failInstall = false, existingCaches = ['gzaap-app-old', 'gzaap-a
     handlers[name]({ waitUntil: (promise: Promise<void>) => { result = promise; } });
     await result;
   }
+  const kept: Promise<void>[] = [];
   function request(path: string, mode = 'cors', method = 'GET') {
     let result: Promise<string> | undefined;
     handlers.fetch({ request: { url: new URL(path, 'https://app.test').href, mode, method },
-      respondWith: (promise: Promise<string>) => { result = promise; }, waitUntil: () => {} });
+      respondWith: (promise: Promise<string>) => { result = promise; }, waitUntil: (work: Promise<void>) => { kept.push(work); } });
     return result;
   }
-  return { lifecycle, request, cached, deleted, reloaded, sceneCache, skipped: () => skippedWaiting };
+  return { lifecycle, request, cached, deleted, reloaded, tiles, settled: () => Promise.all(kept), skipped: () => skippedWaiting };
 }
 
 test('prepares every screen and lazy asset for offline startup', async () => {
@@ -149,8 +154,21 @@ test('keeps a map tile once seen and drops tiles the new build no longer has', a
   const app = worker(false, [], true);
   const tile = '/app/assets/scene/3_1_2.hash.avif';
   await app.lifecycle('activate');
-  expect([...app.sceneCache.keys()]).toEqual([]);
+  expect([...app.tiles['gzaap-scene']!.keys()]).toEqual([]);
+  expect([...app.tiles['gzaap-map']!.keys()]).toEqual(['/map/day-new/art/5_0_0.avif']);
   await app.request(tile);
-  expect(app.sceneCache.get(tile)).toBe(`network:https://app.test${tile}`);
+  await app.settled();
+  expect(app.tiles['gzaap-scene']!.get(tile)).toBe(`network:https://app.test${tile}`);
   expect(await app.request(tile)).toBe(`network:https://app.test${tile}`);
+});
+
+test('keeps only the latest of the tiles that are not part of the app', async () => {
+  const app = worker(false, [], true);
+  await app.lifecycle('activate');
+  for (const tile of ['5_0_1', '5_0_2', '5_0_3']) {
+    await app.request(`/map/day-new/art/${tile}.avif`);
+    await app.settled();
+  }
+  expect([...app.tiles['gzaap-map']!.keys()]).toEqual(['/map/day-new/art/5_0_2.avif', '/map/day-new/art/5_0_3.avif']);
+  expect(app.request('/map/day-old/art/5_0_0.avif')).toBeUndefined();
 });

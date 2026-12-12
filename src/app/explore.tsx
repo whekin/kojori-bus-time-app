@@ -16,13 +16,14 @@ import {
   tripHasStop,
   tripWithoutStop,
 } from '@/components/map-trip';
+import { RoundButton } from '@/components/round-button';
 import { StreetMap } from '@/components/street-map';
-import { TripSwitch } from '@/components/stop-selector';
+import { TripHeader } from '@/components/trip-header';
 import type { TripMapHandle, TripMapStop, TripMapVehicle } from '@/components/trip-map';
-import { TtcStatusChip } from '@/components/ttc-status-banner';
+import { TtcStatusButton } from '@/components/ttc-status-button';
 import { getCuratedStopIds } from '@/constants/curated-stops';
 import { alpha } from '@/constants/theme';
-import { useBottomTabInset, useScreenSize } from '@/hooks/use-layout';
+import { useBottomTabInset } from '@/hooks/use-layout';
 import { useAppColors, useResolvedAppThemeMode } from '@/hooks/use-app-colors';
 import { useI18n } from '@/hooks/use-i18n';
 import { useMapFocus } from '@/hooks/use-map-focus';
@@ -31,13 +32,14 @@ import { useSettings } from '@/hooks/use-settings';
 import { useTabNav } from '@/hooks/use-tab-nav';
 import { combineData, useTripRoutes, useTripVehicles } from '@/hooks/use-trip-map';
 import { useWatchedPosition } from '@/map';
-import { sceneTripDirection } from '@/scene/scene-trip';
+import { SCENE_INK, sceneLookFor } from '@/scene/scene-look';
+import { tripInScene } from '@/scene/scene-trip';
 import { TripScene } from '@/scene/trip-scene';
 import { findStop, type ArrivalTime, type StopInfo } from '@/services/ttc';
 import { arrivalsQuery, stopsQuery } from '@/transit/data';
 import { useFavorites } from '@/transit/favorites';
-import { patternKey, tripPatterns, tripStopId, tripStops, type Boarding } from '@/transit/model';
-import { routeColor, useFavoriteTitle } from '@/transit/ui';
+import { patternKey, tripPatterns, tripStopId, tripStops, type Boarding, type TransitRoute } from '@/transit/model';
+import { routeColor, transitModeIcon, useFavoriteTitle } from '@/transit/ui';
 import { estimateVehicleEtaMinutes } from '@/transit/vehicle-motion';
 
 type ExploreScreenProps = {
@@ -68,8 +70,6 @@ function stopMarkerPriority(
   if (curatedStopSet.has(stopId)) return 2;
   return 1;
 }
-
-const AnimatedPressable = Animated.createAnimatedComponent(Pressable);
 
 // Map overlays (the focused-stop tray, the location pill) used to appear and
 // vanish in a single frame. This wrapper rises them in and slides them back
@@ -156,8 +156,6 @@ export default function ExploreScreen({
   const { t, ttcLocale, localizedStopName } = useI18n();
   const reduceMotion = useReducedMotion();
   const styles = useMemo(() => createStyles(colors), [colors]);
-  // The map pane, which on wide screens sits beside the side panel.
-  const { width: windowWidth } = useScreenSize();
   const insets = useSafeAreaInsets();
   const tabInset = useBottomTabInset();
   const mapRef = useRef<TripMapHandle>(null);
@@ -199,10 +197,9 @@ export default function ExploreScreen({
   const tripKojoriDirection = trip ? kojoriTripDirection(trip) : null;
   const isKojoriTrip = tripKojoriDirection !== null;
   // Trips inside the illustrated map get it; any other trip gets the streets.
-  const mapKind = trip && sceneTripDirection(trip) ? 'scene' : 'street';
+  const mapKind = trip && tripInScene(trip) ? 'scene' : 'street';
   const mapReady = readyMap === mapKind;
   const mapAccent = mapTripAccent(trip, colors);
-  const useCompactMapControls = windowWidth < 390;
 
   const mapRoutes = useTripRoutes(trip, isActive);
   const { vehicles, isFetching, settled, refresh } = useTripVehicles(trip, mapRoutes, isActive, { demoNow });
@@ -320,7 +317,7 @@ export default function ExploreScreen({
       mode: route.boarding.route.mode,
       fix,
       track,
-      accent: routeColor(route.boarding.route.id, colors, trip),
+      accent: routeColor(route.boarding.route, colors, trip),
       title: t('mapVehicleTitle', { route: line, headsign: headsignLabel(route.boarding.pattern.headsign, t) }),
       subtitle: etaMinutes != null
         ? t('mapVehicleEta', { minutes: etaMinutes })
@@ -367,14 +364,14 @@ export default function ExploreScreen({
           candidate.pattern.patternSuffix === arrival.patternSuffix,
         );
         return arrival.realtime && boarding
-          ? [{ arrival, routeId: boarding.route.id }]
+          ? [{ arrival, route: boarding.route }]
           : [];
       })
       .sort((a, b) => a.arrival.realtimeArrivalMinutes - b.arrival.realtimeArrivalMinutes)
       .slice(0, 3);
   }, [focusedStopArrivals, focusedTrip]);
   const [trayArrivals, setTrayArrivals] = useState<{
-    arrivals: { arrival: ArrivalTime; routeId: string }[];
+    arrivals: { arrival: ArrivalTime; route: TransitRoute }[];
     isFetching: boolean;
   }>({
     arrivals: focusedLiveArrivals,
@@ -664,78 +661,27 @@ export default function ExploreScreen({
         onPressMap={handleMapPress}
       />
 
-      {/* Top controls */}
-      <View style={[styles.topPanel, useCompactMapControls && styles.topPanelCompact, { top: insets.top + 12 }]}>
-        <TripSwitch
-          accentColor={mapAccent}
-          compact={useCompactMapControls}
-          style={[styles.directionSwitch, useCompactMapControls && styles.directionSwitchCompact]}
+      {/* Refresh and locate me — bottom right */}
+      <Animated.View
+        pointerEvents="box-none"
+        style={[styles.controls, { bottom: insets.bottom + tabInset + 24, transform: [{ translateY: locateButtonLift }] }]}>
+        <RoundButton
+          icon="refresh"
+          label={isFetching ? t('mapRefreshingLive') : t('mapRefreshLive')}
+          busy={isFetching}
+          onPress={refresh}>
+          <Animated.View style={{ transform: [{ rotate: spinRotation }] }}>
+            <MaterialCommunityIcons name="refresh" size={22} color={colors.text} />
+          </Animated.View>
+        </RoundButton>
+        <RoundButton
+          icon={isLocating ? 'crosshairs-question' : 'crosshairs-gps'}
+          label={isLocating ? t('mapLocatingMe') : t('mapLocateMe')}
+          color={isLocating ? colors.primary : undefined}
+          onPress={() => void handleLocateMe()}
+          disabled={isLocating}
         />
-
-        <View style={[styles.legendRow, useCompactMapControls && styles.legendRowCompact]}>
-          {mapRoutes.map(route => {
-            const bus = route.boarding.route.shortName;
-            const accent = routeColor(route.boarding.route.id, colors, trip);
-            const count = groupedCounts.get(route.key) ?? 0;
-            const hasActiveBuses = count > 0;
-            return (
-              <Pressable
-                key={route.key}
-                accessibilityRole="button"
-                accessibilityLabel={t('mapRouteVehiclesCount', { bus, count })}
-                accessibilityHint={hasActiveBuses ? t('mapCenterRouteVehicles', { bus }) : undefined}
-                accessibilityState={{ disabled: !hasActiveBuses }}
-                style={[
-                  styles.legendChip,
-                  useCompactMapControls && styles.legendChipCompact,
-                  hasActiveBuses && styles.legendChipClickable,
-                ]}
-                onPress={() => hasActiveBuses && handleCenterOnRoute(route.key)}
-                disabled={!hasActiveBuses}>
-                <View style={[styles.legendDot, useCompactMapControls && styles.legendDotCompact, { backgroundColor: accent }]} />
-                <Text style={[styles.legendLabel, useCompactMapControls && styles.legendLabelCompact]}>{bus}</Text>
-                <Text style={[styles.legendCount, useCompactMapControls && styles.legendCountCompact]}>{count}</Text>
-              </Pressable>
-            );
-          })}
-          <TtcStatusChip constrained />
-          <Pressable
-            accessibilityRole="button"
-            accessibilityLabel={isFetching ? t('mapRefreshingLive') : t('mapRefreshLive')}
-            accessibilityState={{ busy: isFetching, disabled: isFetching }}
-            style={[styles.refreshChip, useCompactMapControls && styles.refreshChipCompact]}
-            onPress={refresh}
-            disabled={isFetching}>
-            <Animated.View style={{ transform: [{ rotate: spinRotation }] }}>
-              <MaterialCommunityIcons
-                name="refresh"
-                size={useCompactMapControls ? 15 : 16}
-                color={isFetching ? colors.primary : colors.textDim}
-              />
-            </Animated.View>
-          </Pressable>
-        </View>
-      </View>
-
-      {/* Locate me — bottom right */}
-      <AnimatedPressable
-        accessibilityRole="button"
-        accessibilityLabel={isLocating ? t('mapLocatingMe') : t('mapLocateMe')}
-        accessibilityState={{ busy: isLocating, disabled: isLocating }}
-        style={[
-          styles.locateButton,
-          { bottom: insets.bottom + tabInset + 24 },
-          isLocating && styles.locateButtonActive,
-          { transform: [{ translateY: locateButtonLift }] },
-        ]}
-        onPress={handleLocateMe}
-        disabled={isLocating}>
-        <MaterialCommunityIcons
-          name={isLocating ? 'crosshairs-question' : 'crosshairs-gps'}
-          size={20}
-          color={isLocating ? colors.primary : colors.text}
-        />
-      </AnimatedPressable>
+      </Animated.View>
 
       {visibleLocationMessage ? (
         <MapOverlayTransition
@@ -807,9 +753,9 @@ export default function ExploreScreen({
               </View>
               {trayArrivals.arrivals.length > 0 || trayArrivals.isFetching ? (
                 <View style={styles.focusedStopLiveArrivals}>
-                  {trayArrivals.arrivals.length > 0 ? trayArrivals.arrivals.map(({ arrival, routeId }) => {
+                  {trayArrivals.arrivals.length > 0 ? trayArrivals.arrivals.map(({ arrival, route }) => {
                     const bus = arrival.shortName;
-                    const busAccent = routeColor(routeId, colors, trayTrip);
+                    const busAccent = routeColor(route, colors, trayTrip);
                     const minutes = Math.max(0, Math.round(arrival.realtimeArrivalMinutes));
                     const minutesLabel = minutes < 1
                       ? t('commonNow')
@@ -932,6 +878,40 @@ export default function ExploreScreen({
           </Text>
         </View>
       ) : null}
+
+      <TripHeader
+        sky={mapKind === 'scene' ? SCENE_INK[sceneLookFor(resolvedThemeMode)].sky : colors.bg}
+        ink={mapKind === 'scene' ? SCENE_INK[sceneLookFor(resolvedThemeMode)].ink : colors.text}
+        top={insets.top}
+        actions={<TtcStatusButton large />}>
+        {mapRoutes.map(route => {
+          const bus = route.boarding.route.shortName;
+          const count = groupedCounts.get(route.key) ?? 0;
+          const idle = count === 0;
+          return (
+            <Pressable
+              key={route.key}
+              accessibilityRole="button"
+              accessibilityLabel={t('mapRouteVehiclesCount', { bus, count })}
+              accessibilityHint={idle ? undefined : t('mapCenterRouteVehicles', { bus })}
+              accessibilityState={{ disabled: idle }}
+              disabled={idle}
+              onPress={() => handleCenterOnRoute(route.key)}
+              style={({ pressed }) => [styles.routeChip, pressed && { backgroundColor: colors.surfaceHigh }]}>
+              {/* Without buses only the colours step back: a see-through chip could not be read over the map. */}
+              <View style={[styles.routeTag, { backgroundColor: routeColor(route.boarding.route, colors, trip) }, idle && styles.routeIdle]}>
+                <Text style={styles.routeTagText} maxFontSizeMultiplier={1.3}>{bus}</Text>
+              </View>
+              <MaterialCommunityIcons
+                name={transitModeIcon(route.boarding.route)}
+                size={16}
+                color={idle ? colors.textFaint : colors.textDim}
+              />
+              <Text style={[styles.routeCount, idle && { color: colors.textFaint }]} maxFontSizeMultiplier={1.3}>{count}</Text>
+            </Pressable>
+          );
+        })}
+      </TripHeader>
     </View>
   );
 }
@@ -939,106 +919,17 @@ export default function ExploreScreen({
 function createStyles(C: ReturnType<typeof useAppColors>) {
   return StyleSheet.create({
   screen: { flex: 1, backgroundColor: C.bg },
-  topPanel: {
-    position: 'absolute',
-    left: 16,
-    right: 16,
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 8,
-    // The legend drops to its own line rather than overflowing the row: its
-    // chips are fixed-width, so without this the row shrank under them and
-    // they spilled back over the direction switch.
-    flexWrap: 'wrap',
-    rowGap: 8,
+  routeChip: {
+    height: 34, paddingLeft: 5, paddingRight: 11, borderRadius: 17,
+    flexDirection: 'row', alignItems: 'center', gap: 5,
+    backgroundColor: C.surface, borderWidth: 1, borderColor: C.mode === 'dark' ? C.borderStrong : C.surface,
+    boxShadow: '0px 2px 8px rgba(30, 20, 10, 0.2)',
   },
-  topPanelCompact: {
-    left: 12,
-    right: 12,
-    gap: 6,
-  },
-  directionSwitch: {
-    // Translucent shell to match the chips (overrides the component's opaque
-    // surface). The compact map variant below avoids squeezing the full
-    // Tbilisi→Kojori label past its readable width on small phones.
-    flexShrink: 1,
-    backgroundColor: `${C.panel}D9`,
-  },
-  directionSwitchCompact: {
-    flexShrink: 0,
-    minWidth: 108,
-    maxWidth: 128,
-  },
-  legendRow: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 6,
-    // Grows to push itself to the right edge on whichever line it lands on,
-    // and refuses to shrink so the row wraps instead of overlapping.
-    flexGrow: 1,
-    flexShrink: 0,
-    // On its own line it still has to fit: the TTC status gives way, not refresh.
-    maxWidth: '100%',
-    justifyContent: 'flex-end',
-  },
-  legendRowCompact: {
-    gap: 4,
-  },
-  legendChip: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 6,
-    height: 38,
-    paddingHorizontal: 12,
-    borderRadius: 999,
-    backgroundColor: `${C.panel}D9`,
-    borderWidth: 1,
-    borderColor: C.border,
-    opacity: 0.5,
-    flexShrink: 0,
-  },
-  legendChipClickable: {
-    opacity: 1,
-  },
-  legendChipCompact: {
-    height: 36,
-    paddingHorizontal: 8,
-    gap: 4,
-  },
-  legendDot: { width: 8, height: 8, borderRadius: 4 },
-  legendDotCompact: { width: 6, height: 6, borderRadius: 3 },
-  legendLabel: { color: C.text, fontSize: 12, fontWeight: '700' },
-  legendLabelCompact: { fontSize: 11 },
-  legendCount: { color: C.textDim, fontSize: 11, fontWeight: '700' },
-  legendCountCompact: { fontSize: 10 },
-  refreshChip: {
-    width: 38,
-    height: 38,
-    borderRadius: 999,
-    backgroundColor: `${C.panel}D9`,
-    borderWidth: 1,
-    borderColor: C.border,
-    alignItems: 'center',
-    justifyContent: 'center',
-    flexShrink: 0,
-  },
-  refreshChipCompact: {
-    width: 36,
-    height: 36,
-  },
-  locateButton: {
-    position: 'absolute',
-    right: 16,
-    width: 44,
-    height: 44,
-    borderRadius: 22,
-    backgroundColor: `${C.panel}E6`,
-    borderWidth: 1,
-    borderColor: C.border,
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
-  locateButtonActive: { borderColor: C.primary },
+  routeTag: { minWidth: 34, height: 24, paddingHorizontal: 7, borderRadius: 12, alignItems: 'center', justifyContent: 'center' },
+  routeTagText: { color: C.bg, fontSize: 14, lineHeight: 18, fontWeight: '800' },
+  routeIdle: { opacity: 0.45 },
+  routeCount: { color: C.text, fontSize: 14, lineHeight: 18, fontWeight: '800' },
+  controls: { position: 'absolute', right: 16, gap: 10 },
   bottomPillContainer: {
     position: 'absolute',
     left: 16,

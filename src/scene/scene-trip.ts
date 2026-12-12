@@ -1,22 +1,99 @@
-import { kojoriPatternDirection, type KojoriDirection } from '@/components/map-trip';
-import { ROUTES } from '@/services/ttc';
-import { tripPatterns, type Boarding, type Favorite } from '@/transit/model';
+import { hasCoordinates, kojoriTripDirection } from '@/components/map-trip';
+import type { TripRoute } from '@/components/trip-map';
+import type { PolylinePoint, StopInfo } from '@/services/ttc';
+import { isMinibus, tripRouteAccentIndex, tripStops, type Favorite } from '@/transit/model';
+import { buildVehicleTrack, type VehicleTrack } from '@/transit/vehicle-motion';
 
-import type { SceneRouteKey } from './projection';
+import { ground, layRoad, stopHeadings, toScene, type RoadPoint, type ScenePoint } from './projection';
+import type { Road } from './road';
 
-/** The drawn route a boarding rides, or null for a route outside the picture. */
-export function sceneRouteKey(boarding: Pick<Boarding, 'route' | 'pattern'>): SceneRouteKey | null {
-  const direction = kojoriPatternDirection(boarding);
-  if (!direction) return null;
-  return `${boarding.route.id === ROUTES['380'].id ? '380' : '316'}_${direction}`;
+export type PlacedStop = RoadPoint & { id: string; stop: StopInfo & { lat: number; lon: number }; mode: string };
+/** A route of the trip on the picture. */
+export type SceneRoute = {
+  key: string;
+  /** Which of the route colours it wears in this trip, 0 to 3. */
+  accent: number;
+  minibus: boolean;
+  /** The line to draw and to drive on, once TTC has given it. */
+  road: Road | null;
+  track: VehicleTrack | null;
+  /** In riding order. A stop the route passes twice is here once, where it is passed first. */
+  stops: PlacedStop[];
+  /** The way from the first stop to where the line starts, when they are apart. */
+  link: ScenePoint[];
+};
+
+/** Whether the illustrated map reaches every stop a trip is boarded at. Elsewhere the street map steps in. */
+export function tripInScene(trip: Favorite) {
+  return kojoriTripDirection(trip) != null
+    || tripStops(trip).every(stop => hasCoordinates(stop) && toScene(stop.lat, stop.lon) != null);
+}
+
+// Laying a line over the hills takes some milliseconds and both maps need it. TTC's answers
+// keep their identity for as long as they are cached, so the roads live exactly as long.
+const laid = new WeakMap<PolylinePoint[], { road: Road; track: VehicleTrack } | null>();
+function laidRoad({ points, direction }: TripRoute) {
+  let found = laid.get(points);
+  if (found === undefined) {
+    const { road, points: followed } = layRoad(points);
+    const track = buildVehicleTrack(followed, direction);
+    found = track ? { road, track } : null;
+    laid.set(points, found);
+  }
+  return found;
 }
 
 /**
- * The way a trip runs through the illustrated map, or null when it needs the
- * street map: any route of it leaves the picture, or it runs both ways at once.
+ * TTC's lines towards Kojori start one stop late. Buses get from the real first stop
+ * to that start over the Baratashvili bridge.
  */
-export function sceneTripDirection(trip: Favorite): KojoriDirection | null {
-  const directions = new Set(tripPatterns(trip).map(kojoriPatternDirection));
-  const [direction] = directions;
-  return directions.size === 1 && direction ? direction : null;
+const KOJORI_FIRST_STOP = '1:2994';
+const OVER_THE_BRIDGE: [lat: number, lon: number][] = [
+  [41.69762, 44.80911], [41.69683, 44.80908], [41.69672, 44.80755], [41.69666, 44.80701],
+  [41.6966, 44.80648], [41.69651, 44.80564], [41.69638, 44.80434], [41.6966, 44.80395],
+];
+/** A line that starts further than this from its first stop needs a link to it. */
+const APART_M = 60;
+
+function linkTo(road: Road, first: PlacedStop | undefined, direction: TripRoute['direction']): ScenePoint[] {
+  if (!first) return [];
+  if (direction === 'toKojori' && first.id === KOJORI_FIRST_STOP) return OVER_THE_BRIDGE.flatMap(([lat, lon]) => toScene(lat, lon) ?? []);
+  const { east, north } = ground(first.stop.lat, first.stop.lon);
+  const apart = Math.hypot(road.east[0]! - east, road.north[0]! - north);
+  return apart > APART_M ? [first, { x: road.x[0]!, y: road.y[0]! }] : [];
 }
+
+/** Places the routes of a trip and their stops on the picture. */
+export function sceneRoutes(trip: Favorite, routes: TripRoute[]): SceneRoute[] {
+  return routes.map(route => {
+    const way = laidRoad(route);
+    const { mode } = route.boarding.route;
+    const known = route.stops.filter(hasCoordinates).filter(({ id }, i, all) => all.findIndex(stop => stop.id === id) === i);
+    const headings = way ? stopHeadings(way.road, known) : null;
+    const stops = known.flatMap((stop): PlacedStop[] => {
+      const place = toScene(stop.lat, stop.lon);
+      return place ? [{ ...place, id: stop.id, stop, mode, heading: headings?.get(stop.id) ?? 0 }] : [];
+    });
+    return {
+      key: route.key,
+      accent: tripRouteAccentIndex(route.boarding.route, trip),
+      minibus: isMinibus(route.boarding.route),
+      road: way?.road ?? null,
+      track: way?.track ?? null,
+      stops,
+      link: way ? linkTo(way.road, stops[0], route.direction) : [],
+    };
+  });
+}
+
+/** Every stop of the trip once. The saved ones are there even before TTC has listed the routes' stops. */
+export function sceneStops(trip: Favorite, routes: SceneRoute[]): PlacedStop[] {
+  const all = new Map(routes.flatMap(route => route.stops).map(stop => [stop.id, stop]));
+  for (const stop of tripStops(trip)) {
+    const mode = trip.boardings.find(boarding => boarding.stop.id === stop.id)?.route.mode ?? 'BUS';
+    const place = hasCoordinates(stop) && !all.has(stop.id) ? toScene(stop.lat, stop.lon) : null;
+    if (place && hasCoordinates(stop)) all.set(stop.id, { ...place, id: stop.id, stop, mode, heading: 0 });
+  }
+  return [...all.values()];
+}
+

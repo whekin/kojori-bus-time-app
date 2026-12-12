@@ -13,7 +13,7 @@ export function EtaPreviewCard({enabled,predictions,now,loading}:{enabled:boolea
  return <View testID="eta-preview-card" style={[styles.card,{backgroundColor:colors.surfaceHigh,borderColor:colors.border}]}>
   <View style={styles.heading}><MaterialCommunityIcons name="bus-clock" size={Spacing.four} color={colors.primary}/><Text accessibilityRole="header" style={[styles.title,{color:theme.text}]}>{t('etaPreviewTitle')}</Text></View>
   {predictions.length?predictions.map(p=>{
-   const {from,to,ageSeconds}=etaMinutes(p,now),color=routeColor(p.boarding.route.id,colors);
+   const {from,to,ageSeconds}=etaMinutes(p,now),color=routeColor(p.boarding.route, colors);
    const range=from===to?t('etaPreviewSingle',{minutes:from}):t('etaPreviewRange',{from,to});
    return <View key={p.id} style={[styles.prediction,{borderColor:colors.border}]}>
     <View style={styles.heading}><View style={[styles.badge,{backgroundColor:alpha(color,'20')}]}><Text style={[styles.route,{color}]}>{p.boarding.route.shortName}</Text></View>

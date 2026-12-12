@@ -7,6 +7,9 @@ import { resolve, sep } from 'node:path';
 const BASE = '/app';
 const client = resolve('dist/client');
 const site = resolve('dist/site');
+// Map tiles that are not in the app. They are too many for the image, so they come from a volume (docs/pwa-deployment.md).
+const map = resolve(process.env.MAP_DIR ?? 'scripts/miniature/out/map');
+const MAP_TILE = /^\/map(\/[a-z]+-[0-9a-f]{10}\/(?:art|front)\/\d_\d+_\d+\.avif)$/;
 const handler = createRequestHandler({ build: resolve('dist/server') });
 
 // Where the app lived before it moved under BASE; old links and bookmarks.
@@ -47,6 +50,13 @@ const server = Bun.serve({
     let pathname: string;
     try { pathname = decodeURIComponent(url.pathname); }
     catch { return new Response('Bad request', { status: 400 }); }
+
+    if (pathname.startsWith('/map/')) {
+      // The folder name is a hash of what is in it, so a tile never changes under its address.
+      const tile = MAP_TILE.exec(pathname)?.[1];
+      return (tile && await serveFile(map, tile, { 'Cache-Control': 'public, max-age=31536000, immutable' }))
+        || new Response('Not found', { status: 404 });
+    }
 
     if (pathname === BASE || pathname.startsWith(BASE + '/')) {
       const inner = pathname.slice(BASE.length) || '/';

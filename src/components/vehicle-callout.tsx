@@ -4,12 +4,13 @@ import { StyleSheet, Text, View } from 'react-native';
 
 import type { AppColors } from '@/constants/theme';
 import { useAppColors } from '@/hooks/use-app-colors';
+import type { TransitRoute } from '@/transit/model';
 import { transitModeIcon } from '@/transit/ui';
 import { createThemedStyles } from '@/utils/themed-styles';
 
 /** What a tapped bus says about itself: where it goes and when it reaches the rider. */
-export function VehicleCallout({ mode, accent, title, subtitle }: {
-  mode: string;
+export function VehicleCallout({ route, accent, title, subtitle }: {
+  route: Pick<TransitRoute, 'mode' | 'shortName'>;
   accent: string;
   title: string;
   subtitle: string;
@@ -18,7 +19,7 @@ export function VehicleCallout({ mode, accent, title, subtitle }: {
   return (
     <View style={styles.card}>
       <View style={[styles.icon, { backgroundColor: accent }]}>
-        <MaterialCommunityIcons name={transitModeIcon(mode)} size={22} color="#FFFFFF" />
+        <MaterialCommunityIcons name={transitModeIcon(route)} size={22} color="#FFFFFF" />
       </View>
       <View style={styles.copy}>
         <Text style={styles.title} numberOfLines={1}>{title}</Text>

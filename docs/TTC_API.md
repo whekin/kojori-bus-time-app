@@ -61,6 +61,8 @@ curl -H "x-api-key: c0a2f304-551a-4d08-b8df-2c53ecd57f9f" \
 ]
 ```
 
+Minibuses (marshrutkas) come as `"mode": "BUS"` too. Only the number and the colour tell: every 4xx and 5xx route is a minibus (`0033B4`), every 1xx–3xx a bus (`00B38B`); checked over all 277 routes on 2026-12-12. The app goes by the number (`isMinibus` in `src/transit/model.ts`), because saved trips do not keep the colour.
+
 ### 2. Get Route Schedule
 ```
 GET /v3/routes/{routeId}/schedule?patternSuffix={patternSuffix}&locale=en

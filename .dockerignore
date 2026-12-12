@@ -19,3 +19,5 @@ ios
 *.p12
 *.mobileprovision
 .DS_Store
+scripts/miniature/data
+scripts/miniature/out

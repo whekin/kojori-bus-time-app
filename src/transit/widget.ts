@@ -19,7 +19,8 @@ export function buildFavoritesWidget(
   favorites: Favorite[],
   schedules: Map<string, SchedulePeriod[]>,
   language: ResolvedLanguage,
-  palette: { dark: string[]; light: string[] },
+  /** Route colours to write with, and `fills` of the same routes to put white text on. */
+  palette: Record<"dark" | "light", { text: string[]; fills: string[] }>,
   now = Date.now(),
 ) {
   const snapshots = favorites.map((favorite) => {
@@ -122,8 +123,8 @@ export function buildFavoritesWidget(
     favoriteOrder: favorites.map((f) => f.id),
     directions,
     palette: {
-      dark: { route380: palette.dark[0], route316: palette.dark[1] },
-      light: { route380: palette.light[0], route316: palette.light[1] },
+      dark: { route380: palette.dark.fills[0], route316: palette.dark.fills[1] },
+      light: { route380: palette.light.fills[0], route316: palette.light.fills[1] },
     },
     // Native widgets colour by route id; the first trip a route appears in
     // decides, matching how the app colours that trip.
@@ -131,10 +132,10 @@ export function buildFavoritesWidget(
       favorites
         .flatMap((f) =>
           f.boardings.map((b) => {
-            const index = tripRouteAccentIndex(b.route.id, f);
+            const index = tripRouteAccentIndex(b.route, f);
             return [
               b.route.id,
-              { dark: palette.dark[index], light: palette.light[index] },
+              { dark: palette.dark.text[index], light: palette.light.text[index] },
             ] as const;
           }),
         )

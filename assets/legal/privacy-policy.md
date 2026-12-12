@@ -1,6 +1,6 @@
 # Privacy Policy
 
-Last updated: December 9, 2026
+Last updated: December 12, 2026
 
 Gzaap (“the App”) shows departures, timetables and maps for TTC buses, metro and cable cars in Tbilisi. It is available as an Android and iPhone app and as a web app at gzaap.whekin.dev. This policy covers all of them.
 
@@ -15,20 +15,22 @@ If you allow location access, the App uses your location on your device only, to
 - show your position on the map
 - suggest the nearest stop or saved trip
 
-Your location is not sent to our servers.
+Your location is not sent to our servers. Section 4 explains what the map pictures you look at can tell.
 
 ## 3. Local storage
 
 The App stores timetables, route and stop data, and your preferences on your device (in the web app, in your browser’s storage) so it can work offline. This data does not identify you. Clearing the App’s data or your browser’s site data removes it.
 
-## 4. The web app’s connection to TTC
+## 4. Connections to our server
 
 The TTC public API does not accept requests made directly from web browsers, so the web app requests timetables, stops and live arrivals through our server at gzaap.whekin.dev, which forwards them to TTC. These requests contain the routes and stops being looked up, not your trips or location. We do not use them to identify you. Like most websites, the server may briefly keep standard technical logs (such as IP address and requested address) for security and troubleshooting. The phone apps contact the TTC API directly.
+
+Gzaap’s illustrated map is drawn by us. The whole city is inside the App; close-up pictures are downloaded from our server at gzaap.whekin.dev when you look at that part of the map, and then kept on your device for a while. These requests name the squares of the map being shown and nothing else: no position, trip or identifier. The map usually opens around your stop, and around you after you tap the location button, so they can hint at the area you are looking at. The same standard technical logs may apply; we do not use them to identify or follow you.
 
 ## 5. Third-party services
 
 - **TTC public API**: bus schedules, stop data and live vehicle positions.
-- **OpenFreeMap**: street map tiles (OpenStreetMap data), which the App draws itself with MapLibre.
+- **OpenFreeMap**: street map tiles (OpenStreetMap data), which the App draws itself with MapLibre. These requests also name the squares of the map being shown, and can hint at the area in the same way.
 - **GitHub**: hosts the Android app downloads and the issue tracker linked from this site.
 
 These services may process network and device data under their own policies.

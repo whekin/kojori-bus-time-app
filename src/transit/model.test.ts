@@ -15,6 +15,7 @@ import {
   readFavoritesState,
   reverseTrip,
   serviceDayBounds,
+  isMinibus,
   tripRouteAccentIndex,
   activeBoardings,
   tripStopId,
@@ -53,8 +54,14 @@ const weekend: SchedulePeriod = {
   stops: [{ ...weekday.stops[0], arrivalTimes: "09:00,24:15" }],
 };
 const palette = {
-  dark: ["#111111", "#222222", "#333333", "#444444"],
-  light: ["#111111", "#222222", "#333333", "#444444"],
+  dark: {
+    text: ["#AAAAAA", "#BBBBBB", "#CCCCCC", "#DDDDDD"],
+    fills: ["#111111", "#222222", "#333333", "#444444"],
+  },
+  light: {
+    text: ["#111111", "#222222", "#333333", "#444444"],
+    fills: ["#111111", "#222222", "#333333", "#444444"],
+  },
 };
 
 describe("arbitrary favorite routes", () => {
@@ -442,6 +449,11 @@ it("builds arbitrary-route widgets with offline periods, stable favorite IDs, an
     Date.parse("2026-10-30T06:50:00+04:00"),
   );
   expect(snapshot.schemaVersion).toBe(3);
+  // The widget writes in white on the palette, and in the route colours on its own dark surface.
+  expect(snapshot.palette.dark.route380).toBe("#111111");
+  expect(Object.values(snapshot.routeColors)).toEqual([
+    { dark: "#AAAAAA", light: "#111111" },
+  ]);
   expect(snapshot.favoriteOrder).toEqual(["favorite-101"]);
   expect(
     snapshot.directions["favorite-101"].periodGroups[0].periods[0].minutes,
@@ -466,19 +478,43 @@ it("keeps night trips after midnight in the evening's service day", () => {
   );
 });
 
-it("gives each route in a trip its own accent while 380 and 316 keep theirs", () => {
-  const route = (id: string) => ({ ...boarding, route: { ...boarding.route, id } });
-  const solo = { id: "s", title: "", boardings: [route("1:R1")] };
-  expect(tripRouteAccentIndex("1:R1", solo)).toBe(0);
-  const mixed = {
-    id: "m",
+describe("route colours", () => {
+  const route = (id: string, shortName = "301") => ({ id, shortName, longName: "", mode: "BUS" });
+  const trip = (...routes: ReturnType<typeof route>[]) => ({
+    id: "t",
     title: "",
-    boardings: [route("1:R97505"), route("1:R1"), route("1:R2")],
-  };
-  expect(tripRouteAccentIndex("1:R97505", mixed)).toBe(0);
-  expect(tripRouteAccentIndex("1:R1", mixed)).toBe(1);
-  expect(tripRouteAccentIndex("1:R2", mixed)).toBe(2);
-  expect(tripRouteAccentIndex("1:R98445", mixed)).toBe(1);
+    boardings: routes.map((r) => ({ ...boarding, route: r })),
+  });
+  const colours = (...routes: ReturnType<typeof route>[]) =>
+    routes.map((r) => tripRouteAccentIndex(r, trip(...routes)));
+  const [r380, r316] = [route("1:R97505", "380"), route("1:R98445", "316")];
+  const blue = 2;
+
+  it("gives each route in a trip its own accent while 380 and 316 keep theirs", () => {
+    expect(colours(route("1:R1"))).toEqual([0]);
+    expect(colours(r380, route("1:R1"), route("1:R2"))).toEqual([0, 1, 2]);
+    expect(tripRouteAccentIndex(r316, trip(r380, route("1:R1")))).toBe(1);
+    expect(colours(route("1:R1"), r380)).toEqual([1, 0]);
+  });
+
+  it("knows the minibuses by their number", () => {
+    expect(["402", "499", "503", "599"].every((n) => isMinibus(route("1:R1", n)))).toBe(true);
+    expect(["301", "380", "102", "4", "4001"].some((n) => isMinibus(route("1:R1", n)))).toBe(false);
+    expect(isMinibus({ mode: "SUBWAY", shortName: "402" })).toBe(false);
+  });
+
+  it("paints the first minibus blue, wherever it stands in the trip", () => {
+    expect(colours(route("1:R1", "402"))).toEqual([blue]);
+    expect(colours(route("1:R1"), route("1:R2"), route("1:R3", "503"))).toEqual([0, 1, blue]);
+    expect(tripRouteAccentIndex(route("1:R1", "402"))).toBe(blue);
+  });
+
+  it("keeps up to four routes apart, minibuses or not", () => {
+    for (const numbers of [["402", "403", "404", "405"], ["301", "302", "303", "402"], ["402", "301", "503", "302"]]) {
+      const routes = numbers.map((n) => route(`1:R${n}`, n));
+      expect(new Set(colours(...routes)).size).toBe(4);
+    }
+  });
 });
 
 describe("departureWindow", () => {

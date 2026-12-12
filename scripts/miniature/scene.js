@@ -1,8 +1,8 @@
 import * as THREE from 'three';
-import { DEM, GROUND } from './extent.js';
+import { DEM, GROUND, HILLS, ORIGIN } from './extent.js';
 import { landmarks } from './landmarks.js';
 
-export const LAT0 = 41.6938, LON0 = 44.802, KX = 83140, KY = 111130;
+export const LAT0 = ORIGIN.lat, LON0 = ORIGIN.lon, KX = ORIGIN.mPerLon, KY = ORIGIN.mPerLat;
 export const P = (lat, lon) => [(lon - LON0) * KX, (lat - LAT0) * KY];
 // Randomness hangs on a thing's identity, never on drawing order, so neighbouring chunks agree at their seam.
 const rng = seed => () => { seed = (seed + 0x6d2b79f5) | 0; let t = Math.imul(seed ^ (seed >>> 15), 1 | seed); t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t; return ((t ^ (t >>> 14)) >>> 0) / 4294967296; };
@@ -15,7 +15,7 @@ const mix = (a, b, t) => C(a).lerp(C(b), t);
 // The picture plane: x runs east in metres, v runs down the picture in metres at scale 1.
 export const PITCH = 42 * Math.PI / 180, BASE = 420, LIFT = 1.4, LM = 1.5;
 /** 0 in the city, 1 in the hills: houses, roads and trees grow a little where the rider zooms out further. */
-export const rural = x => 1 - smooth(-2700, -1900, x);
+export const rural = (x, y) => (1 - smooth(...HILLS.east, x)) * (1 - smooth(...HILLS.north, y));
 
 // Every colour in the picture. Day, evening and New Year share one model.
 export const LOOKS = {
@@ -73,6 +73,7 @@ let cache;
 export async function load() {
   return cache ??= (async () => {
     const [dem, data, routes] = await Promise.all([loadDem(), fetch('data/scene.json').then(r => r.json()), fetch('data/route-m.json').then(r => r.json())]);
+    for (const list of [data.area, data.line, data.build]) for (const o of list) o.b = o.r.map(bbox).reduce((a, b) => [Math.min(a[0], b[0]), Math.min(a[1], b[1]), Math.max(a[2], b[2]), Math.max(a[3], b[3])]);
     return { dem, data, routes };
   })();
 }
@@ -123,27 +124,36 @@ export async function build(chunk, lookName = 'day') {
   const B = [1e9, 1e9, -1e9, -1e9]; let hs = 0, hn = 0;
   for (let x = Math.floor(chunk.x0 / 60) * 60 - 240; x <= chunk.x1 + 120; x += 60) for (let y = GROUND.south; y <= GROUND.north; y += 60) { const v = plane(x, y)[1]; if (v < chunk.v0 - 120 || v > chunk.v1 + 520) continue; B[0] = Math.min(B[0], x); B[1] = Math.min(B[1], y); B[2] = Math.max(B[2], x); B[3] = Math.max(B[3], y); hs += H(x, y); hn++; }
   const step = 9; B[0] = Math.floor(B[0] / step - 4) * step; B[1] = Math.floor(B[1] / step - 8) * step; B[2] = Math.ceil(B[2] / step + 4) * step; B[3] = Math.ceil(B[3] / step + 8) * step;
-  const hits = r => { const b = bbox(r); return b[0] < B[2] && b[2] > B[0] && b[1] < B[3] && b[3] > B[1]; };
+  const meets = b => b[0] < B[2] && b[2] > B[0] && b[1] < B[3] && b[3] > B[1], hits = r => meets(bbox(r));
   const W = B[2] - B[0], D = B[3] - B[1], R = Math.min(3, 8000 / Math.max(W, D)), center = [(B[0] + B[2]) / 2, (B[1] + B[3]) / 2];
   const cv = () => { const c = new OffscreenCanvas(Math.ceil(W * R), Math.ceil(D * R)), g = c.getContext('2d', { willReadFrequently: true }); g.setTransform(R, 0, 0, -R, -B[0] * R, B[3] * R); g.lineJoin = g.lineCap = 'round'; return [c, g]; };
   const trace = (g, r, close) => { r.forEach(([x, y], i) => i ? g.lineTo(x, y) : g.moveTo(x, y)); if (close) g.closePath(); };
   const fill = (g, o, color) => { g.beginPath(); for (const r of [...o.r, ...o.h]) trace(g, r, true); g.fillStyle = color; g.fill('evenodd'); };
   let rand = rng(1); const pick = a => a[Math.floor(rand() * a.length)];
-  const areas = data.area.filter(o => o.r.some(hits)), lines = data.line.filter(o => o.r.some(hits));
+  const areas = data.area.filter(o => meets(o.b)), lines = data.line.filter(o => meets(o.b)), homes = data.build.filter(o => meets(o.b));
 
   // --- the ground, painted as a flat map and draped over the hills
-  const [gc, g] = cv(), ruralMix = (a, b, x) => mix(a, b, rural(x)).getStyle(T.LinearSRGBColorSpace);
-  { const gr = g.createLinearGradient(-2700, 0, -1900, 0); gr.addColorStop(0, look.meadow); gr.addColorStop(1, look.grass); g.fillStyle = gr; g.fillRect(B[0], B[1], W, D); }
+  const [gc, g] = cv(), ruralMix = (a, b, at) => mix(a, b, rural(...at)).getStyle(T.LinearSRGBColorSpace);
+  { // grass turns into meadow towards the hills; one pixel per cell, blown up smoothly
+    const cell = 100, i0 = Math.floor(B[0] / cell) - 1, j0 = Math.floor(B[1] / cell) - 1, w = Math.ceil(B[2] / cell) + 1 - i0, h = Math.ceil(B[3] / cell) + 1 - j0, c = new OffscreenCanvas(w, h), q = c.getContext('2d');
+    for (let i = 0; i < w; i++) for (let j = 0; j < h; j++) { q.fillStyle = ruralMix(look.grass, look.meadow, [(i0 + i + .5) * cell, (j0 + j + .5) * cell]); q.fillRect(i, j, 1, 1); }
+    g.imageSmoothingQuality = 'high'; g.drawImage(c, i0 * cell, j0 * cell, w * cell, h * cell); }
   const cells = (size, pad, f) => { for (let i = Math.floor((B[0] - pad) / size); i * size < B[2] + pad; i++) for (let j = Math.floor((B[1] - pad) / size); j * size < B[3] + pad; j++) f(i, j, at2(i, j, size)); };
   cells(150, 220, (i, j, q) => { g.globalAlpha = .16; g.fillStyle = q() < .5 ? look.park : look.farm; g.beginPath(); g.ellipse((i + q()) * 150, (j + q()) * 150, 40 + q() * 160, 25 + q() * 90, q() * 3, 0, 7); g.fill(); }); g.globalAlpha = 1;
-  const midX = o => { const b = bbox(o.r[0]); return (b[0] + b[2]) / 2; };
-  const kind = o => { const t = o.t; if (t.natural === 'water' || t.waterway === 'riverbank') return 9; if (t.landuse === 'residential' || t.landuse === 'commercial' && rural(midX(o)) < .5 || t.landuse === 'retail' || t.landuse === 'construction' || t.landuse === 'education' || t.landuse === 'industrial' || t.landuse === 'institutional') return 1; if (t.leisure === 'park' || t.leisure === 'garden' || t.landuse === 'grass' || t.landuse === 'greenery' || t.landuse === 'flowerbed' || t.landuse === 'cemetery' || t.landuse === 'recreation_ground') return 3; if (t.natural === 'wood' || t.landuse === 'forest') return 4; if (t.natural === 'scrub' || t.natural === 'heath') return 5; if (t.landuse === 'farmland' || t.landuse === 'orchard' || t.landuse === 'allotments' || t.landuse === 'vineyard' || t.landuse === 'farmyard') return 2; if (t.natural === 'bare_rock' || t.natural === 'scree' || t.natural === 'sand') return 6; if (t.highway === 'pedestrian' || t.amenity === 'parking' || t.leisure === 'pitch' || t.man_made === 'bridge') return 7; return 0; };
-  const paint = { 1: look.town, 2: look.farm, 3: look.park, 4: look.wood, 5: look.grass, 6: look.rock, 7: look.paved, 9: look.water };
-  for (const k of [1, 2, 5, 3, 4, 6, 7, 9]) for (const o of areas) if (kind(o) === k) fill(g, o, k === 1 ? ruralMix(look.town, look.meadow, midX(o)) : paint[k]);
+  const mid = o => { const b = bbox(o.r[0]); return [(b[0] + b[2]) / 2, (b[1] + b[3]) / 2]; };
+  const kind = o => { const t = o.t; if (t.natural === 'water' || t.waterway === 'riverbank') return 9; if (t.leisure === 'pitch') return Math.abs(areaOf(o.r[0])) > 2500 ? 10 : 7; if (t.landuse === 'railway' || t.landuse === 'brownfield') return 8; if (t.landuse === 'garages' || t.landuse === 'military' || t.landuse === 'religious') return 1; if (t.landuse === 'residential' || t.landuse === 'commercial' && rural(...mid(o)) < .5 || t.landuse === 'retail' || t.landuse === 'construction' || t.landuse === 'education' || t.landuse === 'industrial' || t.landuse === 'institutional') return 1; if (t.leisure === 'park' || t.leisure === 'garden' || t.landuse === 'grass' || t.landuse === 'greenery' || t.landuse === 'flowerbed' || t.landuse === 'cemetery' || t.landuse === 'recreation_ground') return 3; if (t.natural === 'wood' || t.landuse === 'forest') return 4; if (t.natural === 'scrub' || t.natural === 'heath') return 5; if (t.landuse === 'farmland' || t.landuse === 'orchard' || t.landuse === 'allotments' || t.landuse === 'vineyard' || t.landuse === 'farmyard') return 2; if (t.landuse === 'quarry' || t.landuse === 'landfill' || t.natural === 'bare_rock' || t.natural === 'scree' || t.natural === 'sand') return 6; if (t.highway === 'pedestrian' || t.amenity === 'parking' || ['apron', 'runway', 'taxiway', 'helipad'].includes(t.aeroway) || t.man_made === 'bridge') return 7; return 0; };
+  const paint = { 1: look.town, 2: look.farm, 3: look.park, 4: look.wood, 5: look.grass, 6: look.rock, 7: look.paved, 8: look.bare, 9: look.water, 10: mix(look.park, look.grass, .45).getStyle(T.LinearSRGBColorSpace) };
+  for (const k of [1, 2, 5, 3, 4, 8, 6, 7, 10, 9]) for (const o of areas) if (kind(o) === k) { fill(g, o, k === 1 ? ruralMix(look.town, look.meadow, mid(o)) : paint[k]); if (k === 10) { g.strokeStyle = look.main; g.globalAlpha = .7; g.lineWidth = 1.6; g.stroke(); g.globalAlpha = 1; } }
+  // Airfields: wide strips with a dashed line down the middle.
+  const strips = lines.filter(o => o.t.aeroway === 'runway' || o.t.aeroway === 'taxiway').sort((a, b) => (a.t.aeroway === 'runway') - (b.t.aeroway === 'runway')), asphalt = mix(look.paved, look.rail, .22).getStyle(T.LinearSRGBColorSpace);
+  g.lineCap = 'butt'; for (const { r, t } of strips) { const wide = t.aeroway === 'runway' ? 50 : 20; for (const q of r) { g.beginPath(); trace(g, q); g.strokeStyle = asphalt; g.lineWidth = wide; g.stroke(); g.strokeStyle = look.main; g.lineWidth = wide / 22; g.setLineDash([wide * .6, wide * .5]); g.stroke(); g.setLineDash([]); } } g.lineCap = 'round';
+  // Railways: a dark bed with light sleepers.
+  const rails = lines.filter(o => ['rail', 'narrow_gauge', 'disused'].includes(o.t.railway) && !(o.t.tunnel && o.t.tunnel !== 'no'));
+  g.lineCap = 'butt'; for (const [color, width, dash] of [[look.rail, 3.6, []], [look.paved, 2, [1.5, 3]]]) { g.strokeStyle = color; g.lineWidth = width; g.setLineDash(dash); for (const o of rails) for (const q of o.r) { g.beginPath(); trace(g, q); g.stroke(); } } g.setLineDash([]); g.lineCap = 'round';
   const cls = (t, u = 0) => { if (t.tunnel && t.tunnel !== 'no') return null; const h = (t.highway ?? '').replace('_link', ''); if (['motorway', 'trunk', 'primary'].includes(h)) return [13, 'main']; if (h === 'secondary') return [11, 'main']; if (h === 'tertiary') return [9.5, 'main']; if (h === 'unclassified') return [lerp(6.2, 7.6, u), 'side']; if (['residential', 'living_street', 'pedestrian', 'road'].includes(h)) return [lerp(6.2, 4.6, u), 'side']; if (h === 'service') return [3.4, 'side']; if (['footway', 'path', 'track', 'steps', 'cycleway'].includes(h)) return [1.8, 'path']; return null; };
   // Long roads change width along the way, so they are cut where the zone changes.
-  const roads = []; for (const o of lines) { if (!cls(o.t)) continue; const b = bbox(o.r.flat()), flat = rural(b[0]) === rural(b[2]); const parts = flat ? [o.r] : o.r.flatMap(r => r.slice(1).map((p, i) => [[r[i], p]])); for (const r of parts) { const x = (r[0][0][0] + r[0].at(-1)[0]) / 2, u = rural(x); roads.push({ o: { r, t: o.t }, c: cls(o.t, u), k: lerp(1, 1.7, u) }); } }
-  roads.sort((a, b) => a.c[0] - b.c[0]); for (const k in routes) { const l = routes[k].line; for (let i = 1; i < l.length; i++) { const u = rural(l[i][0]); if (u > 0) roads.unshift({ o: { r: [[l[i - 1], l[i]]], t: {} }, c: [7.6, 'side'], k: lerp(1, 1.7, u) }); } }
+  const roads = []; for (const o of lines) { if (!cls(o.t)) continue; const b = o.b, flat = new Set([[0, 1], [0, 3], [2, 1], [2, 3]].map(([i, j]) => rural(b[i], b[j]))).size === 1; const parts = flat ? [o.r] : o.r.flatMap(r => r.slice(1).map((p, i) => [[r[i], p]])); for (const r of parts) { const [p, q] = [r[0][0], r[0].at(-1)], u = rural((p[0] + q[0]) / 2, (p[1] + q[1]) / 2); roads.push({ o: { r, t: o.t }, c: cls(o.t, u), k: lerp(1, 1.7, u) }); } }
+  roads.sort((a, b) => a.c[0] - b.c[0]); for (const k in routes) { const l = routes[k].line; for (let i = 1; i < l.length; i++) { const u = rural(...l[i]); if (u > 0) roads.unshift({ o: { r: [[l[i - 1], l[i]]], t: {} }, c: [7.6, 'side'], k: lerp(1, 1.7, u) }); } }
   for (const pass of ['edge', 'fill']) for (const { o, c: [w, name], k } of roads) { if (pass === 'edge' && name === 'path') continue; g.beginPath(); for (const r of o.r) trace(g, r); g.strokeStyle = pass === 'edge' ? look.edge : look[name]; g.lineWidth = w * k + (pass === 'edge' ? 2.4 * k : 0); g.stroke(); }
   for (const y of landmarks.yards) if (hits(y.ring)) { g.beginPath(); trace(g, y.ring, true); g.fillStyle = look.meadow; g.fill(); g.beginPath(); trace(g, y.lawn, true); g.fillStyle = look.park; g.fill(); g.strokeStyle = look.path; g.lineWidth = 3.4; for (const q of y.paths) { g.beginPath(); trace(g, q); g.stroke(); } }
   for (const o of lines) if (o.t.waterway === 'stream' || o.t.waterway === 'river') { g.beginPath(); for (const r of o.r) trace(g, r); g.strokeStyle = look.water; g.lineWidth = o.t.waterway === 'river' ? 10 : 2.5; if (!o.t.tunnel) g.stroke(); }
@@ -165,20 +175,20 @@ export async function build(chunk, lookName = 'day') {
   // --- buildings
   const win = windowTextures(look), walls = new Soup(), roofs = new Soup(), no = new Set(landmarks.skip);
   const V = (p, h) => [p[0], h, -p[1]];
-  for (const o of data.build) {
-    let r = o.r[0]; if (!hits(r) || no.has(o.id)) continue; const t = o.t; if (landmarks.owns(o)) continue; let A = Math.abs(areaOf(r)); if (A < 22) continue; rand = rng(o.id | 0);
+  for (const o of homes) {
+    let r = o.r[0]; if (no.has(o.id)) continue; const t = o.t; if (landmarks.owns(o)) continue; let A = Math.abs(areaOf(r)); if (A < 22) continue; rand = rng(o.id | 0);
     if (landmarks.clear.some(([x, y, rad]) => Math.hypot(r[0][0] - x, r[0][1] - y) < rad * LM)) continue;
     if (areaOf(r) < 0) r = [...r].reverse();
     const c = [r.slice(0, -1).reduce((s, p) => s + p[0], 0) / (r.length - 1), r.slice(0, -1).reduce((s, p) => s + p[1], 0) / (r.length - 1)];
-    const u = rural(c[0]), vil = u > .5, k = A < 300 ? lerp(1, 1.6, u) : 1; if (k !== 1) r = r.map(p => [c[0] + (p[0] - c[0]) * k, c[1] + (p[1] - c[1]) * k]);
+    const u = rural(...c), vil = u > .5, k = A < 300 ? lerp(1, 1.6, u) : 1; if (k !== 1) r = r.map(p => [c[0] + (p[0] - c[0]) * k, c[1] + (p[1] - c[1]) * k]);
     const lv = parseFloat(t['building:levels']) || (parseFloat(t.height) / 3.2) || (vil ? (A > 400 ? 2 : 1.4 + rand() * .7) : A < 60 ? 1.3 : A > 900 ? 4 : 2 + Math.floor(rand() * 2.4));
     const g0 = Math.min(...r.map(p => ground(...p))), h = Math.min(lv, 14) * 3.3 * 1.35 * Math.sqrt(k), top = Math.max(...r.map(p => ground(...p))) * .35 + g0 * .65 + h;
     const sty = landmarks.style(o, c); const wall = C(sty && !look.winLit ? sty.wall : pick(look.walls)).multiplyScalar(.94 + rand() * .1), dark = wall.clone().multiply(C('#d3b7b4'));
-    const box = obb(r), neat = Math.abs(areaOf(r)) / box.s, pitched = sty ? !!sty.pitch : A < (vil ? 700 : 620) && lv < 6.5 && neat > .62;
+    const box = obb(r), neat = Math.abs(areaOf(r)) / box.s, pitched = sty ? !!sty.pitch : !o.h.length && A < (vil ? 700 : 620) && lv < 6.5 && neat > .62;
     const rp = rand(); const roof = sty && !look.snow ? C(sty.roof === 'grass' ? look.park : sty.roof).multiply(C(look.winLit ? '#8f86b0' : '#ffffff')) : C(rp < (vil ? .24 : .09) ? pick(look.odd) : pitched || A < 1300 ? pick(look.roofs) : pick(look.flat)).multiplyScalar(.94 + rand() * .1);
-    let run = Math.floor(rand() * 8) * 4;
-    for (let i = 0; i < r.length - 1; i++) {
-      const a = r[i], b = r[i + 1], L = Math.hypot(b[0] - a[0], b[1] - a[1]); if (L < .3) continue; const cell = 4.2 * Math.sqrt(k), n = L > 3 ? Math.max(1, Math.round(L / cell)) : .12, s0 = run / 8, s1 = s0 + n / 8, f = Math.max(1, Math.round(lv)) / 8; run += 3;
+    let run = Math.floor(rand() * 8) * 4; const yards = k === 1 ? o.h.map(q => areaOf(q) > 0 ? [...q].reverse() : q) : [];
+    for (const ring of [r, ...yards]) for (let i = 0; i < ring.length - 1; i++) {
+      const a = ring[i], b = ring[i + 1], L = Math.hypot(b[0] - a[0], b[1] - a[1]); if (L < .3) continue; const cell = 4.2 * Math.sqrt(k), n = L > 3 ? Math.max(1, Math.round(L / cell)) : .12, s0 = run / 8, s1 = s0 + n / 8, f = Math.max(1, Math.round(lv)) / 8; run += 3;
       walls.tri(V(a, g0 - 4), V(b, g0 - 4), V(b, top), wall, [s0, -.06], [s1, -.06], [s1, f], dark, dark, wall); walls.tri(V(a, g0 - 4), V(b, top), V(a, top), wall, [s0, -.06], [s1, f], [s0, f], dark, wall, wall);
     }
     if (pitched) { // hipped roof on the tightest rectangle, with a little overhang
@@ -187,10 +197,10 @@ export async function build(chunk, lookName = 'day') {
       const mid = (a, b, t) => [a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t], l = mid(q[0], q[3], .5), rr = mid(q[1], q[2], .5), A1 = mid(l, rr, ins), B1 = mid(l, rr, 1 - ins);
       const e0 = top - .2, T0 = top + rise; roofs.quad(V(q[0], e0), V(q[1], e0), V(B1, T0), V(A1, T0), roof); roofs.quad(V(q[2], e0), V(q[3], e0), V(A1, T0), V(B1, T0), roof); roofs.tri(V(q[1], e0), V(q[2], e0), V(B1, T0), roof); roofs.tri(V(q[3], e0), V(q[0], e0), V(A1, T0), roof);
     } else {
-      const pts = r.slice(0, -1).map(p => new T.Vector2(...p)), tri = T.ShapeUtils.triangulateShape(pts, []);
-      for (const [a, b, d] of tri) roofs.tri(V(r[a], top), V(r[b], top), V(r[d], top), roof);
+      const flat = q => q.slice(0, -1).map(p => new T.Vector2(...p)), all = [r, ...yards].flatMap(q => q.slice(0, -1)), tri = T.ShapeUtils.triangulateShape(flat(r), yards.map(flat));
+      for (const [a, b, d] of tri) roofs.tri(V(all[a], top), V(all[b], top), V(all[d], top), roof);
       const rim = roof.clone().lerp(C('#ffffff'), look.winLit ? .12 : .45); for (let i = 0; i < r.length - 1; i++) { const a = r[i], b = r[i + 1], q = (p, t) => [p[0] + (c[0] - p[0]) * t, p[1] + (c[1] - p[1]) * t], t = Math.min(.12, 1.6 / Math.sqrt(A)); roofs.quad(V(a, top), V(b, top), V(b, top + 1.8), V(a, top + 1.8), rim); roofs.quad(V(a, top + 1.8), V(b, top + 1.8), V(q(b, t), top + 1.8), V(q(a, t), top + 1.8), rim); }
-      if (A > 500) for (let i = 0; i < Math.min(7, A / 420); i++) { const u = rand() * .5, e = r[Math.floor(rand() * (r.length - 1))], m = [c[0] + (e[0] - c[0]) * u, c[1] + (e[1] - c[1]) * u], w = 2 + rand() * 3.4, hh = 2 + rand() * 2.4, cc = roof.clone().multiplyScalar(.86); if (!inside(m, r)) continue; const z = [[-w, -w], [w, -w], [w, w], [-w, w]].map(d => [m[0] + d[0], m[1] + d[1]]); roofs.quad(...z.map(p => V(p, top + hh)), rim); for (let j = 0; j < 4; j++) roofs.quad(V(z[j], top), V(z[(j + 1) % 4], top), V(z[(j + 1) % 4], top + hh), V(z[j], top + hh), cc); }
+      if (A > 500) for (let i = 0; i < Math.min(7, A / 420); i++) { const u = rand() * .5, e = r[Math.floor(rand() * (r.length - 1))], m = [c[0] + (e[0] - c[0]) * u, c[1] + (e[1] - c[1]) * u], w = 2 + rand() * 3.4, hh = 2 + rand() * 2.4, cc = roof.clone().multiplyScalar(.86); if (!inside(m, r) || yards.some(q => inside(m, q))) continue; const z = [[-w, -w], [w, -w], [w, w], [-w, w]].map(d => [m[0] + d[0], m[1] + d[1]]); roofs.quad(...z.map(p => V(p, top + hh)), rim); for (let j = 0; j < 4; j++) roofs.quad(V(z[j], top), V(z[(j + 1) % 4], top), V(z[(j + 1) % 4], top + hh), V(z[j], top + hh), cc); }
     }
   }
   // parked cars, nose in on both sides of every aisle of a car park
@@ -203,10 +213,11 @@ export async function build(chunk, lookName = 'day') {
   // --- woods: scattered only where the map has them, kept off roads and houses
   const [mc, mg] = cv(); mg.fillStyle = '#000'; mg.fillRect(B[0], B[1], W, D);
   for (const o of areas) { const k = kind(o); if (k === 4) fill(mg, o, o.t.leaf_type === 'needleleaved' ? '#f0f' : o.t.leaf_type === 'broadleaved' ? '#f08' : '#f00'); }
-  for (const o of areas) { const k = kind(o); if (k === 3) fill(mg, o, '#0c0'); if (k === 5) fill(mg, o, '#060'); if (k === 7 || k === 9 || k === 6) fill(mg, o, '#000'); }
+  for (const o of areas) { const k = kind(o); if (k === 3) fill(mg, o, '#0c0'); if (k === 5) fill(mg, o, '#060'); if (k === 7 || k === 8 || k === 9 || k === 10 || k === 6 || o.t.aeroway === 'aerodrome') fill(mg, o, '#000'); }
   mg.strokeStyle = '#000'; for (const { o, c: [w, n], k } of roads) { mg.beginPath(); for (const r of o.r) trace(mg, r); mg.lineWidth = n === 'path' ? 2 : w * k + (n === 'main' ? 15 : 9); mg.stroke(); }
   for (const k in routes) { mg.beginPath(); trace(mg, routes[k].line); mg.lineWidth = 30; mg.stroke(); }
-  for (const o of data.build) if (hits(o.r[0])) { fill(mg, o, '#000'); mg.lineWidth = 7; mg.beginPath(); trace(mg, o.r[0], true); mg.stroke(); }
+  for (const [list, width] of [[rails, 14], [strips, 420]]) for (const o of list) for (const q of o.r) { mg.beginPath(); trace(mg, q); mg.lineWidth = width; mg.stroke(); }
+  for (const o of homes) { fill(mg, o, '#000'); mg.lineWidth = 7; mg.beginPath(); trace(mg, o.r[0], true); mg.stroke(); }
   mg.fillStyle = '#000'; for (const y of landmarks.yards) { mg.beginPath(); trace(mg, y.ring, true); mg.fill(); } for (const [x, y, rad] of landmarks.clear) { mg.beginPath(); mg.arc(x, y, rad * LM, 0, 7); mg.fill(); }
   const md = mg.getImageData(0, 0, mc.width, mc.height).data, trees = [], s = 15;
   for (let j = Math.floor(B[1] / s); j * s < B[3]; j++) for (let i = Math.floor(B[0] / s); i * s < B[2]; i++) {
@@ -216,18 +227,18 @@ export async function build(chunk, lookName = 'day') {
   for (const n of data.node) if (n.t.natural === 'tree' && hits([n.p, n.p])) trees.push([...n.p, .75]);
   for (const o of lines) if (o.t.natural === 'tree_row') for (const r of o.r) for (let i = 0; i < r.length - 1; i++) { const L = Math.hypot(r[i + 1][0] - r[i][0], r[i + 1][1] - r[i][1]); for (let d = 0; d < L; d += 11) trees.push([lerp(r[i][0], r[i + 1][0], d / L), lerp(r[i][1], r[i + 1][1], d / L), .72]); }
   let wide; { // gardens between village houses
-    for (const o of data.build) if (o.r[0][0][0] < -2300 && hits(o.r[0]) && (rand = rng(o.id ^ 77))() < .9) for (let n = 0; n < 2; n++) { const b = bbox(o.r[0]), a = rand() * 7, d = 15 + rand() * 20, x = (b[0] + b[2]) / 2 + Math.cos(a) * d, y = (b[1] + b[3]) / 2 + Math.sin(a) * d; const i = px(x, y); if (md[i] || md[i + 1] || gardenOk(x, y)) trees.push([x, y, .5 + rand() * .2]); }
+    for (const o of homes) if (rural(...o.r[0][0]) > .5 && (rand = rng(o.id ^ 77))() < .9) for (let n = 0; n < 2; n++) { const b = bbox(o.r[0]), a = rand() * 7, d = 15 + rand() * 20, x = (b[0] + b[2]) / 2 + Math.cos(a) * d, y = (b[1] + b[3]) / 2 + Math.sin(a) * d; const i = px(x, y); if (md[i] || md[i + 1] || gardenOk(x, y)) trees.push([x, y, .5 + rand() * .2]); }
   }
   function gardenOk(x, y) { wide ??= roads.filter(q => q.c[0] > 3).flatMap(q => q.o.r.map(r => ({ r, b: bbox(r) }))); for (const { r, b } of wide) { if (x < b[0] - 9 || x > b[2] + 9 || y < b[1] - 9 || y > b[3] + 9) continue; for (let i = 0; i < r.length - 1; i++) { const [ax, ay] = r[i], [bx, by] = r[i + 1], t = clamp(((x - ax) * (bx - ax) + (y - ay) * (by - ay)) / ((bx - ax) ** 2 + (by - ay) ** 2 || 1), 0, 1); if (Math.hypot(x - lerp(ax, bx, t), y - lerp(ay, by, t)) < 9) return false; } } return true; }
   const cone = (r, h, y, seg = 6) => { const c = new T.ConeGeometry(r, h, seg).toNonIndexed(); c.translate(0, y + h / 2, 0); return c; };
   const join = list => { const p = []; for (const x of list) p.push(...x.attributes.position.array); const o = new T.BufferGeometry(); o.setAttribute('position', new T.Float32BufferAttribute(p, 3)); o.computeVertexNormals(); return o; };
   const pineG = join([cone(3.6, 7, 1.4), cone(2.9, 6.2, 5), cone(2, 5.6, 8.8)]), blob = (r, x, y, z) => { const i = new T.IcosahedronGeometry(r, 1); i.scale(1, .92, 1); i.translate(x, y, z); return i.index ? i.toNonIndexed() : i; };
   const leafG = join([blob(3.5, 0, 5.4, 0), blob(2.4, 1.7, 7.2, .5), blob(2.2, -1.6, 6.6, -.4)]);
-  const leafy = (x, y) => rand() < rural(x) ? (Math.sin(x / 190) + Math.sin(y / 140 + 2) + rand() * 2.2) > 2.1 : rand() < .74, seed = t => rng(Math.imul(Math.round(t[0] * 10), 73856093) ^ Math.imul(Math.round(t[1] * 10), 19349663));
+  const leafy = (x, y) => rand() < rural(x, y) ? (Math.sin(x / 190) + Math.sin(y / 140 + 2) + rand() * 2.2) > 2.1 : rand() < .74, seed = t => rng(Math.imul(Math.round(t[0] * 10), 73856093) ^ Math.imul(Math.round(t[1] * 10), 19349663));
   const groups = { pine: [], leaf: [] }; for (const t of trees) { rand = seed(t); const own = leafy(t[0], t[1]), odd = rand(); groups[(t[3] > 200 ? odd < .06 : t[3] > 100 ? odd < .88 : own) ? 'leaf' : 'pine'].push(t); }
   for (const name of ['pine', 'leaf']) {
     const list = groups[name], mat = new T.MeshLambertMaterial({ flatShading: name === 'pine' }), im = new T.InstancedMesh(name === 'pine' ? pineG : leafG, mat, list.length), M = new T.Matrix4(), q = new T.Quaternion(), up = new T.Vector3(0, 1, 0);
-    list.forEach((t, i) => { const [x, y, k] = t; rand = seed(t); rand(); const f = k * lerp(1.35, 1.65, rural(x)) * (.72 + rand() * .55), col = C(pick(look[name])).multiplyScalar(.93 + rand() * .14); if (look.snow) col.lerp(C('#f4f8fd'), name === 'pine' ? .3 + rand() * .25 : .45); q.setFromAxisAngle(up, rand() * 6); M.compose(new T.Vector3(x, ground(x, y) - .4, -y), q, new T.Vector3(f, f * (.9 + rand() * .3), f)); im.setMatrixAt(i, M); im.setColorAt(i, col); });
+    list.forEach((t, i) => { const [x, y, k] = t; rand = seed(t); rand(); const f = k * lerp(1.35, 1.65, rural(x, y)) * (.72 + rand() * .55), col = C(pick(look[name])).multiplyScalar(.93 + rand() * .14); if (look.snow) col.lerp(C('#f4f8fd'), name === 'pine' ? .3 + rand() * .25 : .45); q.setFromAxisAngle(up, rand() * 6); M.compose(new T.Vector3(x, ground(x, y) - .4, -y), q, new T.Vector3(f, f * (.9 + rand() * .3), f)); im.setMatrixAt(i, M); im.setColorAt(i, col); });
     im.castShadow = im.receiveShadow = true; scene.add(im);
   }
 

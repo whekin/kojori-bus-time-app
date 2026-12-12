@@ -21,6 +21,37 @@ function lerp(from: number, to: number, t: number) {
   return from + (to - from) * t;
 }
 
+/** How far a line may stray when points are dropped from it, in metres. */
+const STRAY_M = 0.6;
+
+/** Drops the points of a line that sit on the straight way between their neighbours. */
+export function simplify<P extends readonly number[]>(line: P[], stray = STRAY_M): P[] {
+  if (line.length < 3) return line;
+  const keep = new Set([0, line.length - 1]);
+  const open: [number, number][] = [[0, line.length - 1]];
+  for (let piece = open.pop(); piece; piece = open.pop()) {
+    const [from, to] = piece;
+    const a = line[from]!;
+    const b = line[to]!;
+    const square = a.reduce((sum, value, i) => sum + (b[i]! - value) ** 2, 0);
+    let far = stray;
+    let at = -1;
+    for (let i = from + 1; i < to; i++) {
+      const p = line[i]!;
+      const t = square ? Math.min(Math.max(a.reduce((sum, value, k) => sum + (p[k]! - value) * (b[k]! - value), 0) / square, 0), 1) : 0;
+      const off = Math.sqrt(a.reduce((sum, value, k) => sum + (p[k]! - value - (b[k]! - value) * t) ** 2, 0));
+      if (off > far) {
+        far = off;
+        at = i;
+      }
+    }
+    if (at < 0) continue;
+    keep.add(at);
+    open.push([from, at], [at, to]);
+  }
+  return line.filter((_, i) => keep.has(i));
+}
+
 /** The stretch between two points of the line that `metres` falls on. */
 function stretchAt(metres: number[], at: number) {
   'worklet';

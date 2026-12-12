@@ -18,12 +18,11 @@ import {
 } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 
-import type { KojoriDirection } from "@/components/map-trip";
 import { OverdueNotice } from "@/components/overdue-notice";
 import { PassedEarlyNotice } from "@/components/passed-early-card";
 import type { PassedEarlyCard } from "@/transit/passed-early";
 import { StopSelector } from "@/components/stop-selector";
-import { TtcStatusTopBar } from "@/components/ttc-status-top-bar";
+import { TtcStatusButton } from "@/components/ttc-status-button";
 import { alpha, type AppColors } from "@/constants/theme";
 import { useBottomTabInset, useMapBeside, useScreenSize } from "@/hooks/use-layout";
 import { useAppColors } from "@/hooks/use-app-colors";
@@ -31,7 +30,7 @@ import { useClosestTripStop } from "@/hooks/use-closest-stop";
 import { useI18n } from "@/hooks/use-i18n";
 import { useReducedMotion } from "@/hooks/use-reduced-motion";
 import { useStopNames } from "@/hooks/use-stop-names";
-import { sceneTripDirection } from "@/scene/scene-trip";
+import { tripInScene } from "@/scene/scene-trip";
 import { SHEET_OVERLAP, StopScene } from "@/scene/stop-scene";
 import { createThemedStyles } from "@/utils/themed-styles";
 import { useTransitCopy } from "@/transit/copy";
@@ -40,6 +39,7 @@ import { useFavoriteDepartures } from "@/transit/hooks";
 import {
   boardingKey,
   departureWindow,
+  isPlainBus,
   transitDate,
   transitTime,
   tripStopId,
@@ -258,7 +258,7 @@ function splitCountdownLabel(label: string) {
 function BusTag({ route, trip }: { route: TransitRoute; trip: Favorite }) {
   const colors = useAppColors();
   const styles = useHomeStyles();
-  const color = routeColor(route.id, colors, trip);
+  const color = routeColor(route, colors, trip);
   return (
     <View
       style={[
@@ -266,9 +266,9 @@ function BusTag({ route, trip }: { route: TransitRoute; trip: Favorite }) {
         { borderColor: alpha(color, "66"), backgroundColor: alpha(color, "1F") },
       ]}
     >
-      {route.mode !== "BUS" ? (
+      {!isPlainBus(route) ? (
         <MaterialCommunityIcons
-          name={transitModeIcon(route.mode)}
+          name={transitModeIcon(route)}
           size={13}
           color={color}
         />
@@ -442,7 +442,7 @@ function DepartureRow({
   const { t, formatDuration, formatRelativeDuration } = useI18n();
   const minutes = riderCountdownLabel(dep, t, formatDuration, formatRelativeDuration);
   const [compareOpen, setCompareOpen] = useState(false);
-  const busColor = routeColor(dep.route.id, colors, trip);
+  const busColor = routeColor(dep.route, colors, trip);
   // A window shows both ends; the timetable chip would only repeat what the range says.
   const showsRange = Boolean(dep.toTime);
 
@@ -685,9 +685,11 @@ const APPROACH_RAIL_STOPS = 4;
 /** Where the live bus is: the stops it still has to pass before yours. */
 function ApproachTrack({
   approach,
+  route,
   color,
 }: {
   approach: ApproachingVehicle;
+  route: TransitRoute;
   color: string;
 }) {
   const colors = useAppColors();
@@ -708,7 +710,7 @@ function ApproachTrack({
     >
       <View style={styles.approachRail}>
         <View style={[styles.approachBus, { backgroundColor: color }]}>
-          <MaterialCommunityIcons name="bus" size={13} color={colors.bg} />
+          <MaterialCommunityIcons name={transitModeIcon(route)} size={13} color={colors.bg} />
         </View>
         {Array.from({ length: railStops }, (_, i) => (
           <React.Fragment key={i}>
@@ -800,7 +802,7 @@ function NextCard({
   if (!dep) {
     return <EmptyState message={t("homeNoDepartures")} />;
   }
-  const busColor = routeColor(dep.route.id, colors, trip);
+  const busColor = routeColor(dep.route, colors, trip);
   const highlightColor = busColor;
   const isLiveDeparture = dep.live === true;
   // Where the route starts, buses leave by the timetable: it is the time to
@@ -1009,7 +1011,7 @@ function NextCard({
           ) : null}
           {compareOpen ? <TimeSourcesPanel sources={dep.sources} color={busColor} inset={false} /> : null}
           {isLiveDeparture && vehicle ? (
-            <ApproachTrack approach={vehicle} color={busColor} />
+            <ApproachTrack approach={vehicle} route={dep.route} color={busColor} />
           ) : null}
         </View>
       </View>
@@ -1020,7 +1022,7 @@ function NextCard({
 // ── Trip view ─────────────────────────────────────────────────────────────────
 function TripDeparturesView({
   trip,
-  sceneDirection,
+  inScene,
   isActive,
   topInset,
   bottomInset,
@@ -1028,7 +1030,7 @@ function TripDeparturesView({
 }: {
   trip: Favorite;
   /** Set when the trip is drawn as an illustrated place instead of a small map. */
-  sceneDirection: KojoriDirection | null;
+  inScene: boolean;
   isActive: boolean;
   topInset: number;
   bottomInset: number;
@@ -1119,16 +1121,14 @@ function TripDeparturesView({
 
   return (
     <View style={styles.modeContainer}>
-      {sceneDirection ? (
+      {inScene ? (
         <StopScene
           trip={trip}
-          direction={sceneDirection}
           isActive={isActive}
           topInset={topInset}
           height={Math.round(Math.min(Math.max(screen.height * 0.4, 250), 420)) + SHEET_OVERLAP}
         />
       ) : null}
-      {sceneDirection ? <TtcStatusTopBar /> : null}
       <ScrollView
         style={styles.pageScroll}
         contentContainerStyle={[
@@ -1146,8 +1146,8 @@ function TripDeparturesView({
           />
         }
       >
-        <View style={[styles.fixedSection, sceneDirection && styles.underScene]}>
-          {sceneDirection ? null : (
+        <View style={[styles.fixedSection, inScene && styles.underScene]}>
+          {inScene ? null : (
             <StopSelector
               stops={stops}
               activeStopId={activeStopId}
@@ -1167,7 +1167,7 @@ function TripDeparturesView({
             <ErrorBanner message={copy("stopsChanged")} />
           ) : null}
 
-          {sceneDirection ? null : <View style={styles.nextGap} />}
+          {inScene ? null : <View style={styles.nextGap} />}
           <OverdueNotice deps={data.overdue} />
           {/* With no schedule at all, "no more buses today" would be a guess; the banner says what happened. */}
           {isError && !next ? null : (
@@ -1352,17 +1352,18 @@ export default function HomeScreen({
   }, [isActive]);
 
   // Beside the big map the place is already on screen, so the panel keeps plain stop chips.
-  const sceneDirection = selected && !mapBeside ? sceneTripDirection(selected) : null;
+  const inScene = selected != null && !mapBeside && tripInScene(selected);
 
   return (
-    <View style={[styles.screen, { paddingTop: sceneDirection ? 0 : insets.top }]}>
-      {sceneDirection ? null : <TtcStatusTopBar />}
+    <View style={[styles.screen, { paddingTop: inScene ? 0 : insets.top }]}>
+      {/* The picture, or the big map beside, has this sign in its header. */}
+      {inScene || (mapBeside && selected) ? null : <View style={styles.statusRow}><TtcStatusButton /></View>}
       {selected ? (
         // No key per trip: remounting would reload the stop map from a blank
         // white frame on every direction switch. Per-card state is keyed below.
         <TripDeparturesView
           trip={selected}
-          sceneDirection={sceneDirection}
+          inScene={inScene}
           isActive={isActive}
           topInset={insets.top}
           bottomInset={insets.bottom}
@@ -1380,6 +1381,7 @@ function createStyles(C: AppColors) {
   return StyleSheet.create({
     screen: { flex: 1, backgroundColor: C.bg },
 
+    statusRow: { alignItems: "flex-end", marginHorizontal: 16 },
     modeContainer: { flex: 1 },
     noTrips: {
       flex: 1,
@@ -1399,7 +1401,7 @@ function createStyles(C: AppColors) {
     noTripsTitle: {
       color: C.text,
       fontSize: 24,
-      lineHeight: 30,
+      lineHeight: 32,
       fontWeight: "700",
       textAlign: "center",
     },
@@ -1447,7 +1449,7 @@ function createStyles(C: AppColors) {
       overflow: "hidden",
       minHeight: 136,
     },
-    centered: { justifyContent: "center" },
+    centered: { justifyContent: "center", borderColor: C.border },
     nextAccentBar: { width: 4, alignSelf: "stretch" },
     nextAccentDashes: { width: 4, alignSelf: "stretch", overflow: "hidden" },
     nextAccentDashColumn: {

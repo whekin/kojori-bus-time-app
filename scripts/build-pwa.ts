@@ -12,8 +12,10 @@ async function files(dir: string): Promise<string[]> {
     ? files(resolve(dir, entry.name)) : [resolve(dir, entry.name)]))).flat().sort();
 }
 const assets = (await files(client)).filter(file => !file.endsWith('.map') && !file.endsWith('/sw.js'));
-// The coarsest tiles show the whole map, so they ship with the app shell; the rest load on demand.
-const isLazyTile = (file: string) => /\/scene\/.*\/[1-9]_\d+_\d+\.[^/]*avif$/.test(file);
+// The two coarsest levels show the whole map in a few tiles, so they ship with the app shell; the rest load on demand.
+const isLazyTile = (file: string) => /\/scene\/.*\/[2-9]_\d+_\d+\.[^/]*avif$/.test(file);
+// Folders of the tiles that are not part of the build at all.
+const folders = [...(await readFile('src/scene/tiles.generated.ts', 'utf8')).matchAll(/folder: '([^']+)'/g)].map(([, folder]) => folder);
 const url = (file: string) => `${base}/${relative(client, file)}`;
 const template = await readFile('scripts/service-worker.js', 'utf8');
 const hash = createHash('sha256').update(template).update(base);
@@ -24,6 +26,7 @@ for (const file of [...assets, ...await files(server)]) {
 const worker = template.replace('__BUILD_ID__', hash.digest('hex').slice(0, 20))
   .replace('const BASE = __BASE__;', `const BASE = ${JSON.stringify(base)};`)
   .replace('const ASSETS = __PRECACHE_ASSETS__;', `const ASSETS = ${JSON.stringify(assets.filter(file => !isLazyTile(file)).map(url))};`)
+  .replace('const MAP_FOLDERS = __MAP_FOLDERS__;', `const MAP_FOLDERS = ${JSON.stringify(folders)};`)
   .replace('new Set(__SCENE_TILES__)', `new Set(${JSON.stringify(assets.filter(isLazyTile).map(url))})`);
 await writeFile(resolve(client, 'sw.js'), worker);
 console.log(`PWA ready under ${base || '/'}: ${assets.filter(file => !isLazyTile(file)).length} assets plus four app pages; ${assets.filter(isLazyTile).length} map tiles load on demand.`);

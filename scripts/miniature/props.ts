@@ -8,11 +8,15 @@ const cloudsOnly = Bun.argv.includes('--clouds-only');
 const looks = (Bun.argv.slice(2).find(a => !a.startsWith('--')) ?? 'day,evening').split(','), preview = Bun.argv.includes('--preview');
 const DP = 5, DENSITY = 3; // dp a metre, pixels a dp
 const TURNS = 64;
+/** A row of each sign sheet for every way to travel, in the order of SIGN_ROWS in src/scene/scene-pins.tsx. */
+const signs = (...kinds: string[]) => ['bus', 'metro', 'cable'].flatMap(mode => kinds.map(kind => [`${kind}-${mode}`, 0] as const));
 /** Frame sizes in dp; `anchor` is how far down the frame the ground point is. */
+const turning = (kind: string) => ({ width: 92, height: 72, anchor: 0.56, columns: 8, frames: Array.from({ length: TURNS }, (_, i) => [kind, i / TURNS] as const) });
 const SHEETS = {
-  bus: { width: 92, height: 72, anchor: 0.56, columns: 8, frames: Array.from({ length: TURNS }, (_, i) => ['bus', i / TURNS] as const) },
-  sign: { width: 92, height: 84, anchor: 0.88, columns: 2, frames: (['here', 'look'] as const).map(kind => [kind, 0] as const) },
-  signs: { width: 64, height: 40, anchor: 0.84, columns: 2, frames: (['saved', 'stop'] as const).map(kind => [kind, 0] as const) },
+  bus: turning('bus'),
+  minibus: turning('minibus'),
+  sign: { width: 92, height: 84, anchor: 0.88, columns: 2, frames: signs('here', 'look') },
+  signs: { width: 64, height: 40, anchor: 0.84, columns: 2, frames: signs('saved', 'stop') },
 };
 /** The picture ends in a bank of clouds that thins out into the sky around it: src/scene/scene-look.ts has the sky. */
 const CLOUDS: Record<string, { lit: string; shade: string }> = {
@@ -21,7 +25,7 @@ const CLOUDS: Record<string, { lit: string; shade: string }> = {
 /** How far the clouds reach past the picture, in metres. */
 const CLOUD_RIM = 1800;
 async function clouds(look: string) {
-  const step = 16, { lit, shade } = CLOUDS[look], w = Math.round((WORLD.width + CLOUD_RIM * 2) / step), h = Math.round((WORLD.height + CLOUD_RIM * 2) / step);
+  const step = 24, { lit, shade } = CLOUDS[look], w = Math.round((WORLD.width + CLOUD_RIM * 2) / step), h = Math.round((WORLD.height + CLOUD_RIM * 2) / step);
   let seed = 7; const random = () => { seed = (seed * 16807) % 2147483647; return seed / 2147483647; };
   // Heaps of puffs along every edge: big soft ones far out, small crisp ones leaning on the picture. They come in
   // deeper from above and below, where there is nothing to see, and the heaps swell and shrink so the edge is no line.
@@ -44,7 +48,7 @@ async function clouds(look: string) {
   const px = (metres: number) => ((metres + CLOUD_RIM) / step).toFixed(1);
   const svg = `<svg xmlns="http://www.w3.org/2000/svg" width="${w}" height="${h}"><defs>
     <radialGradient id="c" cx=".4" cy=".24" r=".82"><stop offset="0" stop-color="${lit}"/><stop offset=".38" stop-color="${lit}"/><stop offset=".95" stop-color="${shade}"/></radialGradient>
-    <filter id="b" x="-5%" y="-5%" width="110%" height="110%"><feGaussianBlur stdDeviation="1.6"/></filter></defs>
+    <filter id="b" x="-5%" y="-5%" width="110%" height="110%"><feGaussianBlur stdDeviation="1.1"/></filter></defs>
     <g filter="url(#b)"><rect x="${px(-320)}" y="${px(-320)}" width="${(WORLD.width + 640) / step}" height="${(WORLD.height + 640) / step}" fill="none" stroke="${shade}" stroke-width="${800 / step}"/>
     ${puffs.map(({ x, y, r }) => `<ellipse cx="${px(x)}" cy="${px(y)}" rx="${(r / step).toFixed(1)}" ry="${(r * .78 / step).toFixed(1)}" fill="url(#c)"/>`).join('')}</g></svg>`;
   const { data, info } = await sharp(Buffer.from(svg)).ensureAlpha().raw().toBuffer({ resolveWithObject: true });

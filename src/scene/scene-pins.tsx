@@ -15,10 +15,12 @@ import type { SceneLook } from './tiles';
 type Sheet = 'sign' | 'signs';
 /** `here` is where the rider boards, `look` a stop being considered. */
 export type SignKind = 'here' | 'look' | 'saved' | 'stop';
-/** Which sheet a sign is on, and its frame there. */
-const SIGN_FRAMES: Record<SignKind, { sheet: Sheet; frame: number }> = {
-  here: { sheet: 'sign', frame: 0 }, look: { sheet: 'sign', frame: 1 }, saved: { sheet: 'signs', frame: 0 }, stop: { sheet: 'signs', frame: 1 },
+/** Which sheet a sign is on, and its column there. */
+const SIGN_FRAMES: Record<SignKind, { sheet: Sheet; column: number }> = {
+  here: { sheet: 'sign', column: 0 }, look: { sheet: 'sign', column: 1 }, saved: { sheet: 'signs', column: 0 }, stop: { sheet: 'signs', column: 1 },
 };
+/** The rows: what stops there is drawn on the plate. Anything else gets the bus. */
+const SIGN_ROWS: Partial<Record<string, number>> = { BUS: 0, SUBWAY: 1, GONDOLA: 2 };
 
 /** One frame of a baked sheet, standing with its foot on the marker's point. */
 function Sprite({ look, sheet, frame, dx = 0, dy = 0 }: {
@@ -68,17 +70,19 @@ const KERB = 8;
 const BEHIND = 5;
 
 /** A stop: its sign. A small one steps aside while a bus is at it. */
-export function StopPlace({ look, kind, heading, busHere = false }: {
+export function StopPlace({ look, kind, mode, heading, busHere = false }: {
   look: SceneLook;
   kind: SignKind;
+  mode: string;
   heading: number;
   busHere?: boolean;
 }) {
   const big = kind === 'here' || kind === 'look';
+  const { sheet, column } = SIGN_FRAMES[kind];
   const { x, y } = big ? { x: 0, y: -BEHIND } : kerbside(heading, 0, KERB);
   return (
     <Fade hidden={busHere && !big}>
-      <Sprite look={look} {...SIGN_FRAMES[kind]} dx={x} dy={y} />
+      <Sprite look={look} sheet={sheet} frame={(SIGN_ROWS[mode] ?? 0) * PROP_SHEETS[sheet].columns + column} dx={x} dy={y} />
     </Fade>
   );
 }

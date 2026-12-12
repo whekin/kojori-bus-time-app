@@ -18,7 +18,7 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 
 import { SettingsSwitch } from '@/components/settings-switch';
-import { TtcStatusChip } from '@/components/ttc-status-banner';
+import { TtcStatusButton } from '@/components/ttc-status-button';
 import { alpha, Fonts, MaxContentWidth, Spacing, type AppColors } from '@/constants/theme';
 import { useAppColors } from '@/hooks/use-app-colors';
 import { useI18n } from '@/hooks/use-i18n';
@@ -158,7 +158,7 @@ function CardSchedule({
 
   const [primary, ...later] = departures;
   const rest = overdue ? [] : later;
-  const primaryAccent = routeColor(primary.route.id, colors, trip);
+  const primaryAccent = routeColor(primary.route, colors, trip);
 
   return (
     <View style={styles.cardSchedule}>
@@ -194,7 +194,7 @@ function CardSchedule({
       {rest.length > 0 ? (
         <View style={styles.secondaryDepartures}>
           {rest.map(departure => {
-            const accent = routeColor(departure.route.id, colors, trip);
+            const accent = routeColor(departure.route, colors, trip);
             return (
               <Text key={departure.key} style={styles.secondaryDeparture} numberOfLines={1}>
                 <Text style={[styles.secondaryBus, { color: alpha(accent, 'E6') }]}>
@@ -489,7 +489,7 @@ export function StartScreen({ onDone }: { onDone: () => void }) {
             <Image source={APP_ICON} style={styles.brandIcon} />
             <Text style={styles.brandName} numberOfLines={1}>Gzaap</Text>
           </View>
-          <TtcStatusChip constrained />
+          <TtcStatusButton />
         </View>
 
         <PwaInstallCard />
@@ -604,7 +604,7 @@ function createStyles(C: AppColors) {
       fontWeight: '900',
     },
     header: { marginTop: 4, marginBottom: 10, maxWidth: 330 },
-    title: { color: C.text, fontSize: 32, fontWeight: '700', lineHeight: 38 },
+    title: { color: C.text, fontSize: 32, fontWeight: '700', lineHeight: 42 },
     headerNote: { color: C.textDim, fontSize: 15, lineHeight: 21, marginTop: 8 },
     cards: { gap: 14 },
     addCard: {
@@ -671,7 +671,7 @@ function createStyles(C: AppColors) {
       color: C.text,
       fontSize: 36,
       fontWeight: '700',
-      lineHeight: 42,
+      lineHeight: 47,
     },
     returnPill: {
       flexShrink: 0,

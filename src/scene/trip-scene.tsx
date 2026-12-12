@@ -11,15 +11,15 @@ import { tripStopId } from '@/transit/model';
 import { createThemedStyles } from '@/utils/themed-styles';
 
 import { PLACES } from './places';
-import { sceneStops, stopHeadings, toScene, type ScenePoint } from './projection';
+import { toScene, type ScenePoint } from './projection';
 import { SceneBus } from './scene-bus';
 import { SCENE_INK, sceneLookFor } from './scene-look';
 import { SceneMap, SceneMarker, type SceneCamera, type SceneMapHandle, type SceneView } from './scene-map';
 import { PlaceName, RiderDot } from './scene-pins';
 import { depth, ORDINARY_RANK, SceneSigns, signAt, TAP_REACH_DP, type SceneSign } from './scene-signs';
-import { sceneRouteKey } from './scene-trip';
+import { sceneRoutes, sceneStops, type PlacedStop } from './scene-trip';
 import { nameCovered, numberSpots, spread } from './spread';
-import type { SceneLayer, SceneLook } from './tiles';
+import type { SceneLook } from './tiles';
 import { usualScale } from './usual-scale';
 import { useDrivenBuses } from './use-driven-buses';
 
@@ -43,17 +43,16 @@ export function TripScene({
   const scaleAt = usualScale(width);
 
   const boardingId = tripStopId(trip);
-  const signs = useSigns({ routes, stops, boardingId, focusedStop });
+  const placed = sceneRoutes(trip, routes);
+  const signs = signsOf(sceneStops(trip, placed), { stops, boardingId, focusedStop });
   const boarding = signs.find(sign => sign.id === boardingId);
   const bigSigns = signs.filter(({ rank }) => rank === 0);
   const inputs = vehicles.flatMap(({ key, line, routeKey, fix }) => {
-    const route = routes.find(candidate => candidate.key === routeKey);
-    const road = route && sceneRouteKey(route.boarding);
-    return road ? [{ key, line, road, fix }] : [];
+    const route = placed.find(candidate => candidate.key === routeKey);
+    return route ? [{ key, line, route, fix }] : [];
   });
   const buses = useDrivenBuses(inputs, isActive);
   const rider = userPosition ? toScene(userPosition[1], userPosition[0]) : null;
-  const lines = [...new Set(routes.flatMap(({ direction }): SceneLayer[] => (direction ? [`line-${direction}`] : [])))];
 
   useImperativeHandle(ref, () => ({
     show({ latitude, longitude }) {
@@ -89,7 +88,7 @@ export function TripScene({
         testID="explore-map"
         style={StyleSheet.absoluteFill}
         look={look}
-        lines={lines}
+        routes={placed}
         initial={boarding ?? signs[0] ?? PLACES[0]!}
         scaleAt={scaleAt}
         maxScale={0.9}
@@ -118,7 +117,7 @@ export function TripScene({
                 const vehicle = vehicles.find(({ key }) => key === bus.key);
                 if (!vehicle) return null;
                 const { title, subtitle, mode, line } = vehicle;
-                const color = ink.bus[line === '316' ? '316' : '380'];
+                const color = ink.tags[bus.accent]!;
                 return (
                   <SceneBus
                     key={bus.key}
@@ -130,7 +129,7 @@ export function TripScene({
                     label={`${title}. ${subtitle}`}
                     onPress={() => onPressVehicle(bus.key)}
                     callout={openVehicleKey === bus.key
-                      ? <VehicleCallout mode={mode} accent={color} title={title} subtitle={subtitle} />
+                      ? <VehicleCallout route={{ mode, shortName: line }} accent={color} title={title} subtitle={subtitle} />
                       : null}
                   />
                 );
@@ -151,17 +150,15 @@ export function TripScene({
   );
 }
 
-/** Every stop the trip can use, placed on the picture, with the one boarded at and the one in hand. */
-function useSigns({ routes, stops, boardingId, focusedStop }: Pick<TripMapProps, 'routes' | 'stops' | 'focusedStop'> & { boardingId: string }) {
-  const placed = new Map(routes.flatMap(({ boarding }) => {
-    const road = sceneRouteKey(boarding);
-    if (!road) return [];
-    const headings = stopHeadings(road);
-    return sceneStops(road).map(({ id, x, y }) => [id, { x, y, heading: headings.get(id) ?? 0 }] as const);
-  }));
+/** The stops the Map tab shows as signs: the one boarded at, the one in hand, and the others by how much they matter. */
+function signsOf(
+  places: PlacedStop[],
+  { stops, boardingId, focusedStop }: Pick<TripMapProps, 'stops' | 'focusedStop'> & { boardingId: string },
+) {
+  const placed = new Map(places.map(({ id, x, y, heading, mode }) => [id, { x, y, heading, mode }]));
   const signOf = ({ stop, isPromoted }: Pick<TripMapStop, 'stop' | 'isPromoted'>, rank: number): SceneSign[] => {
-    const spot = toScene(stop.lat, stop.lon);
-    const place = placed.get(stop.id) ?? (spot && { ...spot, heading: 0 });
+    const spot = placed.has(stop.id) ? null : toScene(stop.lat, stop.lon);
+    const place = placed.get(stop.id) ?? (spot && { ...spot, heading: 0, mode: 'BUS' });
     if (!place) return [];
     const kind = stop.id === boardingId ? 'here' : stop.id === focusedStop?.id ? 'look' : isPromoted ? 'saved' : 'stop';
     return [{ ...place, id: stop.id, stop, kind, rank: kind === 'here' || kind === 'look' ? 0 : rank }];

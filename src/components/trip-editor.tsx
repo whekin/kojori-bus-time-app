@@ -34,6 +34,8 @@ import { useFavorites } from '@/transit/favorites';
 import {
   activeBoardings,
   boardingKey,
+  isMinibus,
+  isPlainBus,
   lookupStopId,
   patternKey,
   reverseTrip,
@@ -651,16 +653,18 @@ function RouteStep({
   const styles = useStyles();
   const copy = useTransitCopy();
   const query = search.trim().toLocaleLowerCase();
+  const kindOf = (route: TransitRoute) => (isMinibus(route) ? 'MINIBUS' : route.mode);
   const modes = [
     ['all', copy('allModes')],
     ['BUS', copy('bus')],
+    ['MINIBUS', copy('minibus')],
     ['SUBWAY', copy('subway')],
     ['GONDOLA', copy('gondola')],
-  ].filter(([value]) => value === 'all' || routes.some(r => r.mode === value));
+  ].filter(([value]) => value === 'all' || routes.some(r => kindOf(r) === value));
   const visible = routes
     .filter(
       r =>
-        (mode === 'all' || r.mode === mode) &&
+        (mode === 'all' || kindOf(r) === mode) &&
         `${r.shortName} ${r.longName}`.toLocaleLowerCase().includes(query),
     )
     .sort(
@@ -750,7 +754,7 @@ function StopStep({
         .slice(0, 3)
     : [];
   const preview = withPreview(trip, patterns);
-  const accent = patterns[0] ? routeColor(patterns[0].route.id, colors, preview) : colors.route380;
+  const accent = patterns[0] ? routeColor(patterns[0].route, colors, preview) : colors.route380;
   const formatDistance = (m: number) =>
     m < 1000
       ? copy('tripMeters', { meters: Math.max(10, Math.round(m / 10) * 10) })
@@ -866,11 +870,11 @@ function StopStep({
 function RouteBadge({ route, trip }: { route: TransitRoute; trip?: Favorite }) {
   const styles = useStyles();
   const colors = useAppColors();
-  const color = routeColor(route.id, colors, trip?.boardings.length ? trip : undefined);
+  const color = routeColor(route, colors, trip?.boardings.length ? trip : undefined);
   return (
     <View style={[styles.badge, { borderColor: color, backgroundColor: alpha(color, '1C') }]}>
-      {route.mode !== 'BUS' ? (
-        <MaterialCommunityIcons name={transitModeIcon(route.mode)} size={13} color={color} />
+      {!isPlainBus(route) ? (
+        <MaterialCommunityIcons name={transitModeIcon(route)} size={13} color={color} />
       ) : null}
       <Text style={[styles.badgeText, { color, fontFamily: MONO }]}>{route.shortName}</Text>
     </View>
@@ -909,8 +913,8 @@ function RouteRow({
       onPress={onPress}
       style={({ pressed }) => [styles.routeRow, pressed && styles.pressed, taken && styles.taken]}>
       <View style={styles.routeNumberBox}>
-        {route.mode !== 'BUS' ? (
-          <MaterialCommunityIcons name={transitModeIcon(route.mode)} size={16} color={colors.textDim} />
+        {!isPlainBus(route) ? (
+          <MaterialCommunityIcons name={transitModeIcon(route)} size={16} color={colors.textDim} />
         ) : null}
         <Text style={[styles.routeNumber, { fontFamily: MONO }]} numberOfLines={1} adjustsFontSizeToFit>
           {route.shortName}
@@ -951,7 +955,7 @@ function DirectionCard({
   const styles = useStyles();
   const colors = useAppColors();
   const { t, localizedStopName } = useI18n();
-  const accent = routeColor(route.id, colors, trip);
+  const accent = routeColor(route, colors, trip);
   const from = pattern.firstStop ? localizedStopName({ id: pattern.firstStop.id, label: pattern.firstStop.name }) : null;
   return (
     <Pressable
@@ -1141,7 +1145,7 @@ function createStyles(C: AppColors) {
       justifyContent: 'center',
     },
     pressed: { opacity: 0.6 },
-    title: { color: C.text, fontSize: 32, lineHeight: 38, fontWeight: '700' },
+    title: { color: C.text, fontSize: 32, lineHeight: 42, fontWeight: '700' },
     dots: { flexDirection: 'row', alignItems: 'center', gap: 6 },
     dot: { width: 7, height: 7, borderRadius: 4 },
     dotActive: { width: 22 },
@@ -1234,7 +1238,7 @@ function createStyles(C: AppColors) {
       paddingRight: 16,
     },
     directionCopy: { flex: 1, minWidth: 0, paddingVertical: 16, paddingLeft: 18, gap: 2 },
-    directionName: { color: C.text, fontSize: 30, lineHeight: 36, fontWeight: '700' },
+    directionName: { color: C.text, fontSize: 30, lineHeight: 39, fontWeight: '700' },
     arrow: {
       width: 44,
       height: 44,
@@ -1252,11 +1256,11 @@ function createStyles(C: AppColors) {
     },
     heroBar: { width: 4, alignSelf: 'stretch' },
     heroContent: { flex: 1, paddingHorizontal: 18, paddingVertical: 16, gap: 2 },
-    heroTo: { fontSize: 20, lineHeight: 25, fontStyle: 'italic' },
+    heroTo: { fontSize: 20, lineHeight: 26, fontStyle: 'italic' },
     heroName: {
       color: C.text,
       fontSize: 34,
-      lineHeight: 42,
+      lineHeight: 44,
       fontWeight: '700',
       padding: 0,
       margin: 0,
@@ -1420,7 +1424,7 @@ function createStyles(C: AppColors) {
       justifyContent: 'center',
       marginBottom: 8,
     },
-    doneTitle: { color: C.text, fontSize: 26, lineHeight: 32, fontWeight: '700', textAlign: 'center' },
+    doneTitle: { color: C.text, fontSize: 26, lineHeight: 34, fontWeight: '700', textAlign: 'center' },
     doneNote: { color: C.textDim, fontSize: 15, lineHeight: 21, textAlign: 'center' },
     doneActions: { alignSelf: 'stretch', gap: 6, marginTop: 18 },
   });

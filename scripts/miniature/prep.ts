@@ -1,12 +1,15 @@
 // Slims the raw map extract to what the scene needs, in local metres (x east, y north).
-const LAT0 = 41.6938, LON0 = 44.802, KX = 83140, KY = 111130;
-const m = (p: any) => [+((p.lon - LON0) * KX).toFixed(1), +((p.lat - LAT0) * KY).toFixed(1)];
-const raw = await Bun.file('data/osm.json').json();
+import { readdir } from 'node:fs/promises';
+import { ORIGIN } from './extent.js';
+
+const m = (p: any) => [+((p.lon - ORIGIN.lon) * ORIGIN.mPerLon).toFixed(1), +((p.lat - ORIGIN.lat) * ORIGIN.mPerLat).toFixed(1)];
 const area: any[] = [], line: any[] = [], build: any[] = [], node: any[] = [];
-const keep = ['natural','landuse','leisure','highway','waterway','building','building:levels','height','roof:shape','roof:colour','building:colour','historic','amenity','tourism','man_made','railway','bridge','tunnel','leaf_type','name:en','name','surface','intermittent','barrier','layer','attraction','service','religion','denomination'];
+const keep = ['natural','landuse','leisure','highway','waterway','building','building:levels','height','roof:shape','roof:colour','building:colour','historic','amenity','tourism','man_made','railway','bridge','tunnel','leaf_type','name:en','name','surface','intermittent','barrier','layer','attraction','service','religion','denomination','aeroway','station','place','name:ru'];
+/** Rounding can put neighbouring points on one spot; a side without length has no direction. */
+const path = (geometry: any[]) => geometry.filter(Boolean).map(m).filter((p, i, all) => !i || p[0] !== all[i - 1]![0] || p[1] !== all[i - 1]![1]);
 const tags = (t: any) => Object.fromEntries(keep.filter(k => t[k]).map(k => [k, t[k]]));
 function rings(ways: any[]) {
-  const parts = ways.map(w => w.geometry.filter(Boolean).map(m)); const out: any[] = [];
+  const parts = ways.map(w => path(w.geometry)); const out: any[] = [];
   const eq = (a: any, b: any) => a[0] === b[0] && a[1] === b[1];
   while (parts.length) {
     let r = parts.shift()!; let grown = true;
@@ -22,17 +25,21 @@ function rings(ways: any[]) {
   }
   return out;
 }
-for (const e of raw.elements) {
+// Whatever crosses the border between two pieces of the download is in both.
+const seen = new Set<string>();
+for (const piece of (await readdir('data/osm')).sort()) for (const e of (await Bun.file(`data/osm/${piece}`).json()).elements) {
+  if (seen.has(`${e.type}${e.id}`)) continue;
+  seen.add(`${e.type}${e.id}`);
   const t = e.tags ?? {};
   if (e.type === 'node') { if (Object.keys(tags(t)).length) node.push({ id: e.id, p: m(e), t: tags(t) }); continue; }
   let rs: any[] = [], holes: any[] = [];
-  if (e.type === 'way') { if (!e.geometry) continue; rs = [e.geometry.map(m)]; }
+  if (e.type === 'way') { if (!e.geometry) continue; rs = [path(e.geometry)].filter(r => r.length > 1); }
   else { const mem = (e.members ?? []).filter((x: any) => x.type === 'way' && x.geometry); rs = rings(mem.filter((x: any) => x.role !== 'inner')); holes = rings(mem.filter((x: any) => x.role === 'inner')); }
   if (!rs.length) continue;
   const closed = rs[0].length > 3 && rs[0][0][0] === rs[0].at(-1)[0] && rs[0][0][1] === rs[0].at(-1)[1];
   const o = { id: e.id, r: rs, h: holes, t: tags(t) };
   if (t.building) { if (closed) build.push(o); }
-  else if (t.highway || t.railway || t.aerialway || (t.waterway && !closed) || t.barrier || t.natural === 'tree_row' || t.natural === 'cliff') line.push(o);
+  else if (t.highway || t.railway || t.aerialway || (t.aeroway && !closed) || (t.waterway && !closed) || t.barrier || t.natural === 'tree_row' || t.natural === 'cliff') line.push(o);
   else if (closed || e.type === 'relation') area.push(o);
 }
 await Bun.write('data/scene.json', JSON.stringify({ area, line, build, node }));

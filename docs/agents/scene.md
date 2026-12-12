@@ -1,23 +1,32 @@
 # The illustrated map (scene)
 
-A slanted picture of the real ground along 380 and 316, baked into image tiles. Live things (pins, buses, the rider) are drawn on top by the app. It fills two places: the boarding stop on Departures (`StopScene`) and the whole Map tab (`TripScene`).
+A slanted picture of Tbilisi and the hills around it, as far as TTC has stops (Mtskheta, Lilo, Kumisi, Kiketi), baked into image tiles. Live things (route lines, signs, buses, the rider) are drawn on top by the app. It fills two places: the boarding stop on Departures (`StopScene`) and the whole Map tab (`TripScene`).
 
 ## Pieces
 
 - `scripts/miniature/` — the bake. Has its own `package.json`; run `bun install` there once. Needs Google Chrome.
-  - `data/` (not in git): `bun fetch.ts` downloads streets and heights and copies routes from the baked TTC data; `bun prep.ts` turns them into `scene.json` and `route-m.json`.
+  - `data/` (not in git): `bun fetch.ts` downloads streets (in pieces; run it again to get the ones that failed), heights and the list of TTC stops, and copies routes from the baked TTC data; `bun prep.ts` turns them into `scene.json` and `route-m.json`.
   - `extent.js` says how much ground is downloaded, modelled and pictured. Change it there only, then fetch, prep and bake again.
   - `scene.js` builds terrain, roads, houses, trees and light for one rectangle. `landmarks.js` holds the handmade places.
   - `bun still.ts name:look:x:v:width[:px per m][:aspect]` renders a picture into `out/` to judge artwork. `bun where.ts x,y` converts map metres to picture coordinates.
-  - `bun bake.ts [day,evening,winter] [--data-only]` writes `assets/scene/`, `src/scene/world.json` and `src/scene/tiles.generated.ts`. About a minute per look.
-  - `props.js` models the live things (bus and signs); `bun props.ts [day,evening,winter] [--preview]` renders them into sprite sheets and paints the clouds around the picture (`--clouds-only`): `assets/scene/props/` and `src/scene/props.generated.ts`. Seconds per look, no map bake needed.
+  - `bun bake.ts [day,evening,winter] [--data-only]` writes tiles to `assets/scene/` (in the app) and `out/map/<look>-<hash>/` (to download), `src/scene/world.json` and `src/scene/tiles.generated.ts`. About ten minutes per look.
+  - `props.js` models the live things (bus, minibus and signs); `bun props.ts [day,evening,winter] [--preview]` renders them into sprite sheets and paints the clouds around the picture (`--clouds-only`): `assets/scene/props/` and `src/scene/props.generated.ts`. Seconds per look, no map bake needed.
 - `src/scene/` — the app side.
-  - `projection.ts` places coordinates, stops and buses on the picture. `tiles.ts` picks tiles.
+  - `projection.ts` places coordinates, stops and buses on the picture and lays route lines over the hills. `tiles.ts` picks tiles and knows where each one is.
+  - `route-lines.tsx` draws the lines as SVG, cut into the same tiles as the picture (`line-shapes.ts`), so they cost nothing while the map moves.
   - `camera.ts` is the pure math of looking: limits, flights, flings. `scene-map.tsx` is the pannable map (`SceneMap`, `SceneMarker`) that turns fingers, wheel and keys into it.
   - `scene-pins.tsx` draws buses, signs, names and the rider: they keep their size at any zoom and turn with the road *as drawn* (slopes included). `scene-signs.tsx` places the stops, `spread.ts` keeps signs, numbers and names off one another.
   - Buses: `use-driven-buses.ts` puts each fix on its road and drives on from it in one-second steps of metres along the road; `scene-bus.tsx` works out place and turn on the UI thread on every frame; `road.ts` is the math.
-  - `stop-scene.tsx` is the picture on Departures, `trip-scene.tsx` the Map tab. Both use it only when every line of the trip is 380 or 316 in one direction (`scene-trip.ts`).
-- `src/app/explore.tsx` holds what the Map tab does (tray, live data, location) and knows neither map. `TripScene` and `src/components/street-map.tsx` (MapLibre, all other trips) are interchangeable: both take `TripMapProps` from `src/components/trip-map.ts`.
+  - `stop-scene.tsx` is the picture on Departures, `trip-scene.tsx` the Map tab. Both use it when every boarding stop of the trip is on the picture (`scene-trip.ts`).
+- `src/app/explore.tsx` holds what the Map tab does (tray, live data, location) and knows neither map. `TripScene` and `src/components/street-map.tsx` (MapLibre, trips off the picture) are interchangeable: both take `TripMapProps` from `src/components/trip-map.ts`.
+
+## Tiles in the app and tiles to download
+
+- Levels are 1/32, 1/16, 1/8, 1/4, 1/2 and 1 pixel per metre. The first three cover everything and ship in the app. The sharper ones exist only around stops; those along 380 and 316 and at handmade places ship too, so Kojori works offline. All others are downloaded when looked at.
+- They live at `https://gzaap.whekin.dev/map/<look>-<hash>/<layer>/<level>_<x>_<y>.avif` (`EXPO_PUBLIC_GZAAP_MAP_URL` changes the address). `scripts/serve-web.ts` serves them from `MAP_DIR`, locally `scripts/miniature/out/map`.
+- The hash is of the pictures, so a new bake is a new folder. **Upload it before releasing the app that names it, and keep the folders of every version still in use** — how: [pwa-deployment.md](../pwa-deployment.md).
+- Until a tile arrives, or without a connection, the softer one below it shows.
+- `art` is the picture. `front` holds handmade places alone, to lie over the route lines; only tiles with something in them exist.
 
 ## Rules
 
@@ -26,11 +35,13 @@ A slanted picture of the real ground along 380 and 316, baked into image tiles. 
 - Reanimated re-runs a style or reaction only for shared values named in its own body. Values read inside a helper worklet do not count.
 - A bus is never placed by the nearest point of the line alone: hairpins and the Kojori loop put two legs within 25 m. `findOnRoad` also asks which way it is heading (TTC's compass heading is good to about 10°) and where it was. Both axles stand on the line, so it turns with the bend.
 - The edge of the picture never shows while flying, and is hidden in clouds when the rider goes there.
-- A stop is one sign, big for the rider's stop and the one being looked at. It stands behind the road with a post tall enough for a bus to pull up in front; a small sign steps aside while a bus is at it. What stands lower on the picture is drawn over what is behind.
+- A stop is one sign with what stops there on its plate (a bus, a metro M, a cable car), big for the rider's stop and the one being looked at. It stands behind the road with a post tall enough for a bus to pull up in front; a small sign steps aside while a bus is at it. What stands lower on the picture is drawn over what is behind.
 - Everything random in `scene.js` is seeded by the thing's id or grid cell, never by drawing order. Otherwise neighbouring chunks disagree and seams show.
 - Landmarks are enlarged but stay where they really are.
-- The route line is baked too, one transparent layer per direction, with landmarks cut out so they stand in front of it. A changed TTC route needs a new bake.
-- Tiles overlap by two pixels on each side. Levels are 0.125, 0.25, 0.5 and 1 pixel per metre; the two sharpest exist only near routes and landmarks, and coarser tiles fill in elsewhere.
-- In the web app only the coarsest tiles are precached; `scripts/service-worker.js` keeps the others once seen.
+- Nothing about a route is baked except which tiles ship in the app. A changed TTC route needs no new bake; a new stop away from all others does, to look sharp.
+- Never use `world` from `world.json` inside a worklet: the whole object, with its 300 KB of heights, would be copied to the UI thread. Take the numbers out first.
+- Android gives an app GPU memory for about 12 screens of pixels (175 MB on a 1280×2856 phone), and a tile takes 2.4 MB of it however empty it is. One megabyte too many and everything is uploaded again on every frame: 150 ms instead of 17. So draw only tiles near the view, lie `front` tiles only over lines, crop an SVG to what it draws, and after adding a layer check `adb shell dumpsys gfxinfo com.whekin.kojoribus` (its `Texture` lines) while pinching.
+- Tiles overlap by two pixels on each side.
+- In the web app only the two coarsest levels are precached; `scripts/service-worker.js` keeps the others once seen, downloaded ones up to a limit.
 - A local release APK built over an older one can show an empty map: the expo-updates Gradle task does not notice new assets. Delete `android/app/build/generated/assets/createReleaseUpdatesResources` first (`bun release` does).
 - OpenStreetMap credit must stay visible on the picture.

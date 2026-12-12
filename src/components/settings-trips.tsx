@@ -9,6 +9,7 @@ import { useTransitCopy } from '@/transit/copy';
 import type { TransitCopyKey } from '@/transit/copy-values';
 import { useFavorites } from '@/transit/favorites';
 import {
+  isPlainBus,
   reverseTrip,
   tripRoutes,
   tripStopId,
@@ -107,13 +108,13 @@ export function SettingsTripsCard() {
             style={({ pressed }) => [styles.tripMain, pressed && { backgroundColor: colors.panel }]}>
             <View style={styles.badgeRow}>
               {routes.map(route => {
-                const color = routeColor(route.id, colors, trip);
+                const color = routeColor(route, colors, trip);
                 return (
                   <View
                     key={route.id}
                     style={[styles.badge, { borderColor: color, backgroundColor: alpha(color, '10') }]}>
-                    {route.mode !== 'BUS' ? (
-                      <MaterialCommunityIcons name={transitModeIcon(route.mode)} size={12} color={color} />
+                    {!isPlainBus(route) ? (
+                      <MaterialCommunityIcons name={transitModeIcon(route)} size={12} color={color} />
                     ) : null}
                     <Text style={[styles.badgeText, { color }]}>{route.shortName}</Text>
                   </View>

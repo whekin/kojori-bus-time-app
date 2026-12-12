@@ -582,7 +582,7 @@ function AnimatedVehicleMarker({ vehicle, isActive, reduceMotion, calloutOpen, o
           <View collapsable={false} style={styles.vehiclePinContent}>
             <View collapsable={false} style={styles.vehiclePinBusIconSlot}>
               <MaterialCommunityIcons
-                name={transitModeIcon(mode)}
+                name={transitModeIcon({ mode, shortName: line })}
                 size={busIconSize}
                 color="#FFFFFF"
                 style={styles.vehiclePinBusIcon}
@@ -609,7 +609,7 @@ function AnimatedVehicleMarker({ vehicle, isActive, reduceMotion, calloutOpen, o
       </GeoMarker>
       {calloutOpen ? (
         <GeoMarker coordinate={lngLat} anchor="bottom" offset={[0, -VEHICLE_PIN_CANVAS_SIZE / 2]} zIndex={35}>
-          <VehicleCallout mode={mode} accent={accent} title={title} subtitle={subtitle} />
+          <VehicleCallout route={{ mode, shortName: line }} accent={accent} title={title} subtitle={subtitle} />
         </GeoMarker>
       ) : null}
     </>
@@ -662,13 +662,13 @@ function useRouteLines({ routes, trip, colors, themeMode }: Pick<TripMapProps, '
     return {
       casing: drawOrder.flatMap(({ index }) => lineFor(splitPolylines.casing[index] ?? [], casingColor)),
       exclusive: drawOrder.flatMap(({ route, index }) =>
-        lineFor(splitPolylines.exclusive[index] ?? [], routeColor(route.boarding.route.id, colors, trip)),
+        lineFor(splitPolylines.exclusive[index] ?? [], routeColor(route.boarding.route, colors, trip)),
       ),
       // Round caps, not butt: consecutive stripes share an endpoint, and at a
       // bend two butt-capped strokes leave the outside of the turn uncovered.
       zebra: splitPolylines.sharedZebra.flatMap(segment => {
         const route = routes[segment.colorIndex];
-        return route ? lineFor(segment.coords, routeColor(route.boarding.route.id, colors, trip)) : [];
+        return route ? lineFor(segment.coords, routeColor(route.boarding.route, colors, trip)) : [];
       }),
     };
   }, [casingColor, colors, routes, splitPolylines, trip]);

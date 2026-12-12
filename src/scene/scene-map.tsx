@@ -34,33 +34,38 @@ import {
 } from './camera';
 import { SCENE_SIZE, type ScenePoint } from './projection';
 import { CLOUD_RIM, PROP_IMAGES } from './props.generated';
+import { lineInTile, linkInTile, tileBox } from './line-shapes';
+import { RouteLines } from './route-lines';
 import { SCENE_INK } from './scene-look';
+import type { SceneRoute } from './scene-trip';
 import {
   bakedLook,
+  DP_PER_PIXEL,
   levelFor,
   LEVELS,
+  levelsUnder,
   TILE_BLEED,
-  TILE_PIXELS,
+  TILE_DP,
   tilePixels,
   tilesFor,
   tileSource,
   tileSpan,
+  TOP_LEVEL,
   type SceneLayer,
   type SceneLook,
   type SceneRect,
   type TileRef,
 } from './tiles';
 
-/** Tiles are laid out at this size, about one image pixel per screen pixel, then scaled by the camera. */
-const TILE_DP = 256;
-const DP_PER_PIXEL = TILE_DP / TILE_PIXELS;
-const TOP = LEVELS.length - 1;
 /** Metres in one unit of the tile layer. */
-const UNIT = 1 / (LEVELS[TOP]! * DP_PER_PIXEL);
+const UNIT = 1 / (LEVELS[TOP_LEVEL]! * DP_PER_PIXEL);
 const IN_OUT = Easing.inOut(Easing.cubic);
 
-/** Tiles and markers this far outside the view are ready before they slide in, in dp. */
-const MARGIN = 100;
+/**
+ * Tiles and markers this far outside the view are ready before they slide in, in dp. Every tile on screen takes 2.4 MB of
+ * graphics memory. Android gives an app 48 bytes for each pixel of the screen; needing more, it uploads them all again on every frame.
+ */
+const MARGIN = 40;
 /** How far in from its edge clouds cover the picture, in metres. Flights stay clear of them. */
 const CLOUDY = { width: 420, height: 700 };
 /** Flying to a place from far out comes at least this close to its usual zoom, or it would stay a speck. */
@@ -86,7 +91,7 @@ export type SceneCamera = {
   /** dp per metre. */
   scale: SharedValue<number>;
 };
-/** What the camera sees, refreshed as it crosses into new tiles or zooms by a step. `scale` is rounded down to that step. */
+/** What the camera sees, in whole tiles, refreshed as it crosses into new ones or zooms by a step. `scale` is rounded down to that step. */
 export type SceneView = { rect: SceneRect; level: number; scale: number };
 export type Padding = { top: number; right: number; bottom: number; left: number };
 export type SceneMapHandle = {
@@ -99,10 +104,11 @@ export type SceneMapHandle = {
 type SceneMapProps = {
   ref?: Ref<SceneMapHandle>;
   look: SceneLook;
-  lines: SceneLayer[];
+  /** Lines drawn over the picture. */
+  routes: SceneRoute[];
   initial: ScenePoint;
   /** The usual zoom at a place, in dp per metre: closer in the city, wider in the hills. */
-  scaleAt: (x: number) => number;
+  scaleAt: (place: ScenePoint) => number;
   maxScale: number;
   /** Off while another tab is in front: the map then keeps only its coarsest tiles. */
   isActive: boolean;
@@ -116,7 +122,7 @@ type SceneMapProps = {
   onReady?: () => void;
   style?: StyleProp<ViewStyle>;
   testID?: string;
-  /** Stops and buses; see SceneMarker. `view` is the part of the world on screen, with a margin. */
+  /** Stops and buses; see SceneMarker. `view` covers at least the part of the world on screen. */
   children?: (camera: SceneCamera, view: SceneView | null) => React.ReactNode;
 };
 
@@ -157,14 +163,14 @@ const NO_TOUCH: Touch = {
  * each wait for their own minimum movement, so a quick pinch started out as a drag.
  */
 export function SceneMap({
-  ref, look, lines, initial, scaleAt, maxScale, isActive, wholeWorld = false, focus = 0.5, onTap, onExplore, onReady, style, testID, children,
+  ref, look, routes, initial, scaleAt, maxScale, isActive, wholeWorld = false, focus = 0.5, onTap, onExplore, onReady, style, testID, children,
 }: SceneMapProps) {
   const reduceMotion = useReducedMotion();
   const density = PixelRatio.get();
   const frame = useRef<React.ComponentRef<typeof View>>(null);
   const x = useSharedValue(initial.x);
   const y = useSharedValue(initial.y);
-  const scale = useSharedValue(scaleAt(initial.x));
+  const scale = useSharedValue(scaleAt(initial));
   const width = useSharedValue(0);
   const height = useSharedValue(0);
   const touch = useSharedValue<Touch>(NO_TOUCH);
@@ -257,12 +263,12 @@ export function SceneMap({
 
   function goTo(target: ScenePoint, reset: boolean) {
     'worklet';
-    const chosen = reset ? 1 : Math.max(scale.get() / scaleAt(x.get()), LEAST_ZOOM);
-    fly({ x: target.x, y: target.y, scale: scaleAt(target.x) * chosen });
+    const chosen = reset ? 1 : Math.max(scale.get() / scaleAt({ x: x.get(), y: y.get() }), LEAST_ZOOM);
+    fly({ x: target.x, y: target.y, scale: scaleAt(target) * chosen });
   }
   function goToAll(rect: SceneRect, padding: Padding) {
     'worklet';
-    fly(cameraFitting(rect, viewport(), padding, scaleAt((rect.left + rect.right) / 2)));
+    fly(cameraFitting(rect, viewport(), padding, scaleAt({ x: (rect.left + rect.right) / 2, y: (rect.top + rect.bottom) / 2 })));
   }
   useImperativeHandle(ref, () => ({
     flyTo(target, { reset = false } = {}) {
@@ -306,10 +312,12 @@ export function SceneMap({
       const step = Math.floor(Math.log2(at.scale) * 2);
       const from = worldAt(at, screen, -MARGIN, -MARGIN);
       const to = worldAt(at, screen, screen.width + MARGIN, screen.height + MARGIN);
-      const rect = { left: from.x, top: from.y, right: to.x, bottom: to.y };
+      // Whole tiles, so that nothing in sight is left out before the next ones come into view.
+      const [left, top, right, bottom] = [from.x, from.y, to.x, to.y].map(edge => Math.floor(edge / span));
       return {
-        rect, level, scale: 2 ** (step / 2),
-        key: [level, step, ...[rect.left, rect.top, rect.right, rect.bottom].map(edge => Math.floor(edge / span))].join(),
+        rect: { left: left! * span, top: top! * span, right: (right! + 1) * span - 1, bottom: (bottom! + 1) * span - 1 },
+        level, scale: 2 ** (step / 2),
+        key: [level, step, left, top, right, bottom].join(),
       };
     },
     (next, previous) => {
@@ -527,7 +535,7 @@ export function SceneMap({
         collapsable={false}
         {...(Platform.OS === 'web' ? { tabIndex: 0 as const } : null)}>
         <Animated.View style={[styles.world, worldStyle]} pointerEvents="none">
-          {laidOut ? <Tiles look={look} lines={lines} view={resting ? null : view} /> : null}
+          {laidOut ? <Tiles look={look} routes={routes} view={resting ? null : view} /> : null}
         </Animated.View>
         <Animated.View style={[styles.world, markersStyle]} pointerEvents="none">{children?.({ scale }, view)}</Animated.View>
       </View>
@@ -537,58 +545,84 @@ export function SceneMap({
 
 const WHOLE_WORLD: SceneRect = { left: 0, top: 0, right: SCENE_SIZE.width - 1, bottom: SCENE_SIZE.height - 1 };
 
-function Tiles({ look, lines, view }: {
+/** Whether the clouds may be in sight. */
+function nearEdge({ left, top, right, bottom }: SceneRect) {
+  return left < CLOUDY.width || top < CLOUDY.height || right > SCENE_SIZE.width - CLOUDY.width || bottom > SCENE_SIZE.height - CLOUDY.height;
+}
+
+function Tiles({ look, routes, view }: {
   look: SceneLook;
-  lines: SceneLayer[];
+  routes: SceneRoute[];
   view: SceneView | null;
 }) {
   const baked = bakedLook(look);
   const has = (key: string) => tileSource(baked, 'art', key) != null;
   // The whole world at its coarsest always lies underneath, so a fast fling
-  // shows a soft picture instead of holes. The level below the current one
-  // stays for the same reason while its sharper tiles load.
-  const tiles = new Map<string, TileRef>();
-  for (const tile of tilesFor(WHOLE_WORLD, 0, has)) tiles.set(tile.key, tile);
-  if (view) {
-    for (let level = Math.max(0, view.level - 1); level <= view.level; level++) {
-      for (const tile of tilesFor(view.rect, level, has)) tiles.set(tile.key, tile);
-    }
+  // shows a soft picture instead of holes.
+  const tiles = new Map(tilesFor(WHOLE_WORLD, 0, has).map(tile => [tile.key, tile]));
+  for (const level of view ? levelsUnder(view.level) : []) {
+    for (const tile of tilesFor(view!.rect, level, has)) tiles.set(tile.key, tile);
   }
-  const layers: SceneLayer[] = ['art', ...lines];
+  // Handmade places rise in front of the lines that pass behind them, so they are needed only where one does.
+  const raised = view ? tilesFor(view.rect, view.level, has).filter(tile => tileSource(baked, 'front', tile.key) != null
+    && routes.some(({ road, link }) => (road && lineInTile(road, tile.level, tileBox(tile)).length) || linkInTile(link, tile.level, tileBox(tile)))) : [];
   return (
     <>
-      {LEVELS.map((pixels, level) => (
-        <View key={level} style={[styles.world, { transform: [{ scale: LEVELS[TOP]! / pixels }] }]}>
-          {layers.map(layer => [...tiles.values()].filter(tile => tile.level === level).map(tile => (
-            <Tile key={`${baked}/${layer}/${tile.key}`} look={baked} layer={layer} tile={tile} />
-          )))}
-        </View>
-      ))}
+      <TileLevels look={baked} layer="art" tiles={[...tiles.values()]} />
+      {view && routes.length ? <RouteLines look={look} routes={routes} level={view.level} rect={view.rect} /> : null}
+      {raised.length ? <TileLevels look={baked} layer="front" tiles={raised} /> : null}
       {/* The picture ends in clouds, not in a straight edge. */}
-      <Image
-        source={PROP_IMAGES[`${baked}-clouds`]}
-        accessible={false}
-        alt=""
-        cachePolicy="memory"
-        contentFit="fill"
-        style={styles.clouds}
-      />
+      {!view || nearEdge(view.rect) ? (
+        <Image
+          source={PROP_IMAGES[`${baked}-clouds`]}
+          accessible={false}
+          alt=""
+          cachePolicy="memory"
+          contentFit="fill"
+          style={styles.clouds}
+        />
+      ) : null}
     </>
   );
 }
 
+/** Tiles of one layer, the sharper levels over the coarser ones. */
+function TileLevels({ look, layer, tiles }: { look: SceneLook; layer: SceneLayer; tiles: TileRef[] }) {
+  return LEVELS.map((pixels, level) => (
+    <View key={level} style={[styles.world, { transform: [{ scale: LEVELS[TOP_LEVEL]! / pixels }] }]}>
+      {tiles.filter(tile => tile.level === level).map(tile => (
+        <Tile key={`${look}/${tile.key}`} look={look} layer={layer} tile={tile} />
+      ))}
+    </View>
+  ));
+}
+
+/** A tile that could not be downloaded is asked for again after this long, then twice as long, and so on. */
+const RETRY_MS = 4_000;
+const LONGEST_RETRY_MS = 120_000;
+
 const Tile = React.memo(function Tile({ look, layer, tile }: { look: SceneLook; layer: SceneLayer; tile: TileRef }) {
+  const [attempt, setAttempt] = useState({ count: 0, failed: false });
+  useEffect(() => {
+    if (!attempt.failed) return;
+    const wait = Math.min(RETRY_MS * 2 ** attempt.count, LONGEST_RETRY_MS);
+    const timer = setTimeout(() => setAttempt({ count: attempt.count + 1, failed: false }), wait);
+    return () => clearTimeout(timer);
+  }, [attempt]);
   const source = tileSource(look, layer, tile.key);
   if (source == null) return null;
   const { width, height } = tilePixels(tile);
+  const online = typeof source === 'object';
   return (
     <Image
+      key={attempt.count}
       source={source}
       accessible={false}
       alt=""
-      cachePolicy="memory"
+      cachePolicy={online ? 'memory-disk' : 'memory'}
       contentFit="fill"
       transition={layer === 'art' ? 140 : 0}
+      onError={online ? () => setAttempt(({ count }) => ({ count, failed: true })) : undefined}
       style={{
         position: 'absolute',
         left: tile.column * TILE_DP - TILE_BLEED * DP_PER_PIXEL,

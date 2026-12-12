@@ -2,9 +2,9 @@ import { useEffect, useEffectEvent, useRef } from "react";
 import { useQueryClient } from "@tanstack/react-query";
 import { AppState, Platform } from "react-native";
 
-import { getAppColors } from "@/constants/theme";
+import { HILLSIDE } from "@/constants/theme";
 import { useI18n } from "@/hooks/use-i18n";
-import { useSettings } from "@/hooks/use-settings";
+import { SCENE_INK, sceneLookFor } from "@/scene/scene-look";
 import type { SchedulePeriod } from "@/services/ttc";
 import { scheduleQuery } from "@/transit/data";
 import { useFavorites } from "@/transit/favorites";
@@ -14,7 +14,6 @@ import KojoriWidget from "../../modules/kojori-widget";
 
 /** Both native platforms render the same offline favorite snapshots. */
 export function WidgetSync() {
-  const { settings } = useSettings();
   const { state, isLoaded } = useFavorites();
   const { resolvedLanguage } = useI18n();
   const client = useQueryClient();
@@ -34,8 +33,11 @@ export function WidgetSync() {
       );
     }
     const colors = (mode: "dark" | "light") => {
-      const c = getAppColors(settings.paletteId, mode);
-      return [c.route380, c.route316, c.map, c.primary];
+      const c = HILLSIDE[mode];
+      return {
+        text: [c.route380, c.route316, c.route3, c.route4],
+        fills: SCENE_INK[sceneLookFor(mode)].tags,
+      };
     };
     // Widgets follow the stop the rider currently boards at for each trip.
     const snapshot = buildFavoritesWidget(
@@ -94,6 +96,6 @@ export function WidgetSync() {
       unsubscribe();
       subscription.remove();
     };
-  }, [client, isLoaded, state.favorites, resolvedLanguage, settings.paletteId]);
+  }, [client, isLoaded, state.favorites, resolvedLanguage]);
   return null;
 }
