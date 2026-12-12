@@ -2,10 +2,10 @@ import AsyncStorage from '@react-native-async-storage/async-storage';
 import React, { createContext, useCallback, useContext, useEffect, useState } from 'react';
 
 import {
-  DEFAULT_APP_PALETTE,
+  DEFAULT_APP_COLOR_SOURCE,
   DEFAULT_APP_THEME_MODE,
-  isAppPaletteId,
-  type AppPaletteId,
+  isAppColorSource,
+  type AppColorSource,
   type AppThemeMode,
 } from '@/constants/theme';
 import {
@@ -47,8 +47,8 @@ export interface Settings {
   widgetTbilisiStopId: string;
   /** Legacy direction retained to migrate version-2 stop settings. */
   sharedDirection: SharedDirection;
-  /** Selected visual palette for chrome + route accents */
-  paletteId: AppPaletteId;
+  /** Gzaap's own colours, or the phone's Material You (Android 12+) */
+  colorSource: AppColorSource;
   /** Light, dark, or follow system */
   themeMode: AppThemeMode;
   /** Reveal hidden debug controls in Settings */
@@ -73,7 +73,7 @@ const DEFAULTS: Settings = {
   widgetKojoriStopId: DEFAULT_KOJORI_STOP_ID,
   widgetTbilisiStopId: DEFAULT_TBILISI_STOP_ID,
   sharedDirection: 'toKojori',
-  paletteId: DEFAULT_APP_PALETTE,
+  colorSource: DEFAULT_APP_COLOR_SOURCE,
   themeMode: DEFAULT_APP_THEME_MODE,
   debugOptionsUnlocked: false,
   cancelledBusDemo: false,
@@ -129,11 +129,13 @@ export function SettingsProvider({ children }: { children: React.ReactNode }) {
           enableSmartDirection: _legacySmart,
           skipStartScreen: _legacySkip,
           hasSeenSmartDirectionPrompt: _legacyPrompt,
+          // The four palettes before Gzaap 2.0.
+          paletteId: _legacyPalette,
           ...rest
         } = parsed;
         const launchBehavior = migrateLaunchBehavior(parsed);
-        const paletteId = isAppPaletteId(rest.paletteId) ? rest.paletteId : DEFAULT_APP_PALETTE;
-        setSettings({ ...DEFAULTS, ...(rest as Partial<Settings>), launchBehavior, paletteId });
+        const colorSource = isAppColorSource(rest.colorSource) ? rest.colorSource : DEFAULT_APP_COLOR_SOURCE;
+        setSettings({ ...DEFAULTS, ...(rest as Partial<Settings>), launchBehavior, colorSource });
       })
       .catch(() => { })
       .finally(() => setIsLoaded(true));

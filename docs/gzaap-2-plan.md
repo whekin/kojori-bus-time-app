@@ -10,6 +10,7 @@ The artwork style is approved (2026-12-12): real map data rendered as a flat-sha
 - **Our map for every route** (2026-12-12): the picture covers all TTC stops. Only a trip with a stop off the picture would get the street map.
 - Most of the sharp tiles are not in the app: it downloads them from gzaap.whekin.dev/map, next to the web app (2026-12-12). The whole city in softer detail, and 380/316 in full detail, ship inside.
 - One look replaces the four palettes: light, dark (evening) and New Year.
+- **Material You** (2026-12-13): on Android 12+ the rider can pick "Phone" colours in Settings. Backgrounds, cards, borders, text and the accent come from the wallpaper; the map, route, live, warning and error colours stay ours. Off by default.
 - **The Map tab shows the same illustrated world.** Riders who need directions get a button that opens the stop in Google Maps.
 - **Landmarks stay at their true positions.** Far ones (Azeula, Udzo, the TV tower) are small discoveries for whoever scrolls there.
 - No more HTML demos. Iterate in the app; judge artwork from rendered stills.
@@ -48,7 +49,7 @@ Positions from OpenStreetMap; handmade models in `scripts/miniature/landmarks.js
 3. **Departures redesign.** Stop, next bus, "stops away" and later buses around the scene. All existing states keep working: first stop, no live data, not confirmed, last bus, next day, offline, large text, three languages, tablet and desktop. Built; open: `couldArriveIn` against real buses on busy routes.
 4. **Stop names.** Landmark names in English, Georgian and Russian, starting from `src/constants/curated-stops.ts`; renaming; names shown in the timetable, map and widgets.
 5. **Full artwork.** The whole route, evening version, New Year version. `SCENE_INK.winter` still has green at index 2; minibuses need blue there.
-6. **Rest of the app.** Start screen, timetable, map, settings, tab bar and widgets in the new look; remove the old palettes. The new logo is in (icons, splash, start screen, website); the website's share picture `site/img/og.png` and its colours are still old. Android widget: the trip's pill should wear the colour of its first route (it is always the first colour now), its picker preview still has the old colours, and after the phone switches between day and night the text keeps the old theme's colours until the next minute's refresh.
+6. **Rest of the app.** Start screen, timetable, map, settings, tab bar and widgets in the new look. The old palettes are gone. The new logo is in (icons, splash, start screen, website); the website's share picture `site/img/og.png` and its colours are still old. Android widget: the trip's pill should wear the colour of its first route (it is always the first colour now), its picker preview still has the old colours, and after the phone switches between day and night the text keeps the old theme's colours until the next minute's refresh.
 7. **Release.** Device checks, store screenshots and texts, changelog, `bun release`.
 
 ## Risks

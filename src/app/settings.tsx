@@ -19,7 +19,6 @@ import {
   Text,
   View,
 } from 'react-native';
-import { Carousel, type CarouselRef } from 'react-native-reanimated-carousel';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { BAKED_AT } from '@/assets/ttc-baked';
@@ -28,14 +27,11 @@ import { SettingsSwitch } from '@/components/settings-switch';
 import { SettingsTripsCard, useTripCountLabel } from '@/components/settings-trips';
 import {
   alpha,
-  APP_PALETTES,
   MaxContentWidth,
-  getAppColors,
   type AppColors,
-  type AppPaletteId,
-  type AppThemeMode,
+  type AppColorSource,
 } from '@/constants/theme';
-import { useAppColors, useResolvedAppThemeMode } from '@/hooks/use-app-colors';
+import { useAppColors, useDevicePalettesOrNull, useResolvedAppThemeMode } from '@/hooks/use-app-colors';
 import { useI18n, type TranslationKey } from '@/hooks/use-i18n';
 import { useBottomTabInset, useScreenSize } from '@/hooks/use-layout';
 import { useLocation, type LocationErrorCode } from '@/hooks/use-location';
@@ -88,9 +84,6 @@ const EASTER_EGG_MESSAGES: TranslationKey[] = [
   'settingsEasterEgg4',
   'settingsEasterEgg5',
 ];
-const PALETTE_IDS = Object.keys(APP_PALETTES) as AppPaletteId[];
-const PALETTE_CARD_WIDTH = 250;
-const PALETTE_CARD_GAP = 12;
 const TTC_DATASETS: {
   value: TtcOfflineDataset;
   labelKey: TranslationKey;
@@ -103,12 +96,6 @@ const TTC_DATASETS: {
   { value: 'routeStops', labelKey: 'settingsDatasetStops', captionKey: 'settingsDatasetStopsNote', requestsKey: 'settingsDatasetFourSlowRequests', syncTitleKey: 'settingsSyncDatasetRouteStops', accent: 'route316' },
   { value: 'polylines', labelKey: 'settingsDatasetPolylines', captionKey: 'settingsDatasetPolylinesNote', requestsKey: 'settingsDatasetFourSlowRequests', syncTitleKey: 'settingsSyncDatasetPolylines', accent: 'primary' },
 ];
-const PALETTE_TRANSLATION_KEYS: Record<AppPaletteId, { name: TranslationKey; tagline: TranslationKey }> = {
-  sorbetStatic: { name: 'paletteSorbetStaticName', tagline: 'paletteSorbetStaticTagline' },
-  midnightFig: { name: 'paletteMidnightFigName', tagline: 'paletteMidnightFigTagline' },
-  brakeDust: { name: 'paletteBrakeDustName', tagline: 'paletteBrakeDustTagline' },
-  woodlandParty: { name: 'paletteWoodlandPartyName', tagline: 'paletteWoodlandPartyTagline' },
-};
 const LEGAL_BASE_URL = 'https://github.com/whekin/kojori-bus-time-app/blob/main/release/google-play';
 const LEGAL_URLS = {
   privacyPolicy: Constants.expoConfig?.extra?.legal?.privacyPolicyUrl ?? `${LEGAL_BASE_URL}/privacy-policy.md`,
@@ -648,123 +635,16 @@ function DataRefreshCard({
   );
 }
 
-function PaletteCard({
-  paletteId,
-  selected,
-  resolvedMode,
-  onSelect,
-}: {
-  paletteId: AppPaletteId;
-  selected: boolean;
-  resolvedMode: 'light' | 'dark';
-  onSelect: (paletteId: AppPaletteId) => void;
-}) {
-  const { colors, styles } = useStyles();
-  const { t } = useI18n();
-  const previewPalette = getAppColors(paletteId, resolvedMode);
-  const copyKeys = PALETTE_TRANSLATION_KEYS[paletteId];
-  const mutedPreviewRoute380 = alpha(previewPalette.route380, '66');
-  const mutedPreviewRoute316 = alpha(previewPalette.route316, '5A');
-  const mutedPreviewChipBorder = alpha(previewPalette.primary, '3A');
-  const mutedPreviewChipFill = alpha(colors.surfaceHigh, 'AA');
-  const cardBackground = selected ? previewPalette.surface : colors.surface;
-  const cardBorder = selected ? previewPalette.primary : colors.border;
-  const cardShadow = selected ? previewPalette.primary : colors.borderStrong;
-  const glowOpacity = selected ? 1 : 0.08;
-  const previewBackground = selected ? previewPalette.bg : colors.panel;
-  const previewBorder = selected ? previewPalette.border : colors.border;
-  const previewTopBackground = selected ? previewPalette.panelHigh : colors.surfaceHigh;
-  const previewRoute380 = selected ? previewPalette.route380 : mutedPreviewRoute380;
-  const previewRoute316 = selected ? previewPalette.route316 : mutedPreviewRoute316;
-  const previewChipBorder = selected ? alpha(previewPalette.primary, '55') : mutedPreviewChipBorder;
-  const previewChipFill = selected ? alpha(previewPalette.primary, '14') : mutedPreviewChipFill;
-  const nameColor = selected ? previewPalette.text : colors.text;
-  const taglineColor = selected ? previewPalette.textDim : colors.textDim;
-
-  return (
-    <Pressable
-      accessibilityRole="button"
-      accessibilityLabel={t(copyKeys.name)}
-      accessibilityState={{ selected }}
-      onPress={() => onSelect(paletteId)}>
-      <View
-        style={[
-          styles.paletteCard,
-          {
-            backgroundColor: cardBackground,
-            borderColor: cardBorder,
-            shadowColor: cardShadow,
-            shadowOpacity: selected ? 0.18 : 0.08,
-            transform: [{ translateY: selected ? -2 : 0 }, { scale: selected ? 1 : 0.97 }],
-          },
-        ]}>
-        <View
-          style={[
-            styles.paletteGlow,
-            {
-              backgroundColor: alpha(previewPalette.primary, '22'),
-              opacity: glowOpacity,
-            },
-          ]}
-        />
-        <View
-          style={[
-            styles.paletteGlowSecondary,
-            {
-              backgroundColor: alpha(previewPalette.route380, '18'),
-              opacity: glowOpacity,
-            },
-          ]}
-        />
-
-        <View style={[styles.palettePreview, { backgroundColor: previewBackground, borderColor: previewBorder }]}>
-          <View style={[styles.palettePreviewTop, { backgroundColor: previewTopBackground }]} />
-          <View style={[styles.palettePreviewAccent, { backgroundColor: previewRoute380 }]} />
-          <View style={[styles.palettePreviewAccentAlt, { backgroundColor: previewRoute316 }]} />
-          <View style={[styles.palettePreviewChip, { backgroundColor: previewChipFill, borderColor: previewChipBorder }]} />
-        </View>
-
-        <View style={styles.paletteMeta}>
-          <View style={styles.paletteHeaderRow}>
-            <Text
-              style={[styles.paletteName, { color: nameColor, fontFamily: DISPLAY }]}
-              numberOfLines={1}
-              adjustsFontSizeToFit
-              minimumFontScale={0.78}>
-              {t(copyKeys.name)}
-            </Text>
-            {selected ? (
-              <Text
-                style={[styles.paletteSelected, { color: previewPalette.primary }]}
-                numberOfLines={1}
-                adjustsFontSizeToFit
-                minimumFontScale={0.72}>
-                {t('commonSelected')}
-              </Text>
-            ) : null}
-          </View>
-          <Text style={[styles.paletteTagline, { color: taglineColor }]}>{t(copyKeys.tagline)}</Text>
-          <View style={styles.paletteSwatches}>
-            <View style={[styles.paletteSwatch, { backgroundColor: previewPalette.primary }]} />
-            <View style={[styles.paletteSwatch, { backgroundColor: previewPalette.route380 }]} />
-            <View style={[styles.paletteSwatch, { backgroundColor: previewPalette.route316 }]} />
-          </View>
-        </View>
-      </View>
-    </Pressable>
-  );
-}
-
-function ThemeModeCard({
+function ThemeModeCard<T extends string>({
   option,
   selected,
   colors,
   onSelect,
 }: {
-  option: { value: AppThemeMode; label: string; caption: string };
+  option: { value: T; label: string; caption: string };
   selected: boolean;
   colors: AppColors;
-  onSelect: (value: AppThemeMode) => void;
+  onSelect: (value: T) => void;
 }) {
   const { styles } = useStyles();
   const selectedBackground = alpha(colors.primary, '14');
@@ -856,23 +736,18 @@ export default function SettingsScreen({ isActive = true, onSubmenuChange }: {
   } = useLocation(isActive && settings.launchBehavior === 'smart');
   const [easterEggTaps, setEasterEggTaps] = useState(0);
   const [refreshingDataset, setRefreshingDataset] = useState<TtcRefreshTarget | null>(null);
-  const [selectedPaletteId, setSelectedPaletteId] = useState(settings.paletteId);
+  const [selectedColorSource, setSelectedColorSource] = useState(settings.colorSource);
+  // Only phones with Material You (Android 12+) can lend the app their colours.
+  const canUseDeviceColors = useDevicePalettesOrNull() !== null;
   const [selectedThemeMode, setSelectedThemeMode] = useState(settings.themeMode);
   const easterEggTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const appearanceUpdateTimeoutRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const appearanceUpdateHandleRef = useRef<{ cancel: () => void } | null>(null);
-  const pendingAppearancePatchRef = useRef<Partial<Pick<typeof settings, 'paletteId' | 'themeMode'>>>({});
+  const pendingAppearancePatchRef = useRef<Partial<Pick<typeof settings, 'colorSource' | 'themeMode'>>>({});
   const weeklyRefreshStartedRef = useRef(false);
   const settingsScrollRef = useRef<React.ComponentRef<typeof ScrollView>>(null);
   const pendingScrollTargetRef = useRef<SettingsScrollTarget | null>(null);
   const languageSectionYRef = useRef<number | null>(null);
-  const paletteCarouselRef = useRef<CarouselRef>(null);
-  const paletteIndex = Math.max(0, PALETTE_IDS.indexOf(selectedPaletteId));
-  const paletteDragActiveRef = useRef(false);
-  const paletteDragStartIndexRef = useRef(paletteIndex);
-  const palettePreviewIndexRef = useRef(paletteIndex);
-  const paletteProgrammaticIndexRef = useRef<number | null>(null);
-  const paletteCarouselWidth = Math.min(windowWidth, PALETTE_CARD_WIDTH + 64);
 
   const [legalModal, setLegalModal] = useState<LegalDocument | null>(null);
   const [legalContent, setLegalContent] = useState<Record<LegalDocument, string>>({
@@ -899,7 +774,7 @@ export default function SettingsScreen({ isActive = true, onSubmenuChange }: {
     }
   }
 
-  function scheduleAppearanceUpdate(patch: Partial<Pick<typeof settings, 'paletteId' | 'themeMode'>>) {
+  function scheduleAppearanceUpdate(patch: Partial<Pick<typeof settings, 'colorSource' | 'themeMode'>>) {
     pendingAppearancePatchRef.current = {
       ...pendingAppearancePatchRef.current,
       ...patch,
@@ -984,21 +859,12 @@ export default function SettingsScreen({ isActive = true, onSubmenuChange }: {
   );
 
   useEffect(() => {
-    setSelectedPaletteId(settings.paletteId);
-  }, [settings.paletteId]);
+    setSelectedColorSource(settings.colorSource);
+  }, [settings.colorSource]);
 
   useEffect(() => {
     setSelectedThemeMode(settings.themeMode);
   }, [settings.themeMode]);
-
-  useEffect(() => {
-    palettePreviewIndexRef.current = paletteIndex;
-  }, [paletteIndex]);
-
-  useEffect(() => {
-    if (paletteDragActiveRef.current) return;
-    paletteCarouselRef.current?.scrollTo({ index: paletteIndex, animated: true });
-  }, [paletteIndex]);
 
   useEffect(() => {
     if (!isActive) return;
@@ -1185,6 +1051,10 @@ export default function SettingsScreen({ isActive = true, onSubmenuChange }: {
     { value: 'light' as const, label: t('settingsThemeLightShort'), caption: t('settingsThemeAlwaysBright') },
     { value: 'dark' as const, label: t('settingsThemeDarkShort'), caption: t('settingsThemeAlwaysMoody') },
   ];
+  const colorSourceOptions: { value: AppColorSource; label: string; caption: string }[] = [
+    { value: 'gzaap', label: 'Gzaap', caption: t('settingsColorsGzaapNote') },
+    { value: 'device', label: t('settingsColorsDevice'), caption: t('settingsColorsDeviceNote') },
+  ];
   const launchBehaviorOptions = [
     { value: 'ask' as const, label: copy('settingsLaunchChooser'), caption: copy('settingsLaunchChooserNote') },
     { value: 'smart' as const, label: copy('settingsLaunchNearest'), caption: copy('settingsLaunchNearestNote') },
@@ -1200,7 +1070,9 @@ export default function SettingsScreen({ isActive = true, onSubmenuChange }: {
   ];
   const activeLanguageLabel = languageOptions.find(option => option.value === resolvedLanguage)?.label ?? t('commonEnglish');
   const activeLanguageDetail = settings.language === 'system' ? t('commonSystem') : t('settingsPinnedLanguage');
-  const activePaletteLabel = t(PALETTE_TRANSLATION_KEYS[selectedPaletteId].name);
+  const activeColorsLabel = canUseDeviceColors
+    ? colorSourceOptions.find(option => option.value === selectedColorSource)?.label ?? 'Gzaap'
+    : null;
   const activeThemeLabel = selectedThemeMode === 'system'
     ? t('settingsThemeSystemShort')
     : selectedThemeMode === 'light'
@@ -1213,22 +1085,6 @@ export default function SettingsScreen({ isActive = true, onSubmenuChange }: {
     value: formatLastSync(offlineStatus.lastSyncAt, t, resolvedLanguage),
   });
   const locationErrorLabel = locationError ? formatLocationError(locationError, t) : null;
-  const selectPalette = (nextPaletteId: AppPaletteId, animated = true) => {
-    const nextIndex = PALETTE_IDS.indexOf(nextPaletteId);
-    if (nextIndex < 0) return;
-
-    paletteDragActiveRef.current = false;
-    paletteDragStartIndexRef.current = nextIndex;
-    palettePreviewIndexRef.current = nextIndex;
-    paletteProgrammaticIndexRef.current = nextIndex;
-    setSelectedPaletteId(nextPaletteId);
-
-    if (nextPaletteId !== settings.paletteId) {
-      scheduleAppearanceUpdate({ paletteId: nextPaletteId });
-    }
-
-    paletteCarouselRef.current?.scrollTo({ index: nextIndex, animated });
-  };
   const sectionTitles: Record<SettingsSection, string> = {
     commute: copy('tripsSectionTitle'),
     appearance: t('settingsSectionAppearance'),
@@ -1360,8 +1216,8 @@ export default function SettingsScreen({ isActive = true, onSubmenuChange }: {
                 section: 'appearance',
                 icon: 'palette-outline',
                 title: t('settingsSectionAppearance'),
-                value: activePaletteLabel,
-                detail: activeThemeLabel,
+                value: activeThemeLabel,
+                detail: activeColorsLabel ?? t('settingsColorModeNote'),
                 accentColor: colors.primary,
               })}
               {renderSummaryAction({
@@ -1394,11 +1250,7 @@ export default function SettingsScreen({ isActive = true, onSubmenuChange }: {
                 section: 'appearance',
                 title: t('settingsSectionAppearance'),
                 note: t('settingsSectionAppearanceNote'),
-                summary: t('settingsSectionAppearanceSummary', {
-                  palette: activePaletteLabel,
-                  mode: activeThemeLabel,
-                  language: activeLanguageLabel,
-                }),
+                summary: [activeColorsLabel, activeThemeLabel, activeLanguageLabel].filter(Boolean).join(' · '),
                 accentColor: colors.primary,
               })}
               {Platform.OS !== 'web' ? renderSectionCard({
@@ -1431,141 +1283,30 @@ export default function SettingsScreen({ isActive = true, onSubmenuChange }: {
 
         {activeSection === 'appearance' ? (
           <>
-        <View style={styles.paletteHero}>
-          <Text style={styles.paletteEyebrow}>{t('settingsLookFeel')}</Text>
-          <Text style={styles.paletteHeadline}>{t('settingsPaletteHeadline')}</Text>
-          <Text style={styles.paletteBody}>
-            {t('settingsPaletteBody')}
-          </Text>
-        </View>
-
-        <View style={styles.paletteCarouselWrap}>
-          <Carousel
-            ref={paletteCarouselRef}
-            loop={false}
-            itemSize={paletteCarouselWidth}
-            data={PALETTE_IDS}
-            defaultIndex={paletteIndex}
-            snapMode="page"
-            overscrollEnabled={false}
-            style={[styles.paletteCarousel, { width: paletteCarouselWidth, height: 230 }]}
-            onConfigurePanGesture={gesture => {
-              gesture.activeOffsetX([-14, 14]);
-            }}
-            layout={{
-              type: 'parallax',
-              scale: 0.92,
-              offset: 84,
-              adjacentScale: 0.8,
-            }}
-            onScrollStart={() => {
-              if (paletteProgrammaticIndexRef.current !== null) {
-                paletteDragActiveRef.current = false;
-                paletteDragStartIndexRef.current = paletteProgrammaticIndexRef.current;
-                palettePreviewIndexRef.current = paletteProgrammaticIndexRef.current;
-                return;
-              }
-
-              paletteDragActiveRef.current = true;
-              paletteDragStartIndexRef.current = paletteIndex;
-              palettePreviewIndexRef.current = paletteIndex;
-            }}
-            onProgressChange={absoluteProgress => {
-              if (!paletteDragActiveRef.current) return;
-
-              const startIndex = paletteDragStartIndexRef.current;
-              const delta = absoluteProgress - startIndex;
-              const nextIndex = Math.max(
-                0,
-                Math.min(
-                  PALETTE_IDS.length - 1,
-                  delta >= 0.28
-                    ? startIndex + 1
-                    : delta <= -0.28
-                      ? startIndex - 1
-                      : startIndex,
-                ),
-              );
-
-              if (nextIndex === palettePreviewIndexRef.current) return;
-
-              palettePreviewIndexRef.current = nextIndex;
-            }}
-            onSnapToItem={index => {
-              if (paletteProgrammaticIndexRef.current !== null) {
-                const nextIndex = paletteProgrammaticIndexRef.current;
-                paletteProgrammaticIndexRef.current = null;
-                paletteDragActiveRef.current = false;
-                paletteDragStartIndexRef.current = nextIndex;
-                palettePreviewIndexRef.current = nextIndex;
-
-                const nextPaletteId = PALETTE_IDS[nextIndex];
-                if (nextPaletteId && nextPaletteId !== settings.paletteId) {
-                  setSelectedPaletteId(nextPaletteId);
-                  scheduleAppearanceUpdate({ paletteId: nextPaletteId });
-                }
-                return;
-              }
-
-              const shouldHonorPreview = palettePreviewIndexRef.current !== paletteDragStartIndexRef.current;
-              const nextIndex = shouldHonorPreview ? palettePreviewIndexRef.current : index;
-              paletteDragActiveRef.current = false;
-              paletteDragStartIndexRef.current = nextIndex;
-              palettePreviewIndexRef.current = nextIndex;
-              if (nextIndex !== index) {
-                paletteCarouselRef.current?.scrollTo({ index: nextIndex, animated: true });
-              }
-              const nextPaletteId = PALETTE_IDS[nextIndex];
-              if (nextPaletteId && nextPaletteId !== settings.paletteId) {
-                setSelectedPaletteId(nextPaletteId);
-                scheduleAppearanceUpdate({ paletteId: nextPaletteId });
-              }
-            }}
-            renderItem={({ item: paletteId, index }) => (
-              <View
-                style={[
-                  styles.paletteSlide,
-                  { width: paletteCarouselWidth },
-                ]}>
-                <PaletteCard
-                  paletteId={paletteId}
-                  selected={selectedPaletteId === paletteId}
-                  resolvedMode={resolvedThemeMode}
-                  onSelect={nextPaletteId => {
-                    selectPalette(nextPaletteId);
-                  }}
-                />
+        {canUseDeviceColors ? (
+          <>
+            <View style={styles.sectionMeta}>
+              <Text style={styles.sectionHeader}>{t('settingsColors')}</Text>
+              <Text style={styles.sectionNote}>{t('settingsColorsNote')}</Text>
+            </View>
+            <View style={styles.card}>
+              <View style={styles.themeModeRow}>
+                {colorSourceOptions.map(option => (
+                  <ThemeModeCard
+                    key={option.value}
+                    option={option}
+                    selected={selectedColorSource === option.value}
+                    colors={colors}
+                    onSelect={value => {
+                      setSelectedColorSource(value);
+                      scheduleAppearanceUpdate({ colorSource: value });
+                    }}
+                  />
+                ))}
               </View>
-            )}
-          />
-          <View style={styles.paletteDots}>
-            {PALETTE_IDS.map((paletteId) => {
-              const selected = paletteId === selectedPaletteId;
-              const dotPalette = getAppColors(paletteId, resolvedThemeMode);
-
-              return (
-                <Pressable
-                  key={paletteId}
-                  accessibilityRole="button"
-                  accessibilityLabel={t(PALETTE_TRANSLATION_KEYS[paletteId].name)}
-                  accessibilityState={{ selected }}
-                  hitSlop={8}
-                  onPress={() => {
-                    selectPalette(paletteId);
-                  }}
-                  style={[
-                    styles.paletteDot,
-                    {
-                      width: selected ? 26 : 8,
-                      backgroundColor: selected ? dotPalette.primary : colors.borderStrong,
-                      opacity: selected ? 1 : 0.62,
-                    },
-                  ]}
-                />
-              );
-            })}
-          </View>
-        </View>
+            </View>
+          </>
+        ) : null}
 
         <View style={styles.sectionMeta}>
           <Text style={styles.sectionHeader}>{t('settingsColorMode')}</Text>
@@ -2288,79 +2029,6 @@ function createStyles(C: AppColors) {
       alignSelf: 'center',
     },
 
-    paletteHero: { marginTop: 22, marginBottom: 16, gap: 6 },
-    paletteEyebrow: { color: C.primary, fontSize: 10, fontWeight: '800', letterSpacing: 2.8 },
-    paletteHeadline: { color: C.text, fontSize: 26, fontWeight: '700', letterSpacing: -0.7 },
-    paletteBody: { color: C.textDim, fontSize: 13, lineHeight: 18, maxWidth: 320 },
-    paletteCarouselWrap: { marginHorizontal: -20, marginBottom: 4, alignItems: 'center' },
-    paletteCarousel: { overflow: 'visible' },
-    paletteSlide: {
-      paddingTop: 8,
-      paddingBottom: 14,
-      alignItems: 'center',
-      justifyContent: 'center',
-    },
-    paletteDots: {
-      flexDirection: 'row',
-      alignItems: 'center',
-      justifyContent: 'center',
-      gap: 8,
-      marginTop: -2,
-      marginBottom: 6,
-    },
-    paletteDot: {
-      height: 8,
-      borderRadius: 999,
-    },
-    paletteCard: {
-      width: PALETTE_CARD_WIDTH,
-      minHeight: 206,
-      borderRadius: 24,
-      borderWidth: 1,
-      padding: 16,
-      overflow: 'visible',
-      justifyContent: 'space-between',
-      shadowOpacity: 0.22,
-      shadowRadius: 18,
-      shadowOffset: { width: 0, height: 12 },
-      elevation: 10,
-      marginHorizontal: PALETTE_CARD_GAP / 2,
-    },
-    paletteGlow: {
-      position: 'absolute',
-      width: 150,
-      height: 150,
-      borderRadius: 999,
-      top: -38,
-      right: -28,
-    },
-    paletteGlowSecondary: {
-      position: 'absolute',
-      width: 110,
-      height: 110,
-      borderRadius: 999,
-      bottom: 22,
-      left: -22,
-    },
-    palettePreview: {
-      height: 94,
-      borderRadius: 18,
-      borderWidth: 1,
-      overflow: 'hidden',
-      padding: 10,
-      justifyContent: 'space-between',
-    },
-    palettePreviewTop: { width: '68%', height: 16, borderRadius: 999 },
-    palettePreviewAccent: { width: '100%', height: 18, borderRadius: 999 },
-    palettePreviewAccentAlt: { width: '74%', height: 12, borderRadius: 999 },
-    palettePreviewChip: { width: 54, height: 20, borderRadius: 999, borderWidth: 1, alignSelf: 'flex-end' },
-    paletteMeta: { gap: 8 },
-    paletteHeaderRow: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: 10 },
-    paletteName: { flex: 1, minWidth: 0, fontSize: 20, fontWeight: '700' },
-    paletteSelected: { maxWidth: 78, flexShrink: 0, fontSize: 10, fontWeight: '800', letterSpacing: 0.8 },
-    paletteTagline: { fontSize: 12, lineHeight: 17 },
-    paletteSwatches: { flexDirection: 'row', gap: 8 },
-    paletteSwatch: { width: 24, height: 24, borderRadius: 999 },
 
     sectionMeta: { marginTop: 24, marginBottom: 10, gap: 4 },
     sectionHeader: { color: C.textFaint, fontSize: 10, fontWeight: '700', letterSpacing: 2.5 },
