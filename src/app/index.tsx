@@ -13,263 +13,82 @@ import {
 } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 
-import { DepartureRows } from "@/components/departure-rows";
-import { NextBusCard } from "@/components/next-bus-card";
-import { OverdueNotice } from "@/components/overdue-notice";
-import { StopSelector } from "@/components/stop-selector";
+import { DepartureBoard } from "@/components/departure-board";
+import { StopHeader } from "@/components/stop-header";
+import { TripOverMap } from "@/components/trip-over-map";
 import { TtcStatusButton } from "@/components/ttc-status-button";
 import { alpha, type AppColors } from "@/constants/theme";
-import { useBottomTabInset, useMapBeside, useScreenSize } from "@/hooks/use-layout";
 import { useAppColors } from "@/hooks/use-app-colors";
-import { useClosestTripStop } from "@/hooks/use-closest-stop";
 import { useI18n } from "@/hooks/use-i18n";
-import { useStopNames } from "@/hooks/use-stop-names";
-import { capitalize } from "@/i18n/capitalize";
-import { formatDate } from "@/i18n/dates";
-import { tripInScene } from "@/scene/scene-trip";
-import { SHEET_OVERLAP, StopScene } from "@/scene/stop-scene";
-import { createThemedStyles } from "@/utils/themed-styles";
+import { useBottomTabInset, useMapBeside } from "@/hooks/use-layout";
+import { useMapFocus } from "@/hooks/use-map-focus";
+import { useStopBoard } from "@/hooks/use-stop-board";
 import { useTransitCopy } from "@/transit/copy";
 import { useFavorites } from "@/transit/favorites";
-import { useFavoriteDepartures } from "@/transit/hooks";
-import {
-  boardingKey,
-  departureWindow,
-  transitDate,
-  tripStopId,
-  tripStops,
-  type Favorite,
-} from "@/transit/model";
-import { riderDeparture } from "@/transit/rider-departure";
+import { tripStops, type Favorite } from "@/transit/model";
 import { useTripUi } from "@/transit/trip-ui";
 import { tripAccent } from "@/transit/ui";
+import { createThemedStyles } from "@/utils/themed-styles";
 
-const CONTENT_SIDE = 16;
-
-/** Calendar days between now and a departure, in Tbilisi time. */
-function calendarDaysAhead(epochMs: number, now: number) {
-  return Math.round(
-    (Date.parse(transitDate(epochMs)) - Date.parse(transitDate(now))) / 86_400_000,
-  );
-}
-
-function formatServiceDay(
-  epochMs: number,
-  now: number,
-  t: ReturnType<typeof useI18n>["t"],
-  language: "en" | "ka" | "ru",
-) {
-  const days = calendarDaysAhead(epochMs, now);
-  if (days === 0) return t("widgetToday");
-  if (days === 1) return t("widgetTomorrow");
-  return formatDate(new Date(`${transitDate(epochMs)}T12:00:00`), language, {
-    weekday: "short",
-    month: "short",
-    day: "numeric",
-  });
-}
-
-function firstBusTitle(
-  epochMs: number,
-  now: number,
-  t: ReturnType<typeof useI18n>["t"],
-  language: "en" | "ka" | "ru",
-) {
-  const days = calendarDaysAhead(epochMs, now);
-  if (days === 0) return t("homeFirstBusToday");
-  if (days === 1) return t("homeFirstBusTomorrow");
-  return t("homeFirstBusOn", { date: formatServiceDay(epochMs, now, t, language) });
-}
-
-function ErrorBanner({ message }: { message: string }) {
+/** The list of buses in a panel beside the big map. */
+function TripPanel({ trip, isActive, now }: { trip: Favorite; isActive: boolean; now: number }) {
   const colors = useAppColors();
   const styles = useHomeStyles();
-  return (
-    <View
-      style={[
-        styles.errorBanner,
-        {
-          backgroundColor: alpha(colors.error, "18"),
-          borderColor: alpha(colors.error, "40"),
-        },
-      ]}
-    >
-      <Text style={[styles.errorText, { color: colors.error }]}>{message}</Text>
-    </View>
-  );
-}
-
-function TripDeparturesView({
-  trip,
-  inScene,
-  isActive,
-  topInset,
-  bottomInset,
-  now,
-}: {
-  trip: Favorite;
-  /** Set when the trip is drawn as an illustrated place instead of a small map. */
-  inScene: boolean;
-  isActive: boolean;
-  topInset: number;
-  bottomInset: number;
-  now: number;
-}) {
-  const colors = useAppColors();
-  const styles = useHomeStyles();
-  const { t, resolvedLanguage } = useI18n();
-  const copy = useTransitCopy();
-  const stopNames = useStopNames();
-  const { setStop } = useFavorites();
-  const [isRefreshing, setIsRefreshing] = useState(false);
+  const insets = useSafeAreaInsets();
   const tabInset = useBottomTabInset();
-  const screen = useScreenSize();
-  const activeStopId = tripStopId(trip);
-  const stops = tripStops(trip).map((stop) => ({
-    ...stop,
-    label: stopNames[stop.id] ?? stop.label,
-  }));
-  const {
-    closestStop,
-    status: closestStopStatus,
-    resolvedLocation,
-    requestLocation: handleRequestLocation,
-  } = useClosestTripStop(stops, activeStopId, isActive);
-  const closestStopId =
-    closestStopStatus === "available" && closestStop ? closestStop.id : null;
-
-  const data = useFavoriteDepartures(trip, isActive, now);
-  const { today, carryOver } = departureWindow(data.rows, now);
-  const [next, ...later] = [...today, ...carryOver].map((dep) => riderDeparture(dep, now));
-  // A TTC estimate does not name its vehicle. The closest bus on the way is
-  // only taken to be it when no earlier bus of that boarding is unconfirmed,
-  // since that earlier bus may be the one still on the way.
-  const nextApproach = next
-    ? next.vehicleId ||
-      !data.overdue.some((dep) => boardingKey(dep.boarding) === next.boardingKey)
-      ? data.approaches[next.boardingKey] ?? []
-      : []
-    : [];
-  // Before its trip leaves the first stop a bus has nothing to report, so
-  // missing live data only means something once that time has passed.
-  const nextStart = next ? data.tripStarts[next.key] ?? null : null;
-  const nextUnseen =
-    next != null &&
-    !next.live &&
-    nextStart != null &&
-    now >= nextStart &&
-    (data.approaches[next.boardingKey] ?? []).length === 0;
-  const carryOverKeys = new Set(carryOver.map((dep) => dep.key));
-  const laterToday = later.filter((dep) => !carryOverKeys.has(dep.key));
-  const nextDay = later.filter((dep) => carryOverKeys.has(dep.key));
-  const firstCarryOver = carryOver[0];
-  // Tonight is over: the card opens the next service day.
-  const opensNextDay = today.length === 0 && Boolean(firstCarryOver);
-  const news =
-    opensNextDay && firstCarryOver
-      ? firstBusTitle(firstCarryOver.epochMs, now, t, resolvedLanguage)
-      : today.length === 1
-        ? t("homeLastDeparture")
-        : null;
-  const isLoading = data.loading && !data.hasSchedule;
-  const isError = !data.hasSchedule && !data.loading && data.failedCount > 0;
+  const { localizedStopName } = useI18n();
+  const { setStop } = useFavorites();
+  const { stop, patternStops, board, boardTrip } = useStopBoard(trip, isActive, now);
+  const [isRefreshing, setIsRefreshing] = useState(false);
+  const stops = tripStops(trip);
 
   async function handleRefresh() {
-    if (isRefreshing) return;
     setIsRefreshing(true);
     try {
-      await data.refresh();
+      await board.refresh();
     } finally {
       setIsRefreshing(false);
     }
   }
 
   return (
-    <View style={styles.modeContainer}>
-      {inScene ? (
-        <StopScene
-          trip={trip}
-          isActive={isActive}
-          topInset={topInset}
-          height={Math.round(Math.min(Math.max(screen.height * 0.4, 250), 420)) + SHEET_OVERLAP}
+    <ScrollView
+      contentContainerStyle={[styles.panel, { paddingBottom: insets.bottom + tabInset + 24 }]}
+      showsVerticalScrollIndicator={false}
+      refreshControl={
+        <RefreshControl
+          refreshing={isRefreshing}
+          onRefresh={handleRefresh}
+          tintColor={colors.text}
+          colors={[colors.text]}
+          progressBackgroundColor={colors.surfaceHigh}
         />
-      ) : null}
-      <ScrollView
-        style={styles.pageScroll}
-        contentContainerStyle={[
-          styles.pageScrollContent,
-          { paddingBottom: bottomInset + tabInset + 24 },
-        ]}
-        showsVerticalScrollIndicator={false}
-        refreshControl={
-          <RefreshControl
-            refreshing={isRefreshing}
-            onRefresh={handleRefresh}
-            tintColor={colors.text}
-            colors={[colors.text]}
-            progressBackgroundColor={colors.surfaceHigh}
-          />
-        }
-      >
-        <View style={[styles.fixedSection, inScene && styles.underScene]}>
-          {inScene ? null : (
-            <StopSelector
-              stops={stops}
-              activeStopId={activeStopId}
-              accentColor={tripAccent(trip, colors)}
-              tripId={trip.id}
-              onSelectStop={(id) => setStop(trip.id, id)}
-              mapReturnRoute="index"
-              closestStopId={closestStopId}
-              userLocation={resolvedLocation}
-              onRequestLocation={handleRequestLocation}
-              showDirectionSwitch
-            />
-          )}
-
-          {isError ? <ErrorBanner message={t("homeScheduleLoadFailed")} /> : null}
-          {data.missingStops.length > 0 ? (
-            <ErrorBanner message={copy("stopsChanged")} />
-          ) : null}
-
-          <OverdueNotice deps={data.overdue} />
-          {/* With no schedule at all, "no more buses today" would be a guess; the banner says what happened. */}
-          {isError && !next ? null : (
-            <NextBusCard
-              key={trip.id}
-              dep={next}
-              trip={trip}
-              isLoading={isLoading}
-              news={news}
-              approach={next ? nextApproach : []}
-              passed={data.passedEarlyCards}
-              start={next ? data.starts[next.boardingKey] ?? null : null}
-              unseen={nextUnseen}
-            />
-          )}
+      }
+    >
+      <StopHeader trip={trip} stop={stop} patternStops={patternStops} />
+      {stops.length > 1 ? (
+        <View style={styles.chips}>
+          {stops.map((item) => {
+            const selected = item.id === stop.shown.id;
+            return (
+              <Pressable
+                key={item.id}
+                accessibilityRole="button"
+                accessibilityState={{ selected }}
+                onPress={() => {
+                  setStop(trip.id, item.id);
+                  stop.lookBack();
+                }}
+                style={[styles.chip, selected && { backgroundColor: alpha(tripAccent(trip, colors), "2E") }]}
+              >
+                <Text style={styles.chipText} numberOfLines={1}>{localizedStopName(item)}</Text>
+              </Pressable>
+            );
+          })}
         </View>
-
-        {laterToday.length || nextDay.length ? (
-          <View style={styles.later}>
-            {laterToday.length ? (
-              <DepartureRows label={t("homeUpcoming")} departures={laterToday} trip={trip} />
-            ) : null}
-            {nextDay.length && firstCarryOver ? (
-              <DepartureRows
-                label={
-                  opensNextDay
-                    ? t("homeUpcoming")
-                    : capitalize(formatServiceDay(firstCarryOver.epochMs, now, t, resolvedLanguage))
-                }
-                departures={nextDay}
-                trip={trip}
-                anotherDay
-              />
-            ) : null}
-          </View>
-        ) : null}
-      </ScrollView>
-    </View>
+      ) : null}
+      <DepartureBoard board={board} trip={boardTrip} passing={stop.looking != null} />
+    </ScrollView>
   );
 }
 
@@ -319,13 +138,17 @@ function NoTrips({ bottomInset }: { bottomInset: number }) {
 
 export default function HomeScreen({
   isActive = false,
+  suspendMap = false,
 }: {
   isActive?: boolean;
+  /** Takes a native map away while another tab is open. */
+  suspendMap?: boolean;
 }) {
   const styles = useHomeStyles();
   const insets = useSafeAreaInsets();
   const mapBeside = useMapBeside();
   const { state, selected, select, setStop } = useFavorites();
+  const { focus, clearFocus } = useMapFocus();
   const { widgetFavoriteId, widgetMode, widgetStopId } = useGlobalSearchParams<{
     widgetFavoriteId?: string;
     widgetMode?: string;
@@ -353,6 +176,7 @@ export default function HomeScreen({
       if (!repeatedTap && handledWidgetLink.current === key) return;
       handledWidgetLink.current = key;
       select(id);
+      clearFocus();
       if (params.stopId) setStop(id, params.stopId);
     },
   );
@@ -405,27 +229,25 @@ export default function HomeScreen({
     };
   }, [isActive]);
 
-  // Beside the big map the place is already on screen, so the panel keeps plain stop chips.
-  const inScene = selected != null && !mapBeside && tripInScene(selected);
+  // Another trip starts with its own stop, also when the rider comes back to this one.
+  const strayFocus = focus != null && focus.tripId !== selected?.id;
+  useEffect(() => {
+    if (strayFocus) clearFocus();
+  }, [clearFocus, strayFocus]);
 
-  return (
-    <View style={[styles.screen, { paddingTop: inScene ? 0 : insets.top }]}>
-      {/* The picture, or the big map beside, has this sign in its header. */}
-      {inScene || (mapBeside && selected) ? null : <View style={styles.statusRow}><TtcStatusButton /></View>}
-      {selected ? (
-        // No key per trip: remounting would reload the stop map from a blank
-        // white frame on every direction switch. Per-card state is keyed below.
-        <TripDeparturesView
-          trip={selected}
-          inScene={inScene}
-          isActive={isActive}
-          topInset={insets.top}
-          bottomInset={insets.bottom}
-          now={now}
-        />
-      ) : (
+  if (!selected) {
+    return (
+      <View style={[styles.screen, { paddingTop: insets.top }]}>
+        {mapBeside ? null : <View style={styles.statusRow}><TtcStatusButton /></View>}
         <NoTrips bottomInset={insets.bottom} />
-      )}
+      </View>
+    );
+  }
+  return (
+    <View style={[styles.screen, mapBeside && { paddingTop: insets.top }]}>
+      {mapBeside
+        ? <TripPanel trip={selected} isActive={isActive} now={now} />
+        : <TripOverMap trip={selected} isActive={isActive} suspendMap={suspendMap} now={now} />}
     </View>
   );
 }
@@ -435,7 +257,6 @@ function createStyles(C: AppColors) {
     screen: { flex: 1, backgroundColor: C.bg },
 
     statusRow: { alignItems: "flex-end", marginHorizontal: 16 },
-    modeContainer: { flex: 1 },
     noTrips: {
       flex: 1,
       alignItems: "center",
@@ -474,20 +295,17 @@ function createStyles(C: AppColors) {
       gap: 8,
     },
     noTripsButtonText: { fontSize: 16, fontWeight: "800" },
-    pageScroll: { flex: 1 },
-    pageScrollContent: { flexGrow: 1 },
-    fixedSection: { paddingHorizontal: CONTENT_SIDE, paddingTop: 12, gap: 12 },
-    underScene: { paddingTop: 4 },
-    later: { paddingHorizontal: CONTENT_SIDE + 6 },
-    errorBanner: {
-      backgroundColor: C.error + "18",
-      borderRadius: 10,
-      borderWidth: 1,
-      borderColor: C.error + "40",
+    panel: { flexGrow: 1, paddingTop: 12, gap: 12 },
+    chips: { flexDirection: "row", flexWrap: "wrap", gap: 8, paddingHorizontal: 16 },
+    chip: {
+      height: 36,
+      maxWidth: "100%",
+      borderRadius: 18,
       paddingHorizontal: 14,
-      paddingVertical: 8,
+      justifyContent: "center",
+      backgroundColor: C.surfaceHigh,
     },
-    errorText: { color: C.error, fontSize: 12 },
+    chipText: { color: C.text, fontSize: 14, fontWeight: "700" },
   });
 }
 

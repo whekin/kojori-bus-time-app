@@ -31,7 +31,7 @@ Verification: `bun test`, `bun run typecheck`, `bun lint`, `bun run i18n:check`;
 
 ```
 src/
-  app/           # Expo Router file-based routes (index, timetable, explore, settings)
+  app/           # Expo Router file-based routes (index = Buses: map + departures sheet, timetable, settings)
   components/    # Reusable UI (AppTabs, stop pickers, banners, settings controls)
   constants/     # Theme, route configs
   hooks/         # useTheme, useSettings, useAppColors, TTC data hooks

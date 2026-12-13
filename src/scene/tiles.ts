@@ -34,6 +34,14 @@ export function tileSpan(level: number) {
   return TILE_PIXELS / LEVELS[level]!;
 }
 
+const refs = new Map<string, TileRef>();
+/** Always the same object for a tile, so that what draws it can tell that nothing has changed. */
+function refTo(key: string, level: number, column: number, row: number) {
+  let ref = refs.get(key);
+  if (!ref) refs.set(key, ref = { key, level, column, row });
+  return ref;
+}
+
 /**
  * Tiles that fill a rectangle, least detailed first. Fine tiles exist only around
  * stops and places worth a look; elsewhere the coarser one steps in.
@@ -51,7 +59,7 @@ export function tilesFor(rect: SceneRect, level: number, has: (key: string) => b
         tile = { level: tile.level - 1, column: tile.column >> 1, row: tile.row >> 1 };
       }
       const key = `${tile.level}_${tile.column}_${tile.row}`;
-      if (has(key)) found.set(key, { key, ...tile });
+      if (has(key)) found.set(key, refTo(key, tile.level, tile.column, tile.row));
     }
   }
   return [...found.values()].sort((a, b) => a.level - b.level);
@@ -116,9 +124,28 @@ export function tileStandIn(look: SceneLook, layer: SceneLayer, key: string) {
  * network, so this one lies under them: a soft picture, never a hole.
  */
 export const INSIDE_LEVEL = 2;
-/** The levels to have on screen at once: the one that looks sharp, and what shows until it is there. */
-export function levelsUnder(level: number) {
-  return [...new Set([Math.min(INSIDE_LEVEL, level), Math.max(level - 1, 0), level])].sort((a, b) => a - b);
+
+/** Online tiles that have been on screen. They come from the phone's memory or disk from then on. */
+const arrived = new Set<string>();
+export function tileArrived(uri: string) {
+  arrived.add(uri);
+}
+
+/**
+ * The tiles to have in view at once: the sharp ones, the level inside the app under them, and under the ones
+ * still to be downloaded also the level between the two. Each is 2.4 MB of graphics memory, so no more than that.
+ */
+export function tilesInView(look: SceneLook, rect: SceneRect, level: number, snowLine: SnowLine): TileRef[] {
+  const has = (key: string) => tileSource(look, 'art', key, snowLine) != null;
+  const sharp = tilesFor(rect, level, has);
+  const under = level > INSIDE_LEVEL ? tilesFor(rect, INSIDE_LEVEL, has) : [];
+  const between = level - 1 > INSIDE_LEVEL ? tilesFor(rect, level - 1, has).filter(coarse => sharp.some(tile => {
+    const source = tileSource(look, 'art', tile.key, snowLine);
+    const up = tile.level - coarse.level;
+    return up > 0 && tile.column >> up === coarse.column && tile.row >> up === coarse.row
+      && typeof source === 'object' && !arrived.has(source.uri);
+  })) : [];
+  return [...new Map([...under, ...between, ...sharp].map(tile => [tile.key, tile])).values()];
 }
 
 /** Size of a tile in pixels; the last column and row are cut where the world ends. */

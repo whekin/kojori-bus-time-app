@@ -17,7 +17,7 @@ import { useAppColors } from '@/hooks/use-app-colors';
 import { useI18n } from '@/hooks/use-i18n';
 import { useMapBeside } from '@/hooks/use-layout';
 import { useMapFocus } from '@/hooks/use-map-focus';
-import { useTabNav, type TabRoute } from '@/hooks/use-tab-nav';
+import { useTabNav } from '@/hooks/use-tab-nav';
 import { useFavorites } from '@/transit/favorites';
 import { reverseTrip, tripStops } from '@/transit/model';
 import { useTripUi } from '@/transit/trip-ui';
@@ -42,7 +42,6 @@ interface StopSelectorProps {
   userLocation?: { latitude: number; longitude: number } | null;
   onRequestLocation?: () => void;
   label?: string;
-  mapReturnRoute: TabRoute;
   showDirectionSwitch?: boolean;
 }
 
@@ -175,7 +174,7 @@ export function DirectionToggle({
 /**
  * Boarding stop control. The map is the primary way to choose a stop — riders
  * recognise where a stop is far more reliably than what it is called. Adding
- * and removing saved stops lives on the full map tab and in Settings.
+ * and removing saved stops lives on the full map and in Settings.
  */
 export function StopSelector({
   stops,
@@ -187,13 +186,12 @@ export function StopSelector({
   userLocation,
   onRequestLocation,
   label,
-  mapReturnRoute,
   showDirectionSwitch = false,
 }: StopSelectorProps) {
   const styles = useStopSelectorStyles();
   const colors = useAppColors();
   const { t } = useI18n();
-  const { requestStopFocus } = useMapFocus();
+  const { lookAt } = useMapFocus();
   const navigateToTab = useTabNav();
   const resolvedLabel = label ?? t('sceneYourStop');
   const mapBeside = useMapBeside();
@@ -207,14 +205,9 @@ export function StopSelector({
   if (!activeStop) return null;
 
   function handleOpenFullMap() {
-    // The map beside the panel picks up the focus without leaving the tab, so
-    // there is no tab to go back to.
-    if (mapBeside) {
-      requestStopFocus(activeStop, tripId);
-      return;
-    }
-    requestStopFocus(activeStop, tripId, { returnRoute: mapReturnRoute });
-    navigateToTab?.('explore');
+    lookAt(tripId, null);
+    // The map beside the panel shows the stop without leaving the tab.
+    if (!mapBeside) navigateToTab?.('index');
   }
 
   const mapPicker = (

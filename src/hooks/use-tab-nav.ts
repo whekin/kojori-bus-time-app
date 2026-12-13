@@ -1,6 +1,6 @@
 import { createContext, useContext } from 'react';
 
-export type TabRoute = 'index' | 'explore' | 'timetable' | 'settings';
+export type TabRoute = 'index' | 'timetable' | 'settings';
 
 const TabNavContext = createContext<((route: TabRoute) => void) | null>(null);
 

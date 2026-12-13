@@ -12,6 +12,8 @@ import { useTripUi } from '@/transit/trip-ui';
 import { useFavoriteTitle } from '@/transit/ui';
 
 const TITLE_ROW = 48;
+/** How far the name of the trip reaches below the safe area. */
+export const HEADER_HEIGHT = TITLE_ROW + 8;
 
 /**
  * Trips are named by their riders: "Work" can shout, a whole address takes two smaller lines.

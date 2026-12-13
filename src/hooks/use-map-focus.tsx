@@ -1,86 +1,35 @@
 import React, { createContext, useContext, useState } from 'react';
 
-import type { TabRoute } from '@/hooks/use-tab-nav';
 import type { StopInfo } from '@/services/ttc';
 
-export type FocusedMapStop = StopInfo & {
+/** A request to show a stop of a trip on the map. */
+export type MapFocus = {
   tripId: string;
-  returnRoute?: TabRoute;
-  requestedAt: number;
-};
-
-export type StopSheetReturnRequest = {
-  route: TabRoute;
-  stopId: string;
-  tripId: string;
+  /** Null for the stop the rider boards at. */
+  stop: StopInfo | null;
   requestedAt: number;
 };
 
 type MapFocusContextValue = {
-  focusedStop: FocusedMapStop | null;
-  stopSheetReturnRequest: StopSheetReturnRequest | null;
-  clearStopFocus: () => void;
-  requestStopFocus: (
-    stop: StopInfo,
-    tripId: string,
-    options?: { returnRoute?: TabRoute },
-  ) => void;
-  requestStopSheetReturn: () => void;
+  focus: MapFocus | null;
+  lookAt: (tripId: string, stop: StopInfo | null) => void;
+  clearFocus: () => void;
 };
 
-const MapFocusContext = createContext<MapFocusContextValue>({
-  focusedStop: null,
-  stopSheetReturnRequest: null,
-  clearStopFocus: () => {},
-  requestStopFocus: () => {},
-  requestStopSheetReturn: () => {},
-});
+const MapFocusContext = createContext<MapFocusContextValue>({ focus: null, lookAt: () => {}, clearFocus: () => {} });
 
+/** The stop in hand, shared by the map, the list of buses over or beside it, and the screens that point at a stop. */
 export function MapFocusProvider({ children }: { children: React.ReactNode }) {
-  const [focusedStop, setFocusedStop] = useState<FocusedMapStop | null>(null);
-  const [stopSheetReturnRequest, setStopSheetReturnRequest] =
-    useState<StopSheetReturnRequest | null>(null);
-
-  function requestStopFocus(
-    stop: StopInfo,
-    tripId: string,
-    options?: { returnRoute?: TabRoute },
-  ) {
-    setFocusedStop({
-      ...stop,
-      tripId,
-      returnRoute: options?.returnRoute,
-      requestedAt: Date.now(),
-    });
-  }
-
-  function clearStopFocus() {
-    setFocusedStop(null);
-  }
-
-  function requestStopSheetReturn() {
-    if (!focusedStop?.returnRoute) return;
-
-    setStopSheetReturnRequest({
-      route: focusedStop.returnRoute,
-      stopId: focusedStop.id,
-      tripId: focusedStop.tripId,
-      requestedAt: Date.now(),
-    });
-  }
-
-  return React.createElement(
-    MapFocusContext.Provider,
-    {
-      value: {
-        focusedStop,
-        stopSheetReturnRequest,
-        clearStopFocus,
-        requestStopFocus,
-        requestStopSheetReturn,
-      },
-    },
-    children,
+  const [focus, setFocus] = useState<MapFocus | null>(null);
+  return (
+    <MapFocusContext.Provider
+      value={{
+        focus,
+        lookAt: (tripId, stop) => setFocus({ tripId, stop, requestedAt: Date.now() }),
+        clearFocus: () => setFocus(null),
+      }}>
+      {children}
+    </MapFocusContext.Provider>
   );
 }
 

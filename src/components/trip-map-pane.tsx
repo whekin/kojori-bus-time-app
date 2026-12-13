@@ -1,0 +1,498 @@
+import MaterialCommunityIcons from '@expo/vector-icons/MaterialCommunityIcons';
+import * as Location from 'expo-location';
+import React, { useEffect, useEffectEvent, useMemo, useRef, useState } from 'react';
+import { Linking, Platform, Pressable, StyleSheet, Text, View } from 'react-native';
+import Animated, {
+  cancelAnimation,
+  Easing,
+  FadeIn,
+  FadeOut,
+  interpolate,
+  useAnimatedStyle,
+  useSharedValue,
+  withRepeat,
+  withTiming,
+  type SharedValue,
+} from 'react-native-reanimated';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
+
+import { headsignLabel, kojoriTripDirection, mapTripAccent } from '@/components/map-trip';
+import { RoundButton } from '@/components/round-button';
+import { StreetMap } from '@/components/street-map';
+import { HEADER_HEIGHT, TripHeader } from '@/components/trip-header';
+import type { TripMapHandle, TripMapStop, TripMapVehicle } from '@/components/trip-map';
+import { TtcStatusButton } from '@/components/ttc-status-button';
+import { getCuratedStopIds } from '@/constants/curated-stops';
+import { alpha, type AppColors } from '@/constants/theme';
+import { useAppColors, useResolvedAppThemeMode } from '@/hooks/use-app-colors';
+import { useBackStep } from '@/hooks/use-back-step';
+import { getClosestStopCandidate } from '@/hooks/use-closest-stop';
+import { useI18n } from '@/hooks/use-i18n';
+import { useBottomTabInset, useMapBeside, useScreenSize } from '@/hooks/use-layout';
+import { useReducedMotion } from '@/hooks/use-reduced-motion';
+import { useSettings } from '@/hooks/use-settings';
+import { useStopInHand } from '@/hooks/use-stop-in-hand';
+import { useTabNav } from '@/hooks/use-tab-nav';
+import { useTripRoutes, useTripVehicles } from '@/hooks/use-trip-map';
+import { useTtcStatusRefresh } from '@/hooks/use-ttc-status-refresh';
+import { useWatchedPosition } from '@/map';
+import { SCENE_INK, sceneLookFor } from '@/scene/scene-look';
+import { tripInScene } from '@/scene/scene-trip';
+import { TripScene } from '@/scene/trip-scene';
+import { useWinterMap } from '@/scene/use-scene-look';
+import { findStop, type StopInfo } from '@/services/ttc';
+import { patternKey, tripStops, type Favorite } from '@/transit/model';
+import { hasCoordinates } from '@/transit/trip-stops';
+import { routeColor, transitModeIcon } from '@/transit/ui';
+import { estimateVehicleEtaMinutes } from '@/transit/vehicle-motion';
+import { createThemedStyles } from '@/utils/themed-styles';
+
+const MESSAGE_MS = 4000;
+/** Live buses are asked for this often while they are on screen. */
+const REFRESH_MS = 5_000;
+/** The map opens with the next bus in view when it is at most this far from the rider's stop. */
+const NEARBY_BUS_MINUTES = 5;
+const KOJORI_CENTER_STOP_ID = '1:3078';
+/** Room for the row of route tags under the trip's name. */
+const TAGS_HEIGHT = 42;
+/** A stop in hand sits a little under the middle of what is left of the map: its sign stands above it. */
+const BELOW_MIDDLE = 0.56;
+
+/** The sheet that lies over the bottom of the map. */
+export type MapCover = {
+  /** Where its upper edge is right now, in dp from the top of the map. */
+  edge: SharedValue<number>;
+  /** How much of the map it covers when lowered, and where it usually stands. */
+  least: number;
+  usual: number;
+  lowered: boolean;
+};
+
+function stopPriority(stopId: string, { first, saved, curated, kojori }: { first?: string; saved: Set<string>; curated: Set<string>; kojori: boolean }) {
+  if (kojori && stopId === KOJORI_CENTER_STOP_ID) return 5;
+  if (stopId === first) return 4;
+  if (saved.has(stopId)) return 3;
+  return curated.has(stopId) ? 2 : 1;
+}
+
+type Found = { position?: Location.LocationObject; denied?: boolean; opensSettings?: boolean };
+/** Asks where the rider is. It stands outside the component, as React Compiler cannot read `try` with conditions in it. */
+async function findRider(): Promise<Found> {
+  try {
+    const permission = await Location.requestForegroundPermissionsAsync();
+    if (permission.status !== 'granted') {
+      return { denied: true, opensSettings: Platform.OS !== 'web' && permission.canAskAgain === false };
+    }
+    return { position: await Location.getCurrentPositionAsync({ accuracy: Location.Accuracy.Balanced }) };
+  } catch {
+    return {};
+  }
+}
+
+/**
+ * The live map of a trip: its line, stops and buses, with the trip's name on top. It lies under the
+ * list of buses on phones and beside it on wide screens. A tap on a stop, or the arrows, puts that
+ * stop in hand; what is known about it is shown by the list.
+ */
+export function TripMapPane({ trip, isActive, suspended = false, cover }: {
+  trip: Favorite;
+  isActive: boolean;
+  /** Takes the native street map away while nothing of it is on screen. */
+  suspended?: boolean;
+  cover?: MapCover;
+}) {
+  const liveColors = useAppColors();
+  const liveThemeMode = useResolvedAppThemeMode();
+  // A hidden map keeps its colours: restyling it behind another tab costs as much as in front.
+  const [theme, setTheme] = useState({ colors: liveColors, themeMode: liveThemeMode });
+  if (isActive && (theme.colors !== liveColors || theme.themeMode !== liveThemeMode)) {
+    setTheme({ colors: liveColors, themeMode: liveThemeMode });
+  }
+  const { colors, themeMode } = theme;
+  const styles = getStyles(colors);
+  const winter = useWinterMap();
+  const { t } = useI18n();
+  const insets = useSafeAreaInsets();
+  const tabInset = useBottomTabInset();
+  const mapBeside = useMapBeside();
+  const navigateToTab = useTabNav();
+  const screen = useScreenSize();
+  const { settings } = useSettings();
+  const mapRef = useRef<TripMapHandle>(null);
+
+  const mapKind = tripInScene(trip) ? 'scene' : 'street';
+  const [readyMap, setReadyMap] = useState<'scene' | 'street' | null>(null);
+  const [timedOut, setTimedOut] = useState(false);
+  const [openVehicleKey, setOpenVehicleKey] = useState<string | null>(null);
+  const [strayed, setStrayed] = useState(false);
+  const [demoNow, setDemoNow] = useState(() => Date.now());
+  const gone = suspended && mapKind === 'street';
+  const mapReady = readyMap === mapKind && !gone;
+
+  const routes = useTripRoutes(trip, isActive);
+  const { vehicles, settled } = useTripVehicles(trip, routes, isActive, { refreshMs: REFRESH_MS, demoNow });
+  const { boarding, looking, shown, previous, next, requestedAt, look, lookBack } = useStopInHand(trip, routes.map(({ stops }) => stops));
+  const [hasUserLocation, setHasUserLocation] = useState(false);
+  const userPosition = useWatchedPosition(isActive && hasUserLocation);
+
+  const kojoriDirection = kojoriTripDirection(trip);
+  useEffect(() => {
+    if (!settings.cancelledBusDemo || !isActive || !kojoriDirection) return;
+    const intervalId = setInterval(() => setDemoNow(Date.now()), 10_000);
+    return () => clearInterval(intervalId);
+  }, [isActive, kojoriDirection, settings.cancelledBusDemo]);
+
+  useEffect(() => {
+    if (!isActive || mapReady || gone) return;
+    const id = setTimeout(() => setTimedOut(true), 8000);
+    return () => clearTimeout(id);
+  }, [gone, isActive, mapReady]);
+
+  // Estimates walk the route in steps of 500 m for every bus.
+  const buses = useMemo(() => vehicles.map(({ key, route, fix, track }) => {
+    const boards = trip.boardings.some(item => item.stop.id === boarding.id && patternKey(item) === route.key);
+    const etaMinutes = boards ? estimateVehicleEtaMinutes(fix, track, boarding) : null;
+    const { route: line, pattern } = route.boarding;
+    const marker: TripMapVehicle = {
+      key,
+      routeKey: route.key,
+      line: line.shortName,
+      mode: line.mode,
+      fix,
+      track,
+      accent: routeColor(line, colors, trip),
+      title: t('mapVehicleTitle', { route: line.shortName, headsign: headsignLabel(pattern.headsign, t) }),
+      subtitle: etaMinutes != null ? t('mapVehicleEta', { minutes: etaMinutes }) : t('mapVehicle', { id: fix.vehicleId }),
+    };
+    return { marker, etaMinutes };
+  }), [boarding, colors, t, trip, vehicles]);
+  const markers = useMemo(() => buses.map(({ marker }) => marker), [buses]);
+
+  const stops = useMemo((): TripMapStop[] => {
+    const own = tripStops(trip);
+    const curatedIds = kojoriDirection ? getCuratedStopIds(kojoriDirection) : [];
+    const all = new Map<string, StopInfo>();
+    const candidates = [...routes.flatMap(route => route.stops), ...own, ...curatedIds.flatMap(id => findStop(id) ?? [])];
+    for (const stop of candidates) if (!all.has(stop.id)) all.set(stop.id, stop);
+    const ranks = {
+      first: routes[0]?.stops[0]?.id, saved: new Set(own.map(({ id }) => id)), curated: new Set(curatedIds), kojori: kojoriDirection != null,
+    };
+    return [...all.values()].filter(hasCoordinates)
+      .map(stop => ({
+        stop,
+        isPromoted: ranks.saved.has(stop.id) || ranks.curated.has(stop.id),
+        priority: stopPriority(stop.id, ranks),
+      }))
+      .sort((a, b) => a.priority - b.priority);
+  }, [kojoriDirection, routes, trip]);
+
+  /** Brings a stop to the middle of what is seen of the map; the whole line when nobody knows where it is. */
+  function showStop(stop: StopInfo) {
+    setStrayed(false);
+    // TTC's own list places a stop the trip saved without coordinates.
+    const place = hasCoordinates(stop) ? stop : stops.find(item => item.stop.id === stop.id)?.stop;
+    const found = place && mapRef.current?.show({ latitude: place.lat, longitude: place.lon }, 'place');
+    if (!found) mapRef.current?.showAll(routes.flatMap(route => route.points));
+  }
+
+  // Once per trip, so that a bus turning up never pulls the map from under a finger.
+  const opened = useRef<string | null>(null);
+  const open = useEffectEvent(() => {
+    if (opened.current === trip.id) return;
+    opened.current = trip.id;
+    setOpenVehicleKey(null);
+    const place = stops.find(item => item.stop.id === boarding.id)?.stop;
+    if (looking || !place) {
+      showStop(shown);
+      return;
+    }
+    const near = buses.filter(({ etaMinutes }) => etaMinutes != null && etaMinutes <= NEARBY_BUS_MINUTES)
+      .sort((a, b) => a.etaMinutes! - b.etaMinutes!)[0];
+    setStrayed(false);
+    mapRef.current?.showAll([{ latitude: place.lat, longitude: place.lon }, ...(near ? [near.marker.fix.rawCoordinate] : [])]);
+  });
+  useEffect(() => {
+    if (!mapReady) {
+      opened.current = null;
+      return;
+    }
+    if (!isActive || !settled) return;
+    const timer = setTimeout(open, 250);
+    return () => clearTimeout(timer);
+  }, [isActive, mapReady, settled, trip.id]);
+
+  useBackStep(isActive && looking != null, lookBack);
+
+  const follow = useEffectEvent(() => showStop(shown));
+  useEffect(() => {
+    if (requestedAt && mapReady && isActive) follow();
+  }, [isActive, mapReady, requestedAt]);
+
+  // The rider shows on the map once they let the app know where they are; only the button asks.
+  useEffect(() => {
+    if (!isActive || hasUserLocation) return;
+    let cancelled = false;
+    Location.getForegroundPermissionsAsync()
+      .then(permission => {
+        if (!cancelled && permission.status === 'granted') setHasUserLocation(true);
+      })
+      .catch(() => {});
+    return () => {
+      cancelled = true;
+    };
+  }, [isActive, hasUserLocation]);
+
+  const [locating, setLocating] = useState(false);
+  const [message, setMessage] = useState<{ text: string; opensSettings?: boolean } | null>(null);
+  useEffect(() => {
+    // The way to system settings stays until it is answered.
+    if (!message || message.opensSettings) return;
+    const timer = setTimeout(() => setMessage(null), MESSAGE_MS);
+    return () => clearTimeout(timer);
+  }, [message]);
+
+  async function locate() {
+    setLocating(true);
+    setMessage(null);
+    const found = await findRider();
+    setLocating(false);
+    if (found.denied) {
+      setMessage({ text: t(found.opensSettings ? 'mapLocationOpenSettings' : 'mapLocationRequired'), opensSettings: found.opensSettings });
+      return;
+    }
+    if (!found.position) {
+      setMessage({ text: t('locationUnavailable') });
+      return;
+    }
+    const { coords, timestamp } = found.position;
+    setHasUserLocation(true);
+    setStrayed(true);
+    const onMap = mapRef.current?.show(coords, 'place');
+    const near = getClosestStopCandidate(stops.map(({ stop }) => stop), { ...coords, timestamp }).closestStop;
+    if (near && hasCoordinates(near)) {
+      if (near.id !== shown.id) look(near);
+      // After the map has answered to the stop: both have to be in view.
+      setTimeout(() => mapRef.current?.showAll([coords, { latitude: near.lat, longitude: near.lon }]), 80);
+    } else if (!onMap) {
+      setMessage({ text: t('mapLocationOutside') });
+    }
+  }
+
+  function showRoute(routeKey: string) {
+    const places = vehicles.filter(({ route }) => route.key === routeKey).map(({ fix }) => fix.rawCoordinate);
+    setStrayed(true);
+    if (places.length === 1) mapRef.current?.show(places[0]!, 'vehicle');
+    else mapRef.current?.showAll(places);
+  }
+
+  function pressStop(stop: StopInfo) {
+    setOpenVehicleKey(null);
+    look(stop);
+    // Beside another tab the list of buses is not there to answer.
+    if (mapBeside) navigateToTab?.('index');
+  }
+
+  const scene = mapKind === 'scene';
+  const { sky, ink } = SCENE_INK[sceneLookFor(themeMode, winter)];
+  const headerBottom = insets.top + HEADER_HEIGHT + TAGS_HEIGHT;
+  const covered = cover?.usual ?? insets.bottom + tabInset;
+  // The drawn map goes along with the sheet at half its pace, so what is in the middle stays there. It
+  // reaches above the screen by as much as it comes down when the sheet is lowered.
+  const spare = scene && cover ? (cover.usual - cover.least) / 2 : 0;
+  const height = screen.height + spare;
+  const focus = (spare + headerBottom + (screen.height - covered - headerBottom) * BELOW_MIDDLE) / height;
+  const edge = cover?.edge;
+  const slide = useAnimatedStyle(() => (edge && scene
+    ? { transform: [{ translateY: Math.min((edge.get() - (screen.height - covered)) / 2, spare) }] }
+    : { transform: [{ translateY: 0 }] }));
+  // Above the usual place of the sheet there is no room left for buttons.
+  const overSheet = useAnimatedStyle(() => {
+    if (!edge) return { opacity: 1, transform: [{ translateY: -covered }] };
+    const usualEdge = screen.height - covered;
+    return {
+      opacity: interpolate(edge.get(), [usualEdge - 110, usualEdge - 30], [0, 1], 'clamp'),
+      transform: [{ translateY: edge.get() - screen.height }],
+    };
+  });
+  const tagsFade = useAnimatedStyle(() => ({
+    opacity: edge ? interpolate(edge.get(), [headerBottom + 10, headerBottom + 70], [0, 1], 'clamp') : 1,
+  }));
+
+  if (gone) return <View style={styles.screen} />;
+  const TripMap = scene ? TripScene : StreetMap;
+  return (
+    <View style={styles.screen}>
+      <Animated.View style={[styles.map, { top: -spare }, slide]}>
+        <TripMap
+          ref={mapRef}
+          trip={trip}
+          accent={mapTripAccent(trip, colors)}
+          routes={routes}
+          stops={stops}
+          vehicles={markers}
+          focusedStop={looking}
+          userPosition={userPosition}
+          openVehicleKey={openVehicleKey}
+          isActive={isActive}
+          colors={colors}
+          themeMode={themeMode}
+          insets={{ top: spare + headerBottom, bottom: cover?.lowered && !scene ? cover.least : covered }}
+          focus={focus}
+          onReady={() => {
+            setReadyMap(mapKind);
+            setTimedOut(false);
+          }}
+          onExplore={() => setStrayed(true)}
+          onPressStop={pressStop}
+          onPressVehicle={key => setOpenVehicleKey(shownKey => (shownKey === key ? null : key))}
+          onPressMap={() => setOpenVehicleKey(null)}
+        />
+      </Animated.View>
+
+      <Animated.View pointerEvents="box-none" style={[styles.overSheet, overSheet]}>
+        {scene ? (
+          <Pressable
+            accessibilityRole="link"
+            accessibilityLabel="© OpenStreetMap"
+            hitSlop={8}
+            onPress={() => void Linking.openURL('https://www.openstreetmap.org/copyright')}
+            style={styles.credit}>
+            <Text style={styles.creditText} maxFontSizeMultiplier={1.2}>© OpenStreetMap</Text>
+          </Pressable>
+        ) : null}
+        {message ? (
+          <Animated.View key={message.text} entering={FadeIn} exiting={FadeOut} style={styles.message}>
+            <Pressable
+              accessibilityRole={message.opensSettings ? 'button' : 'alert'}
+              disabled={!message.opensSettings}
+              onPress={() => {
+                setMessage(null);
+                void Linking.openSettings();
+              }}>
+              <Text style={styles.messageText}>{message.text}</Text>
+            </Pressable>
+          </Animated.View>
+        ) : null}
+        <View style={styles.controls} pointerEvents="box-none">
+          <RefreshButton />
+          <View style={styles.controlRow} pointerEvents="box-none">
+            {looking || strayed ? <RoundButton icon="map-marker-radius" label={t('sceneMyStop')} onPress={lookBack} /> : null}
+            <RoundButton
+              icon={locating ? 'crosshairs-question' : 'crosshairs-gps'}
+              label={t(locating ? 'mapLocatingMe' : 'mapLocateMe')}
+              color={locating ? colors.primary : undefined}
+              onPress={() => void locate()}
+              disabled={locating}
+            />
+            <View style={styles.steps}>
+              <RoundButton icon="chevron-left" label={t('scenePreviousStop')} onPress={() => previous && look(previous)} disabled={!previous} joined />
+              <View style={styles.stepRule} />
+              <RoundButton icon="chevron-right" label={t('sceneNextStop')} onPress={() => next && look(next)} disabled={!next} joined />
+            </View>
+          </View>
+        </View>
+      </Animated.View>
+
+      {timedOut && !mapReady ? (
+        <View style={styles.notLoading} pointerEvents="none">
+          <Text style={styles.notLoadingTitle}>{t('mapNotLoading')}</Text>
+          <Text style={styles.notLoadingText}>{t('mapConfigIssue')}</Text>
+        </View>
+      ) : null}
+
+      <TripHeader sky={scene ? sky : colors.bg} ink={scene ? ink : colors.text} top={insets.top} actions={<TtcStatusButton large />}>
+        <Animated.View style={[styles.tags, tagsFade]} pointerEvents="box-none">
+          {routes.map(route => {
+            const line = route.boarding.route;
+            const count = vehicles.filter(vehicle => vehicle.route.key === route.key).length;
+            const idle = count === 0;
+            return (
+              <Pressable
+                key={route.key}
+                accessibilityRole="button"
+                accessibilityLabel={t('mapRouteVehiclesCount', { bus: line.shortName, count })}
+                accessibilityHint={idle ? undefined : t('mapCenterRouteVehicles', { bus: line.shortName })}
+                accessibilityState={{ disabled: idle }}
+                disabled={idle}
+                onPress={() => showRoute(route.key)}
+                style={({ pressed }) => [styles.tag, pressed && { backgroundColor: colors.surfaceHigh }]}>
+                {/* Without buses only the colours step back: a see-through tag could not be read over the map. */}
+                <View style={[styles.tagRoute, { backgroundColor: routeColor(line, colors, trip) }, idle && styles.tagIdle]}>
+                  <Text style={styles.tagRouteText} maxFontSizeMultiplier={1.3}>{line.shortName}</Text>
+                </View>
+                <MaterialCommunityIcons name={transitModeIcon(line)} size={16} color={idle ? colors.textFaint : colors.textDim} />
+                <Text style={[styles.tagCount, idle && { color: colors.textFaint }]} maxFontSizeMultiplier={1.3}>{count}</Text>
+              </Pressable>
+            );
+          })}
+        </Animated.View>
+      </TripHeader>
+    </View>
+  );
+}
+
+/** Asks TTC for everything on screen again. It turns only for a press, not for the polls in between. */
+function RefreshButton() {
+  const colors = useAppColors();
+  const { t } = useI18n();
+  const reduceMotion = useReducedMotion();
+  const { isRefreshing, refreshTtcStatus } = useTtcStatusRefresh();
+  const turn = useSharedValue(0);
+  useEffect(() => {
+    if (!isRefreshing || reduceMotion) return;
+    turn.set(0);
+    turn.set(withRepeat(withTiming(360, { duration: 800, easing: Easing.linear }), -1));
+    return () => {
+      cancelAnimation(turn);
+      turn.set(0);
+    };
+  }, [isRefreshing, reduceMotion, turn]);
+  const turning = useAnimatedStyle(() => ({ transform: [{ rotate: `${turn.get()}deg` }] }));
+  return (
+    <RoundButton icon="refresh" label={t(isRefreshing ? 'mapRefreshingLive' : 'mapRefreshLive')} busy={isRefreshing} onPress={() => void refreshTtcStatus()}>
+      <Animated.View style={turning}>
+        <MaterialCommunityIcons name="refresh" size={22} color={colors.text} />
+      </Animated.View>
+    </RoundButton>
+  );
+}
+
+const getStyles = createThemedStyles((C: AppColors) => {
+  const raised = { borderWidth: 1, borderColor: C.mode === 'dark' ? C.borderStrong : C.surface, boxShadow: '0px 3px 10px rgba(30, 20, 10, 0.22)' };
+  return StyleSheet.create({
+    screen: { flex: 1, backgroundColor: C.bg, overflow: 'hidden' },
+    map: { position: 'absolute', left: 0, right: 0, bottom: 0 },
+    // Stands on the bottom of the screen and is lifted to the edge of the sheet.
+    overSheet: { position: 'absolute', left: 0, right: 0, bottom: 0, height: 0 },
+    credit: {
+      position: 'absolute', left: 12, bottom: 10,
+      paddingHorizontal: 7, paddingVertical: 2, borderRadius: 8, backgroundColor: alpha(C.surface, 'B8'),
+    },
+    creditText: { color: C.textDim, fontSize: 10, lineHeight: 14, fontWeight: '600' },
+    controls: { position: 'absolute', right: 14, bottom: 12, alignItems: 'flex-end', gap: 10 },
+    controlRow: { flexDirection: 'row', gap: 10 },
+    steps: { flexDirection: 'row', alignItems: 'center', borderRadius: 23, overflow: 'hidden', backgroundColor: C.surface, ...raised },
+    stepRule: { width: 1, height: 20, backgroundColor: C.border },
+    message: {
+      position: 'absolute', left: 14, right: 74, bottom: 68,
+      paddingHorizontal: 14, paddingVertical: 10, borderRadius: 16, backgroundColor: C.surface, ...raised,
+    },
+    messageText: { color: C.text, fontSize: 13, lineHeight: 18, fontWeight: '600' },
+    tags: { flexDirection: 'row', flexWrap: 'wrap', gap: 8 },
+    tag: {
+      height: 34, paddingLeft: 5, paddingRight: 11, borderRadius: 17,
+      flexDirection: 'row', alignItems: 'center', gap: 5,
+      backgroundColor: C.surface, ...raised, boxShadow: '0px 2px 8px rgba(30, 20, 10, 0.2)',
+    },
+    tagRoute: { minWidth: 34, height: 24, paddingHorizontal: 7, borderRadius: 12, alignItems: 'center', justifyContent: 'center' },
+    tagRouteText: { color: C.bg, fontSize: 14, lineHeight: 18, fontWeight: '800' },
+    tagIdle: { opacity: 0.45 },
+    tagCount: { color: C.text, fontSize: 14, lineHeight: 18, fontWeight: '800' },
+    notLoading: {
+      position: 'absolute', left: 24, right: 24, top: '28%', padding: 18, borderRadius: 22, alignItems: 'center',
+      backgroundColor: alpha(C.surface, 'F0'), borderWidth: 1, borderColor: C.border,
+    },
+    notLoadingTitle: { color: C.text, fontSize: 16, fontWeight: '700' },
+    notLoadingText: { color: C.textDim, fontSize: 13, textAlign: 'center', lineHeight: 18, marginTop: 6 },
+  });
+});

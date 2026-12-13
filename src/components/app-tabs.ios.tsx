@@ -4,7 +4,6 @@ import { StyleSheet } from 'react-native';
 import { SafeAreaProvider, SafeAreaView } from 'react-native-safe-area-context';
 import { Tabs } from 'react-native-screens';
 
-import ExploreScreen from '@/app/explore';
 import HomeScreen from '@/app/index';
 import SettingsScreen from '@/app/settings';
 import TimetableScreen from '@/app/timetable';
@@ -15,8 +14,8 @@ import { OnScreenContext } from '@/hooks/use-on-screen';
 import { TabNavProvider, type TabRoute } from '@/hooks/use-tab-nav';
 import { scheduleIdleTask } from '@/utils/idle-task';
 
-const ROUTES: TabRoute[] = ['index', 'explore', 'timetable', 'settings'];
-const ICONS = ['bus', 'map', 'clock', 'gearshape'] as const;
+const ROUTES: TabRoute[] = ['index', 'timetable', 'settings'];
+const ICONS = ['bus', 'clock', 'gearshape'] as const;
 
 // These are the same UIKit tab primitives used by Expo NativeTabs. Keeping the
 // controlled host here preserves the existing screen state and map-focus bridge.
@@ -53,7 +52,7 @@ export default function AppTabs({
   }, [covered]);
 
   useEffect(() => {
-    if (activeRoute === 'explore') return;
+    if (activeRoute === 'index') return;
     const timer = setTimeout(() => setMapSuspended(activeRoute === 'settings'), 400);
     return () => clearTimeout(timer);
   }, [activeRoute]);
@@ -71,7 +70,7 @@ export default function AppTabs({
   }, []);
 
   function showTab(route: TabRoute) {
-    if (route === 'explore') setMapSuspended(false);
+    if (route === 'index') setMapSuspended(false);
     setMountedRoutes(previous => previous.has(route) ? previous : new Set([...previous, route]));
     setActiveRoute(route);
   }
@@ -81,7 +80,7 @@ export default function AppTabs({
     setNavStateRequest({ selectedScreenKey: route, baseProvenance: provenance.current });
   }
 
-  const titles = [t('tabsDepartures'), t('tabsMap'), t('tabsTimetable'), t('tabsSettings')];
+  const titles = [t('tabsDepartures'), t('tabsTimetable'), t('tabsSettings')];
   // Refresh item states as well as the host tint when the active palette changes.
   const itemAppearance = {
     normal: { tabBarItemIconColor: colors.textDim, tabBarItemTitleFontColor: colors.textDim },
@@ -129,8 +128,7 @@ export default function AppTabs({
                 <SafeAreaView edges={['left', 'right']} testID={`native-screen-${route}`} collapsable={false} style={[styles.screen, { backgroundColor: colors.bg }]}>
                   <OnScreenContext value={activeRoute === route && !covered}>
                   {mountedRoutes.has(route) ? (
-                    route === 'index' ? <HomeScreen isActive={activeRoute === route} /> :
-                    route === 'explore' ? <ExploreScreen isActive={activeRoute === route} suspendNativeMap={mapSuspended} /> :
+                    route === 'index' ? <HomeScreen isActive={activeRoute === route} suspendMap={mapSuspended} /> :
                     route === 'timetable' ? <TimetableScreen isActive={activeRoute === route} /> :
                     <SettingsScreen isActive={activeRoute === route} />
                   ) : null}

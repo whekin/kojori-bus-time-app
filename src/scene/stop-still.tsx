@@ -1,10 +1,10 @@
 import React from 'react';
 import { View } from 'react-native';
 
-import { hasCoordinates } from '@/components/map-trip';
 import { useScreenSize } from '@/hooks/use-layout';
 import { useTripRoutes } from '@/hooks/use-trip-map';
 import { activeBoardings, tripStopId, tripStops, type Favorite } from '@/transit/model';
+import { hasCoordinates } from '@/transit/trip-stops';
 
 import { toScene } from './projection';
 import { SceneStill, StillPin } from './scene-map';

@@ -34,7 +34,9 @@ import { distanceMeters, headingAlongPolyline, interpolatePolylineAtDistance } f
 
 // Central Tbilisi and the road south of it, until the trip's own line is known.
 const DEFAULT_FRAME: LngLatBounds = [44.71, 41.579, 44.81, 41.699];
-const FRAME_PADDING = { top: 100, right: 60, bottom: 160, left: 60 };
+/** Room around a set of points brought into view, on top of what the header and the sheet cover. */
+/** Room for the markers and, at the bottom, for the row of buttons. */
+const FRAME_PADDING = { top: 50, right: 60, bottom: 100, left: 60 };
 
 type MapBounds = {
   latMin: number;
@@ -76,9 +78,13 @@ function toLngLat(point: { latitude: number; longitude: number }): LngLat {
   return [point.longitude, point.latitude];
 }
 
-function initialCameraFor(points: PolylinePoint[], size: Size): CameraPosition {
+function framePadding(insets: TripMapProps['insets']) {
+  return { ...FRAME_PADDING, top: FRAME_PADDING.top + insets.top, bottom: FRAME_PADDING.bottom + insets.bottom };
+}
+
+function initialCameraFor(points: PolylinePoint[], size: Size, insets: TripMapProps['insets']): CameraPosition {
   const routeBounds = points.length < 2 ? null : boundsOf(points.map(toLngLat));
-  return cameraForBounds(routeBounds ?? DEFAULT_FRAME, size, FRAME_PADDING, {
+  return cameraForBounds(routeBounds ?? DEFAULT_FRAME, size, framePadding(insets), {
     minZoom: MAP_MIN_ZOOM,
     maxZoom: FOCUS_ZOOM,
   });
@@ -676,8 +682,8 @@ function useRouteLines({ routes, trip, colors, themeMode }: Pick<TripMapProps, '
 
 /** The real street map, for trips that run outside the illustrated one. */
 export function StreetMap({
-  ref, trip, accent, routes, stops, vehicles, focusedStop, focusedAccent, userPosition, openVehicleKey, isActive,
-  colors, themeMode, insets, onReady, onPressStop, onPressVehicle, onPressMap,
+  ref, trip, accent, routes, stops, vehicles, focusedStop, userPosition, openVehicleKey, isActive,
+  colors, themeMode, insets, focus, onReady, onExplore, onPressStop, onPressVehicle, onPressMap,
 }: TripMapProps) {
   const { resolvedLanguage } = useI18n();
   const reduceMotion = useReducedMotion();
@@ -689,22 +695,24 @@ export function StreetMap({
   // Fixed at mount: later camera moves go through the map ref. The map fills
   // its pane, so the pane frames the first camera exactly.
   const [initialCamera] = useState(() =>
-    initialCameraFor(allRoutePoints, { width: windowWidth, height: windowHeight }),
+    initialCameraFor(allRoutePoints, { width: windowWidth, height: windowHeight }, insets),
   );
   const [currentCamera, setCurrentCamera] = useState<CameraPosition>(initialCamera);
   const routeLines = useRouteLines({ routes, trip, colors, themeMode });
 
   useImperativeHandle(ref, () => ({
     show({ latitude, longitude }, what) {
-      mapRef.current?.easeTo(
-        { center: [longitude, latitude], zoom: what === 'vehicle' ? VEHICLE_FOCUS_ZOOM : FOCUS_ZOOM },
-        what === 'vehicle' ? 500 : 450,
-      );
+      // Padding on one side puts the point where `focus` wants it.
+      const off = (1 - 2 * focus) * windowHeight;
+      mapRef.current?.fitBounds([longitude, latitude, longitude, latitude], {
+        padding: { top: Math.max(-off, 0), bottom: Math.max(off, 0) },
+        maxZoom: what === 'vehicle' ? VEHICLE_FOCUS_ZOOM : FOCUS_ZOOM,
+      });
       return true;
     },
     showAll(points) {
       const bounds = boundsForCoordinates(points);
-      if (bounds) mapRef.current?.fitBounds(bounds, { padding: FRAME_PADDING, maxZoom: FOCUS_ZOOM });
+      if (bounds) mapRef.current?.fitBounds(bounds, { padding: framePadding(insets), maxZoom: FOCUS_ZOOM });
     },
   }));
 
@@ -727,6 +735,7 @@ export function StreetMap({
   // gesture is held back: "Locate me" may take the camera to a rider who is
   // outside the area.
   function handleCameraIdle(state: MapViewState) {
+    if (state.userInteraction) onExplore();
     const [longitude, latitude] = state.center;
     const clamped: CameraPosition = {
       center: [
@@ -810,9 +819,9 @@ export function StreetMap({
       {userPosition ? <UserLocationMarker coordinate={userPosition} /> : null}
       {focusedStop && typeof focusedStop.lat === 'number' && typeof focusedStop.lon === 'number' ? (
         <FocusedStopMarker
-          key={`focused-stop-${focusedStop.id}-${focusedStop.requestedAt}`}
+          key={`focused-stop-${focusedStop.id}`}
           coordinate={[focusedStop.lon, focusedStop.lat]}
-          accent={focusedAccent}
+          accent={accent}
           panel={colors.panel}
           reduceMotion={reduceMotion}
         />

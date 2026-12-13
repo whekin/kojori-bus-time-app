@@ -1,4 +1,4 @@
-import React from 'react';
+import React, { useCallback, useEffect, useRef } from 'react';
 
 import type { ScenePoint } from './projection';
 import { SceneMarker, type SceneCamera, type SceneView } from './scene-map';
@@ -32,6 +32,20 @@ export function depth(place: ScenePoint, what: 'sign' | 'bus' | 'rider' | 'callo
   return Math.round(place.y) + { sign: 1, bus: PULL_UP_M, rider: 20_000, callout: 40_000 }[what];
 }
 
+const Sign = React.memo(function Sign({ camera, look, sign, busHere, onPress }: {
+  camera: SceneCamera;
+  look: SceneLook;
+  sign: SceneSign;
+  busHere: boolean;
+  onPress?: (sign: SceneSign) => void;
+}) {
+  return (
+    <SceneMarker camera={camera} at={sign} zIndex={depth(sign, 'sign')} label={sign.stop.label} onPress={onPress && (() => onPress(sign))}>
+      <StopPlace look={look} kind={sign.kind} mode={sign.mode} heading={sign.heading} busHere={busHere} />
+    </SceneMarker>
+  );
+});
+
 /** The stops of a trip as signs along the road. */
 export function SceneSigns({ camera, view, look, signs, buses, onPress }: {
   camera: SceneCamera;
@@ -56,16 +70,14 @@ export function SceneSigns({ camera, view, look, signs, buses, onPress }: {
     const down = (sign.y - bus.y) * scale;
     return Math.abs(bus.x - sign.x) * scale < BUS_REACH_DP.side && down > -BUS_REACH_DP.up && down < BUS_REACH_DP.down;
   });
+  // The buses move every second and the signs stay: only one that a bus comes to is drawn again.
+  const latest = useRef(onPress);
+  useEffect(() => {
+    latest.current = onPress;
+  });
+  const press = useCallback((sign: SceneSign) => latest.current?.(sign), []);
   return shown.map(sign => (
-    <SceneMarker
-      key={sign.id}
-      camera={camera}
-      at={sign}
-      zIndex={depth(sign, 'sign')}
-      label={sign.stop.label}
-      onPress={onPress && (() => onPress(sign))}>
-      <StopPlace look={look} kind={sign.kind} mode={sign.mode} heading={sign.heading} busHere={busAt(sign)} />
-    </SceneMarker>
+    <Sign key={sign.id} camera={camera} look={look} sign={sign} busHere={busAt(sign)} onPress={onPress ? press : undefined} />
   ));
 }
 

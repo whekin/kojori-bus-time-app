@@ -393,7 +393,6 @@ export default function TimetableScreen({
                 accentColor={accentColor}
                 tripId={trip.id}
                 onSelectStop={(id) => setStop(trip.id, id)}
-                mapReturnRoute="timetable"
                 closestStopId={closestStopId}
                 userLocation={closest.resolvedLocation}
                 onRequestLocation={closest.requestLocation}

@@ -1,16 +1,13 @@
-import * as Linking from 'expo-linking';
 import React, { useImperativeHandle, useMemo, useRef } from 'react';
-import { Pressable, StyleSheet, Text } from 'react-native';
+import { StyleSheet } from 'react-native';
 
 import type { TripMapProps, TripMapStop } from '@/components/trip-map';
 import { VehicleCallout } from '@/components/vehicle-callout';
-import { alpha, type AppColors } from '@/constants/theme';
 import { useI18n } from '@/hooks/use-i18n';
 import { useScreenSize } from '@/hooks/use-layout';
 import { tripStopId } from '@/transit/model';
-import { createThemedStyles } from '@/utils/themed-styles';
 
-import { PLACES } from './places';
+import { PLACES, type NamedPlace } from './places';
 import { toScene, type ScenePoint } from './projection';
 import { SceneBus } from './scene-bus';
 import { SCENE_INK, sceneLookFor } from './scene-look';
@@ -24,19 +21,16 @@ import type { SceneLook } from './tiles';
 import { usualScale } from './usual-scale';
 import { busesInView, useDrivenBuses } from './use-driven-buses';
 
-/** Where a stop in hand sits down the view: above the middle, clear of the tray. */
-const FOCUS = 0.45;
 /** A bus is drawn up to this far behind where it is known to be, and can be tapped where it is drawn. */
 const BUS_TRAIL_M = 40;
 /** Room around a set of points brought into view, on top of what the bars cover. */
-const FRAME_DP = { top: 130, right: 56, bottom: 70, left: 56 };
+const FRAME_DP = { top: 84, right: 56, bottom: 72, left: 56 };
 
-/** The illustrated map over the whole Map tab, for trips that run inside it. */
+/** The illustrated map, for trips that run inside it. */
 export function TripScene({
-  ref, trip, routes, stops, vehicles, focusedStop, userPosition, openVehicleKey, isActive, colors, themeMode, insets,
-  onReady, onPressStop, onPressVehicle, onPressMap,
+  ref, trip, routes, stops, vehicles, focusedStop, userPosition, openVehicleKey, isActive, themeMode, insets, focus,
+  onReady, onExplore, onPressStop, onPressVehicle, onPressMap,
 }: TripMapProps) {
-  const styles = getStyles(colors);
   const look = sceneLookFor(themeMode, useWinterMap());
   const ink = SCENE_INK[look];
   const { width } = useScreenSize();
@@ -84,8 +78,7 @@ export function TripScene({
   }
 
   return (
-    <>
-      <SceneMap
+    <SceneMap
         ref={scene}
         testID="explore-map"
         style={StyleSheet.absoluteFill}
@@ -96,7 +89,8 @@ export function TripScene({
         maxScale={0.9}
         wholeWorld
         isActive={isActive}
-        focus={FOCUS}
+        focus={focus}
+        onExplore={onExplore}
         onTap={handleTap}
         onReady={onReady}>
         {(camera, view) => {
@@ -140,19 +134,10 @@ export function TripScene({
           );
         }}
       </SceneMap>
-      <Pressable
-        accessibilityRole="link"
-        accessibilityLabel="© OpenStreetMap"
-        hitSlop={8}
-        onPress={() => void Linking.openURL('https://www.openstreetmap.org/copyright')}
-        style={[styles.credit, { bottom: insets.bottom + 6 }]}>
-        <Text style={styles.creditText} maxFontSizeMultiplier={1.2}>© OpenStreetMap</Text>
-      </Pressable>
-    </>
   );
 }
 
-/** The stops the Map tab shows as signs: the one boarded at, the one in hand, and the others by how much they matter. */
+/** The stops shown as signs: the one boarded at, the one in hand, and the others by how much they matter. */
 function signsOf(
   places: PlacedStop[],
   { stops, boardingId, focusedStop }: Pick<TripMapProps, 'stops' | 'focusedStop'> & { boardingId: string },
@@ -192,21 +177,28 @@ function PlaceNames({ camera, view, look, buses, signs }: {
     NAME_GAP_DP / view.scale,
   );
   return shown.map(place => (
-    <SceneMarker key={place.id} camera={camera} at={place} steady>
-      <PlaceName
-        look={look}
-        kind={place.kind}
-        name={place.names[resolvedLanguage]}
-        hidden={nameCovered(place, buses, signs, view.scale)}
-      />
-    </SceneMarker>
+    <Name
+      key={place.id}
+      camera={camera}
+      look={look}
+      place={place}
+      name={place.names[resolvedLanguage]}
+      hidden={nameCovered(place, buses, signs, view.scale)}
+    />
   ));
 }
 
-const getStyles = createThemedStyles((C: AppColors) => StyleSheet.create({
-  credit: {
-    position: 'absolute', left: 12, paddingHorizontal: 7, paddingVertical: 2, borderRadius: 8,
-    backgroundColor: alpha(C.surface, 'B8'),
-  },
-  creditText: { color: C.textDim, fontSize: 10, lineHeight: 14, fontWeight: '600' },
-}));
+/** Drawn again only when it changes itself, not every second with the buses. */
+const Name = React.memo(function Name({ camera, look, place, name, hidden }: {
+  camera: SceneCamera;
+  look: SceneLook;
+  place: NamedPlace;
+  name: string;
+  hidden: boolean;
+}) {
+  return (
+    <SceneMarker camera={camera} at={place} steady>
+      <PlaceName look={look} kind={place.kind} name={name} hidden={hidden} />
+    </SceneMarker>
+  );
+});

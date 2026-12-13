@@ -1,0 +1,250 @@
+import BottomSheet, { type BottomSheetBackgroundProps, BottomSheetScrollView, type BottomSheetScrollViewMethods } from '@gorhom/bottom-sheet';
+import React, { createContext, useContext, useEffect, useEffectEvent, useRef, useState } from 'react';
+import { Platform, Pressable, StyleSheet, Text, View } from 'react-native';
+import Animated, {
+  interpolate,
+  ReduceMotion,
+  useAnimatedStyle,
+  useDerivedValue,
+  useSharedValue,
+} from 'react-native-reanimated';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
+
+import { DepartureBoard } from '@/components/departure-board';
+import { LiveDot } from '@/components/live-dot';
+import { StopHeader } from '@/components/stop-header';
+import { HEADER_HEIGHT } from '@/components/trip-header';
+import { TripMapPane } from '@/components/trip-map-pane';
+import type { AppColors } from '@/constants/theme';
+import { useAppColors } from '@/hooks/use-app-colors';
+import { useBackStep } from '@/hooks/use-back-step';
+import { useCountdown } from '@/hooks/use-countdown';
+import type { DepartureBoard as Board } from '@/hooks/use-departure-board';
+import { useI18n } from '@/hooks/use-i18n';
+import { MEDIUM_COLUMN_WIDTH, ScreenSizeProvider, useBottomTabInset, useScreenSize } from '@/hooks/use-layout';
+import { useReducedMotion } from '@/hooks/use-reduced-motion';
+import { useStopBoard } from '@/hooks/use-stop-board';
+import type { Favorite } from '@/transit/model';
+import { clockLabel } from '@/transit/rider-departure';
+import { RouteTag } from '@/transit/ui';
+import { createThemedStyles } from '@/utils/themed-styles';
+
+/** Where the sheet can stand: lowered to one line, half way up, and over all but the trip's name. */
+const [LOWERED, USUAL, RAISED] = [0, 1, 2];
+const HANDLE_HEIGHT = 22;
+/** With the fade above it, which has to leave the line of the lowered sheet alone. */
+const TAB_BAR_HEIGHT = 74;
+/** The card of the next bus, and the edge of what comes after it. */
+const CARD_HEIGHT = 262;
+/** The map always keeps about half of the screen. */
+const MOST_OF_SCREEN = 0.53;
+const WHEEL_PAUSE_MS = 450;
+const UPRIGHT: [number, number] = [-6, 6];
+const SIDEWAYS: [number, number] = [-12, 12];
+
+// The sheet takes a component for what it can be pulled by at any time, even with its list scrolled.
+// It has to stay the same component, or everything in it would be built anew on every render.
+const SheetTopContext = createContext<React.ReactNode>(null);
+function SheetTop() {
+  return <View>{useContext(SheetTopContext)}</View>;
+}
+
+function SheetBack({ style, pointerEvents }: BottomSheetBackgroundProps) {
+  const themed = getStyles(useAppColors());
+  return (
+    <View style={style} pointerEvents={pointerEvents}>
+      <View style={themed.lift} />
+      <View style={themed.sheet} />
+    </View>
+  );
+}
+
+/** The whole trip on one screen: the live map, and over it a sheet with the buses of the stop in hand. */
+export function TripOverMap({ trip, isActive, suspendMap, now }: {
+  trip: Favorite;
+  isActive: boolean;
+  suspendMap: boolean;
+  now: number;
+}) {
+  const screen = useScreenSize();
+  // What the shell says is the whole window; with system bars the page can be a little less.
+  const [size, setSize] = useState(screen);
+  return (
+    <View
+      style={styles.fill}
+      onLayout={({ nativeEvent: { layout: { width, height } } }) => {
+        if (width && height && (width !== size.width || height !== size.height)) setSize({ width, height });
+      }}>
+      <ScreenSizeProvider value={size}>
+        <MapAndSheet trip={trip} isActive={isActive} suspendMap={suspendMap} now={now} size={size} />
+      </ScreenSizeProvider>
+    </View>
+  );
+}
+
+function MapAndSheet({ trip, isActive, suspendMap, now, size: { width, height } }: {
+  trip: Favorite;
+  isActive: boolean;
+  suspendMap: boolean;
+  now: number;
+  size: { width: number; height: number };
+}) {
+  const colors = useAppColors();
+  const themed = getStyles(colors);
+  const insets = useSafeAreaInsets();
+  const tabInset = useBottomTabInset();
+  const reduceMotion = useReducedMotion();
+  const { t } = useI18n();
+  const { stop, patternStops, board, boardTrip } = useStopBoard(trip, isActive, now);
+  const { looking, requestedAt } = stop;
+
+  const sheet = useRef<BottomSheet>(null);
+  const list = useRef<BottomSheetScrollViewMethods>(null);
+  const area = useRef<React.ComponentRef<typeof View>>(null);
+  const [stand, setStand] = useState(USUAL);
+  const [nameHeight, setNameHeight] = useState(52);
+
+  const tabs = tabInset ? TAB_BAR_HEIGHT + Math.max(insets.bottom, 10) : insets.bottom;
+  const least = Math.round(tabs + HANDLE_HEIGHT + nameHeight + 6);
+  const most = Math.round(height - insets.top - HEADER_HEIGHT - 4);
+  const usual = Math.round(Math.min(Math.max(Math.min(tabs + HANDLE_HEIGHT + 56 + CARD_HEIGHT, height * MOST_OF_SCREEN), least + 60), most - 40));
+  const edge = useSharedValue(height - usual);
+  const lowering = useDerivedValue(() => interpolate(edge.get(), [height - (usual + least) / 2, height - least - 6], [0, 1], 'clamp'));
+  const body = useAnimatedStyle(() => ({ opacity: 1 - lowering.get() }));
+
+  const moveTo = (next: number) => sheet.current?.snapToIndex(next);
+  // Whoever points at a stop, here or on another tab, wants to see both the stop and its buses.
+  const meet = useEffectEvent(() => {
+    if (stand !== USUAL) moveTo(USUAL);
+  });
+  useEffect(() => {
+    if (requestedAt) meet();
+  }, [requestedAt]);
+  useBackStep(isActive && stand === RAISED, () => moveTo(USUAL));
+
+  // A wheel has no finger to pull the sheet with.
+  const wheel = useEffectEvent((event: WheelEvent) => {
+    const up = event.deltaY > 0;
+    if (up ? stand === RAISED : stand === LOWERED) return false;
+    if (up) return moveTo(stand + 1), true;
+    for (let node = event.target as Element | null; node && node !== event.currentTarget; node = node.parentElement) {
+      if (node.scrollTop > 0) return false;
+    }
+    return moveTo(stand - 1), true;
+  });
+  useEffect(() => {
+    if (Platform.OS !== 'web') return;
+    const node = area.current as unknown as HTMLElement;
+    let movedAt = 0;
+    const onWheel = (event: WheelEvent) => {
+      if (Math.abs(event.deltaY) < 4) return;
+      // One turn of the wheel is many events, and a trackpad goes on by itself.
+      if (event.timeStamp - movedAt < WHEEL_PAUSE_MS || wheel(event)) {
+        if (event.timeStamp - movedAt >= WHEEL_PAUSE_MS) movedAt = event.timeStamp;
+        event.preventDefault();
+      }
+    };
+    node.addEventListener('wheel', onWheel, { passive: false });
+    return () => node.removeEventListener('wheel', onWheel);
+  }, []);
+
+  const lowered = stand === LOWERED;
+  const side = Math.max((width - MEDIUM_COLUMN_WIDTH) / 2, 0);
+  const top = (
+    <>
+      <Pressable
+        accessibilityRole="button"
+        accessibilityLabel={t(stand === RAISED ? 'sheetLower' : 'sheetRaise')}
+        onPress={() => moveTo(stand === USUAL ? RAISED : USUAL)}
+        testID="departures-sheet-handle"
+        style={styles.handle}>
+        <View style={themed.grip} />
+      </Pressable>
+      <StopHeader
+        trip={trip}
+        stop={stop}
+        patternStops={patternStops}
+        onNameHeight={setNameHeight}
+        brief={{ shown: lowering, line: <BriefBus board={board} trip={boardTrip} />, open: lowered ? () => moveTo(USUAL) : undefined }}
+      />
+    </>
+  );
+  return (
+    <>
+      <TripMapPane trip={trip} isActive={isActive} suspended={suspendMap} cover={{ edge, least, usual, lowered }} />
+      <View ref={area} pointerEvents="box-none" style={[styles.area, { left: side, right: side }]}>
+        <SheetTopContext value={top}>
+        <BottomSheet
+          ref={sheet}
+          index={USUAL}
+          snapPoints={[least, usual, most]}
+          animatedPosition={edge}
+          onChange={setStand}
+          // The list can be read further down only in the raised sheet. Lower, the next bus comes first.
+          onAnimate={(_, next) => {
+            if (next !== RAISED) list.current?.scrollTo({ y: 0, animated: !reduceMotion });
+          }}
+          animateOnMount={false}
+          enableDynamicSizing={false}
+          enableOverDrag={false}
+          overrideReduceMotion={reduceMotion ? ReduceMotion.Always : ReduceMotion.System}
+          // A finger going sideways changes the tab.
+          activeOffsetY={UPRIGHT}
+          failOffsetX={SIDEWAYS}
+          handleComponent={SheetTop}
+          backgroundComponent={SheetBack}
+          accessible={false}>
+          <Animated.View
+            style={[styles.fill, body]}
+            pointerEvents={lowered ? 'none' : 'auto'}
+            aria-hidden={lowered}
+            importantForAccessibility={lowered ? 'no-hide-descendants' : 'auto'}>
+            <BottomSheetScrollView
+              ref={list}
+              showsVerticalScrollIndicator={false}
+              contentContainerStyle={{ paddingTop: looking ? 14 : 8, paddingBottom: insets.bottom + tabInset + 24 }}>
+              <DepartureBoard board={board} trip={boardTrip} passing={looking != null} />
+            </BottomSheetScrollView>
+          </Animated.View>
+        </BottomSheet>
+        </SheetTopContext>
+      </View>
+    </>
+  );
+}
+
+/** The next bus in one line, for the lowered sheet. */
+function BriefBus({ board: { next, loading }, trip }: { board: Board; trip: Favorite }) {
+  const themed = getStyles(useAppColors());
+  const { t } = useI18n();
+  const { shortCountdown } = useCountdown();
+  if (!next) return loading ? null : <Text style={themed.briefText} numberOfLines={1}>{t('homeNoDepartures')}</Text>;
+  return (
+    <View style={styles.brief}>
+      <RouteTag route={next.route} trip={trip} />
+      <Text style={themed.briefClock} maxFontSizeMultiplier={1.3}>{clockLabel(next)}</Text>
+      {next.live ? <LiveDot /> : null}
+      <Text style={[themed.briefText, styles.shrink]} numberOfLines={1} maxFontSizeMultiplier={1.3}>{shortCountdown(next)}</Text>
+    </View>
+  );
+}
+
+const styles = StyleSheet.create({
+  fill: { flex: 1 },
+  area: { position: 'absolute', top: 0, bottom: 0 },
+  handle: { height: HANDLE_HEIGHT, alignItems: 'center', justifyContent: 'center' },
+  brief: { flexDirection: 'row', alignItems: 'center', gap: 8 },
+  shrink: { flexShrink: 1 },
+});
+
+const getStyles = createThemedStyles((C: AppColors) => StyleSheet.create({
+  sheet: { ...StyleSheet.absoluteFill, backgroundColor: C.bg, borderTopLeftRadius: 26, borderTopRightRadius: 26 },
+  // As tall as the round corners need: a shadow of the whole sheet takes Android 50 MB of GPU memory.
+  lift: {
+    position: 'absolute', top: 0, left: 0, right: 0, height: 60, borderRadius: 26,
+    boxShadow: `0px -3px 14px ${C.mode === 'dark' ? 'rgba(0, 0, 0, 0.45)' : 'rgba(30, 20, 10, 0.16)'}`,
+  },
+  grip: { width: 40, height: 5, borderRadius: 3, backgroundColor: C.borderStrong },
+  briefClock: { color: C.text, fontSize: 16, lineHeight: 22, fontWeight: '800', fontVariant: ['tabular-nums'] },
+  briefText: { color: C.textDim, fontSize: 14, lineHeight: 20, fontWeight: '700' },
+}));

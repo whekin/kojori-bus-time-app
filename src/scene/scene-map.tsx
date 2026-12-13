@@ -8,7 +8,6 @@ import Animated, {
   useAnimatedReaction,
   useAnimatedStyle,
   useSharedValue,
-  withDecay,
   withTiming,
   type AnimatedStyle,
   type SharedValue,
@@ -25,16 +24,22 @@ import {
   coverScale,
   flightOver,
   flightTime,
+  flingAt,
+  flingLeft,
+  flingTime,
   planFlight,
   releaseVelocity,
+  SAMPLE_MS,
   worldAt,
   type Camera,
   type Flight,
+  type Fling,
   type Sample,
+  type Speed,
 } from './camera';
 import { SCENE_SIZE, type ScenePoint } from './projection';
 import { CLOUD_RIM, PROP_IMAGES } from './props.generated';
-import { lineInTile, linkInTile, tileBox } from './line-shapes';
+import { standsBefore } from './front-ink';
 import { RouteLines } from './route-lines';
 import { SCENE_INK } from './scene-look';
 import { useSnowLine } from './use-scene-look';
@@ -45,11 +50,12 @@ import {
   INSIDE_LEVEL,
   levelFor,
   LEVELS,
-  levelsUnder,
   TILE_BLEED,
   TILE_DP,
+  tileArrived,
   tilePixels,
   tilesFor,
+  tilesInView,
   tileSource,
   tileStandIn,
   tileSpan,
@@ -80,14 +86,23 @@ const TAP_MS = 350;
 /** A second tap this soon and this near belongs to the first. */
 const DOUBLE_TAP_MS = 300;
 const DOUBLE_TAP_REACH = 40;
-/** Fingers never leave the glass together: what is left of a pinch is not a fling until it has gone on for this long. */
+/** Fingers never leave the glass together: the second one, up this soon after the first, still belongs to the pinch. */
 const ALONE_MS = 150;
 /** A drag slower than this, in dp a second, stops where it was let go. */
 const FLING_FROM = 120;
-/** How much of its speed a fling keeps every millisecond. */
-const FLING_KEEPS = 0.998;
+/** The same for a pinch: it goes on by itself if in a second it would zoom at least this much, as a logarithm. */
+const ZOOM_FLING_FROM = 0.8;
+const FASTEST_ZOOM = 4;
 /** A finger put down on a map moving at least this fast, in dp a second, means to stop it, not to tap. */
 const STILL_MOVING = 60;
+/** When the zoom asks for tiles of another level, the ones on screen stay until those are there. */
+const LINGER_MS = 600;
+/**
+ * A pinch runs through several levels in a moment. Tiles and lines for each would be made only to be thrown away,
+ * the heaviest work the map has, so they wait until the zoom holds still this long, or at most the second time.
+ */
+const ZOOM_SETTLES_MS = 80;
+const ZOOM_WAITS_MS = 250;
 /** Sharp tiles of a hidden map are let go after this long. */
 const REST_MS = 45_000;
 
@@ -148,16 +163,18 @@ type Touch = {
   bound: Camera | null;
   /** Two fingers that never moved ask to zoom out. */
   still: boolean;
-  /** When this finger was left alone after a pinch, or 0. */
-  alone: number;
+  /** The pinch this finger was left from: when, where its middle was and how fast it was going. */
+  pinch: { at: number; x: number; y: number; speed: Speed } | null;
   samples: Sample[];
 };
+/** Safari's GestureEvent, which the DOM types leave out. */
+type TrackpadPinch = Event & { scale: number; clientX: number; clientY: number };
 function clock() {
   'worklet';
   return Date.now();
 }
 const NO_TOUCH: Touch = {
-  mode: 'none', at: 0, x: 0, y: 0, span: 1, scale: 1, world: { x: 0, y: 0 }, second: false, caught: false, bound: null, still: false, alone: 0, samples: [],
+  mode: 'none', at: 0, x: 0, y: 0, span: 1, scale: 1, world: { x: 0, y: 0 }, second: false, caught: false, bound: null, still: false, pinch: null, samples: [],
 };
 
 /**
@@ -175,16 +192,45 @@ export function SceneMap({
   const x = useSharedValue(initial.x);
   const y = useSharedValue(initial.y);
   const scale = useSharedValue(scaleAt(initial));
+  // Always the same object: a new one would start the animation of every marker anew.
+  const [lens] = useState<SceneCamera>({ scale });
   const width = useSharedValue(0);
   const height = useSharedValue(0);
   const touch = useSharedValue<Touch>(NO_TOUCH);
   const lastTap = useSharedValue({ at: 0, x: 0, y: 0 });
   const flight = useSharedValue<Flight | null>(null);
   const progress = useSharedValue(0);
-  /** When the map was last thrown, how fast in dp a second, and how many directions it still moves in. */
-  const fling = useSharedValue({ at: 0, speed: 0, moving: 0 });
+  const fling = useSharedValue<Fling | null>(null);
+  /** Milliseconds since the map was thrown. */
+  const glided = useSharedValue(0);
   const [size, setSize] = useState({ width: 0, height: 0 });
-  const [view, setView] = useState<SceneView | null>(null);
+  const [{ view, before }, setViews] = useState<{ view: SceneView | null; before: SceneView | null }>({ view: null, before: null });
+  const shown = useRef<SceneView | null>(null);
+  const awaited = useRef<{ view: SceneView; since: number; timer: ReturnType<typeof setTimeout> } | null>(null);
+  function show(next: SceneView) {
+    shown.current = next;
+    awaited.current = null;
+    setViews(last => ({ view: next, before: last.view && last.view.level !== next.level ? last.view : last.before }));
+  }
+  function setView(next: SceneView) {
+    const waiting = awaited.current;
+    if (!waiting && (!shown.current || shown.current.scale === next.scale)) {
+      show(next);
+      return;
+    }
+    const since = waiting?.since ?? Date.now();
+    if (waiting) clearTimeout(waiting.timer);
+    const left = Math.max(Math.min(ZOOM_SETTLES_MS, since + ZOOM_WAITS_MS - Date.now()), 0);
+    awaited.current = { view: next, since, timer: setTimeout(() => show(next), left) };
+  }
+  useEffect(() => () => {
+    if (awaited.current) clearTimeout(awaited.current.timer);
+  }, []);
+  useEffect(() => {
+    if (!before) return;
+    const timer = setTimeout(() => setViews(last => (last.before === before ? { ...last, before: null } : last)), LINGER_MS);
+    return () => clearTimeout(timer);
+  }, [before]);
   // Sharp tiles take tens of megabytes, too much to keep for a map behind another tab.
   const [resting, setResting] = useState(!isActive);
   if (isActive && resting) setResting(false);
@@ -216,15 +262,15 @@ export function SceneMap({
   function halt() {
     'worklet';
     cancelAnimation(progress);
-    cancelAnimation(x);
-    cancelAnimation(y);
+    cancelAnimation(glided);
     flight.set(null);
-    fling.set({ at: 0, speed: 0, moving: 0 });
+    fling.set(null);
   }
   function isMoving() {
     'worklet';
-    const { at, speed, moving } = fling.get();
-    return (flight.get() != null && progress.get() < 0.9) || (moving > 0 && speed * FLING_KEEPS ** (clock() - at) > STILL_MOVING);
+    const { speed } = fling.get() ?? {};
+    return (flight.get() != null && progress.get() < 0.9)
+      || (speed != null && Math.hypot(speed.x, speed.y) * flingLeft(glided.get()) > STILL_MOVING);
   }
 
   function fly(to: Camera) {
@@ -256,6 +302,28 @@ export function SceneMap({
       y.set(next.y);
       scale.set(next.scale);
       if (t >= 1) flight.set(null);
+    },
+  );
+  /** Lets the map go on from under the fingers. */
+  function throwFrom(screenX: number, screenY: number, speed: Speed) {
+    'worklet';
+    const thrown = { world: worldAt(camera(), viewport(), screenX, screenY), x: screenX, y: screenY, scale: scale.get(), speed };
+    const duration = flingTime(thrown);
+    fling.set(thrown);
+    glided.set(0);
+    glided.set(withTiming(duration, { duration, easing: Easing.linear }));
+  }
+  useAnimatedReaction(
+    () => glided.get(),
+    ms => {
+      const thrown = fling.get();
+      if (!thrown || !ms) return;
+      const next = flingAt(thrown, viewport(), limits(), ms);
+      lookAt(next);
+      // At the edge of the picture there is nowhere left to go.
+      const stuck = (kept: number, wanted: number, speed: number) => !speed || Math.abs(kept - wanted) * next.scale > 1;
+      const over = stuck(x.get(), next.x, thrown.speed.x) && stuck(y.get(), next.y, thrown.speed.y) && (!thrown.speed.zoom || ms > ALONE_MS);
+      if (over || ms >= flingTime(thrown)) halt();
     },
   );
   useAnimatedReaction(
@@ -361,9 +429,15 @@ export function SceneMap({
       bound: null,
       ...tap,
       still: mode === 'zoom' && touch.get().mode === 'rest',
-      alone: 0,
+      pinch: null,
       samples: [],
     });
+  }
+  /** The samples of the last moments and one more. */
+  function sampled(samples: Sample[], screenX: number, screenY: number): Sample[] {
+    'worklet';
+    const at = clock();
+    return [...samples.filter(sample => at - sample.at <= SAMPLE_MS), { at, x: screenX, y: screenY, zoom: Math.log(scale.get()) }];
   }
 
   const gesture = Gesture.Manual()
@@ -401,6 +475,7 @@ export function SceneMap({
         // fingers turn back after running into the edge or the last zoom.
         touch.set({
           ...now, ...middle, span, scale: scale.get(), still: false, world: worldAt(camera(), viewport(), middle.x, middle.y),
+          samples: sampled(now.samples, middle.x, middle.y),
         });
         return;
       }
@@ -420,12 +495,11 @@ export function SceneMap({
       }
       if (now.mode === 'drag') {
         lookAt(cameraHolding(now.world, viewport(), a.x, a.y, scale.get()));
-        const at = clock();
         touch.set({
           ...now,
           still: now.still && Math.hypot(a.x - now.x, a.y - now.y) < TAP_SLOP,
           world: worldAt(camera(), viewport(), a.x, a.y),
-          samples: [...now.samples.filter(sample => at - sample.at <= 100), { at, x: a.x, y: a.y }],
+          samples: sampled(now.samples, a.x, a.y),
         });
       }
     })
@@ -436,7 +510,8 @@ export function SceneMap({
       if (left.length) {
         // One finger of a pinch is up: the other goes on dragging from where it is.
         hold(left, left.length >= 2 ? 'zoom' : 'drag');
-        touch.set({ ...touch.get(), at: now.at, still: now.still, alone: clock() });
+        const pinch = now.mode === 'zoom' && left.length === 1 ? { at: clock(), x: now.x, y: now.y, speed: releaseVelocity(now.samples, clock()) } : null;
+        touch.set({ ...touch.get(), at: now.at, still: now.still, pinch });
         return;
       }
       touch.set(NO_TOUCH);
@@ -456,24 +531,23 @@ export function SceneMap({
         return;
       }
       manager.end();
-      if (now.mode !== 'drag') return;
+      if (now.mode !== 'drag' && now.mode !== 'zoom') return;
       if (now.still && quick) {
         fly(zoomBy(0.5, now.x, now.y));
         return;
       }
-      const speed = releaseVelocity(now.samples, clock());
-      if (reduceMotion || clock() - now.alone < ALONE_MS || Math.hypot(speed.x, speed.y) < FLING_FROM) return;
-      fling.set({ at: clock(), speed: Math.hypot(speed.x, speed.y), moving: 2 });
-      // Also called when the edge of the picture stops it.
-      const stopped = (finished?: boolean) => {
-        'worklet';
-        if (finished) fling.set({ ...fling.get(), moving: fling.get().moving - 1 });
-      };
-      const at = scale.get();
-      const first = clampCamera({ x: -1e9, y: -1e9, scale: at }, viewport(), SCENE_SIZE, limits());
-      const last = clampCamera({ x: 1e9, y: 1e9, scale: at }, viewport(), SCENE_SIZE, limits());
-      x.set(withDecay({ velocity: -speed.x / at, deceleration: FLING_KEEPS, clamp: [first.x, last.x] }, stopped));
-      y.set(withDecay({ velocity: -speed.y / at, deceleration: FLING_KEEPS, clamp: [first.y, last.y] }, stopped));
+      if (reduceMotion) return;
+      const own = { ...(now.mode === 'zoom' ? now : lifted[0] ?? now), speed: releaseVelocity(now.samples, clock()) };
+      const pinched = now.pinch != null && clock() - now.pinch.at < ALONE_MS;
+      const from = pinched ? now.pinch! : own;
+      const { speed } = from;
+      const slides = Math.hypot(speed.x, speed.y) >= FLING_FROM;
+      const zooms = (pinched || now.mode === 'zoom') && Math.abs(speed.zoom) >= ZOOM_FLING_FROM;
+      if (!slides && !zooms) return;
+      throwFrom(from.x, from.y, {
+        x: slides ? speed.x : 0, y: slides ? speed.y : 0,
+        zoom: zooms ? Math.min(Math.max(speed.zoom, -FASTEST_ZOOM), FASTEST_ZOOM) : 0,
+      });
     })
     .onTouchesCancelled((_event, manager) => {
       touch.set(NO_TOUCH);
@@ -487,6 +561,13 @@ export function SceneMap({
     const unit = event.deltaMode === 1 ? 18 : 1;
     halt();
     lookAt(zoomBy(Math.exp(-event.deltaY * unit * (event.ctrlKey ? 0.01 : 0.002)), event.clientX - box.left, event.clientY - box.top));
+    onExplore?.();
+  });
+  // Safari on a Mac tells of a trackpad pinch in events of its own. `scale` counts from the start of the pinch.
+  const onTrackpadPinch = useEffectEvent((event: TrackpadPinch, last: number) => {
+    const box = (event.currentTarget as HTMLElement).getBoundingClientRect();
+    halt();
+    lookAt(zoomBy(event.scale / last, event.clientX - box.left, event.clientY - box.top));
     onExplore?.();
   });
   const onKey = useEffectEvent((event: KeyboardEvent) => {
@@ -507,7 +588,20 @@ export function SceneMap({
     const key = (event: KeyboardEvent) => onKey(event);
     node.addEventListener('wheel', wheel, { passive: false });
     node.addEventListener('keydown', key);
+    let pinched = 1;
+    const pinch = (event: Event) => {
+      event.preventDefault();
+      // An iPhone sends these too, next to the touches that the gesture already reads.
+      if (navigator.maxTouchPoints > 0) return;
+      const { scale: now } = event as TrackpadPinch;
+      if (event.type === 'gesturechange') onTrackpadPinch(event as TrackpadPinch, pinched);
+      pinched = now;
+    };
+    node.addEventListener('gesturestart', pinch, { passive: false });
+    node.addEventListener('gesturechange', pinch, { passive: false });
     return () => {
+      node.removeEventListener('gesturestart', pinch);
+      node.removeEventListener('gesturechange', pinch);
       node.removeEventListener('wheel', wheel);
       node.removeEventListener('keydown', key);
     };
@@ -539,9 +633,9 @@ export function SceneMap({
         collapsable={false}
         {...(Platform.OS === 'web' ? { tabIndex: 0 as const } : null)}>
         <Animated.View style={[styles.world, worldStyle]} pointerEvents="none">
-          {laidOut ? <Tiles look={look} routes={routes} view={resting ? null : view} /> : null}
+          {laidOut ? <Tiles look={look} routes={routes} view={resting ? null : view} before={before} /> : null}
         </Animated.View>
-        <Animated.View style={[styles.world, markersStyle]} pointerEvents="none">{children?.({ scale }, view)}</Animated.View>
+        <Animated.View style={[styles.world, markersStyle]} pointerEvents="none">{children?.(lens, view)}</Animated.View>
       </View>
     </GestureDetector>
   );
@@ -606,13 +700,21 @@ function nearEdge({ left, top, right, bottom }: SceneRect) {
   return left < CLOUDY.width || top < CLOUDY.height || right > SCENE_SIZE.width - CLOUDY.width || bottom > SCENE_SIZE.height - CLOUDY.height;
 }
 
-function Tiles({ look, routes, view, underlay = true, levels }: {
+/** The part two rectangles share. */
+function overlap(a: SceneRect, b: SceneRect): SceneRect | null {
+  const rect = { left: Math.max(a.left, b.left), top: Math.max(a.top, b.top), right: Math.min(a.right, b.right), bottom: Math.min(a.bottom, b.bottom) };
+  return rect.left < rect.right && rect.top < rect.bottom ? rect : null;
+}
+
+function Tiles({ look, routes, view, before = null, underlay = true, levels }: {
   look: SceneLook;
   routes: SceneRoute[];
   view: SceneView | null;
+  /** What was in view at another level a moment ago. */
+  before?: SceneView | null;
   /** The whole world at its coarsest underneath, for a map that can be flung. */
   underlay?: boolean;
-  /** Levels to draw; a moving map keeps one more between the sharp one and what ships inside. */
+  /** Levels to draw, for a picture that does not move. */
   levels?: number[];
 }) {
   const baked = bakedLook(look);
@@ -621,12 +723,15 @@ function Tiles({ look, routes, view, underlay = true, levels }: {
   // The whole world at its coarsest always lies underneath, so a fast fling
   // shows a soft picture instead of holes.
   const tiles = new Map(underlay ? tilesFor(WHOLE_WORLD, 0, has).map(tile => [tile.key, tile]) : []);
-  for (const level of view ? levels ?? levelsUnder(view.level) : []) {
-    for (const tile of tilesFor(view!.rect, level, has)) tiles.set(tile.key, tile);
-  }
+  const stays = view && before ? overlap(view.rect, before.rect) : null;
+  const inView = !view ? [] : [
+    ...(levels ? levels.flatMap(level => tilesFor(view.rect, level, has)) : tilesInView(baked, view.rect, view.level, snowLine)),
+    ...(stays ? tilesFor(stays, before!.level, has) : []),
+  ];
+  for (const tile of inView) tiles.set(tile.key, tile);
   // Handmade places rise in front of the lines that pass behind them, so they are needed only where one does.
   const raised = view ? tilesFor(view.rect, view.level, has).filter(tile => tileSource(baked, 'front', tile.key, snowLine) != null
-    && routes.some(({ road, link }) => (road && lineInTile(road, tile.level, tileBox(tile)).length) || linkInTile(link, tile.level, tileBox(tile)))) : [];
+    && standsBefore(tile, routes)) : [];
   return (
     <>
       <TileLevels look={baked} snowLine={snowLine} layer="art" tiles={[...tiles.values()]} />
@@ -684,7 +789,10 @@ const Tile = React.memo(function Tile({ look, snowLine, layer, tile }: { look: S
       alt=""
       cachePolicy={online ? 'memory-disk' : 'memory'}
       contentFit="fill"
+      // Half the memory on Android: see MARGIN. The places in front need to be see-through.
+      decodeFormat={layer === 'art' ? 'rgb' : 'argb'}
       transition={layer === 'art' ? 140 : 0}
+      onLoad={online && layer === 'art' ? () => tileArrived(source.uri) : undefined}
       onError={online ? () => setAttempt(({ count }) => ({ count, failed: true })) : undefined}
       style={{
         position: 'absolute',

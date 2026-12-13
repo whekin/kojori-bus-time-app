@@ -68,6 +68,12 @@ export function zoomForLatitudeSpan(latitudeSpan: number, heightPx: number, lati
   return Math.log2(heightPx / (WORLD_TILE_SIZE * Math.abs(bottom - top)));
 }
 
+/** Paddings of two opposite sides, shrunk alike when they would take more than nine tenths of the view. */
+function leaveRoom(a: number, b: number, length: number) {
+  const shrink = Math.min(1, (length * 0.9) / Math.max(a + b, 1));
+  return [a * shrink, b * shrink] as const;
+}
+
 /**
  * The camera that fits `bounds` inside `size` minus `padding`. Padding is
  * clamped so a cramped view still leaves a usable rect instead of a negative
@@ -81,10 +87,8 @@ export function cameraForBounds(
 ): CameraPosition {
   const width = Math.max(1, size.width);
   const height = Math.max(1, size.height);
-  const left = Math.min(padding.left, width * 0.45);
-  const right = Math.min(padding.right, width * 0.45);
-  const top = Math.min(padding.top, height * 0.45);
-  const bottom = Math.min(padding.bottom, height * 0.45);
+  const [left, right] = leaveRoom(padding.left, padding.right, width);
+  const [top, bottom] = leaveRoom(padding.top, padding.bottom, height);
   const innerWidth = Math.max(1, width - left - right);
   const innerHeight = Math.max(1, height - top - bottom);
 

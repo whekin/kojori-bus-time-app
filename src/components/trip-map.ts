@@ -8,7 +8,7 @@ import type { Boarding, Favorite } from '@/transit/model';
 import type { VehicleFix, VehicleTrack } from '@/transit/vehicle-motion';
 
 /**
- * What the Map tab hands to the map it shows: the street map, or the
+ * What the map pane hands to the map it shows: the street map, or the
  * illustrated one for trips that run inside it. Both answer to the same handle.
  */
 export type TripRoute = {
@@ -55,16 +55,20 @@ export type TripMapProps = {
   /** Least important first. */
   stops: TripMapStop[];
   vehicles: TripMapVehicle[];
-  focusedStop: (StopInfo & { requestedAt: number }) | null;
-  focusedAccent: string;
+  /** The stop in hand, when it is not the one boarded at. */
+  focusedStop: StopInfo | null;
   userPosition: LngLat | null;
   openVehicleKey: string | null;
   isActive: boolean;
   colors: AppColors;
   themeMode: AppResolvedThemeMode;
-  /** What the status bar and the tab bar cover. */
+  /** What the header and the sheet cover. */
   insets: { top: number; bottom: number };
+  /** Where a place in hand sits down the map, 0 to 1. */
+  focus: number;
   onReady: () => void;
+  /** The rider moved the map by hand. */
+  onExplore: () => void;
   onPressStop: (stop: StopInfo) => void;
   onPressVehicle: (key: string) => void;
   onPressMap: () => void;

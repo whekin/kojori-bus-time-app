@@ -2,7 +2,7 @@
 import { describe, expect, it } from 'bun:test';
 
 import {
-  cameraFitting, cameraHolding, clampCamera, containScale, coverScale, flightAt, flightOver, flightTime, planFlight, releaseVelocity, worldAt,
+  cameraFitting, cameraHolding, clampCamera, containScale, coverScale, flightAt, flightOver, flightTime, flingAt, flingTime, planFlight, releaseVelocity, worldAt,
 } from './camera';
 
 const world = { width: 15360, height: 9216 };
@@ -110,17 +110,50 @@ describe('flights', () => {
 });
 
 describe('letting go', () => {
-  const swipe = Array.from({ length: 10 }, (_, i) => ({ at: i * 10, x: i * 8, y: i * -2 }));
+  const swipe = Array.from({ length: 10 }, (_, i) => ({ at: i * 10, x: i * 8, y: i * -2, zoom: i * 0.01 }));
 
   it('reads the speed of the last moment', () => {
-    const { x, y } = releaseVelocity(swipe, 95);
+    const { x, y, zoom } = releaseVelocity(swipe, 95);
     expect(x).toBeCloseTo(800);
     expect(y).toBeCloseTo(-200);
+    expect(zoom).toBeCloseTo(1);
+  });
+
+  it('takes a flick for as fast as it ended, not for its average', () => {
+    const flick = Array.from({ length: 10 }, (_, i) => ({ at: i * 10, x: i * i, y: 0, zoom: 0 }));
+    const average = (81 / 90) * 1000;
+    expect(releaseVelocity(flick, 92).x).toBeGreaterThan(average * 1.3);
   });
 
   it('is still when the finger rested first or barely moved', () => {
-    expect(releaseVelocity(swipe, 160)).toEqual({ x: 0, y: 0 });
-    expect(releaseVelocity([{ at: 0, x: 0, y: 0 }], 5)).toEqual({ x: 0, y: 0 });
-    expect(releaseVelocity([], 5)).toEqual({ x: 0, y: 0 });
+    const still = { x: 0, y: 0, zoom: 0 };
+    expect(releaseVelocity(swipe, 160)).toEqual(still);
+    expect(releaseVelocity([{ at: 0, x: 0, y: 0, zoom: 0 }], 5)).toEqual(still);
+    expect(releaseVelocity([], 5)).toEqual(still);
+  });
+
+  const limits = { least: coverScale(tall, world), most: 0.75 };
+  const thrown = speed => {
+    const at = { x: 7000, y: 4000, scale: 0.3 };
+    return { world: worldAt(at, tall, 200, 500), x: 200, y: 500, scale: 0.3, speed: { x: 0, y: 0, zoom: 0, ...speed } };
+  };
+
+  it('glides on the way the finger went and comes to rest', () => {
+    const fling = thrown({ x: 1000 });
+    const end = flingTime(fling);
+    const gone = ms => (7000 - flingAt(fling, tall, limits, ms).x) * 0.3;
+    expect(gone(0)).toBeCloseTo(0);
+    expect(gone(16)).toBeCloseTo(16, 0);
+    expect(gone(end)).toBeGreaterThan(450);
+    expect(gone(end) - gone(end - 16)).toBeLessThan(0.2);
+    expect(flingAt(fling, tall, limits, end).y).toBeCloseTo(4000);
+  });
+
+  it('goes on zooming around the middle of a pinch, within the limits', () => {
+    const fling = thrown({ zoom: 2 });
+    const after = flingAt(fling, tall, limits, flingTime(fling));
+    expect(after.scale / 0.3).toBeGreaterThan(1.2);
+    expect(worldAt(after, tall, 200, 500).x).toBeCloseTo(fling.world.x);
+    expect(flingAt(thrown({ zoom: 5 }), tall, limits, 600).scale).toBeLessThanOrEqual(0.75);
   });
 });

@@ -1,0 +1,31 @@
+import { plainStop, stopLine } from '@/transit/trip-stops';
+import { useMapFocus } from '@/hooks/use-map-focus';
+import type { StopInfo } from '@/services/ttc';
+import { tripStopId, tripStops, type Favorite } from '@/transit/model';
+
+/** The stop a trip is boarded at, the one being looked at instead of it, and the way to the next ones along the route. */
+export function useStopInHand(trip: Favorite, patternStops: readonly (StopInfo[] | undefined)[]) {
+  const { focus, lookAt } = useMapFocus();
+  const boardingId = tripStopId(trip);
+  const saved = tripStops(trip);
+  const boarding = saved.find(stop => stop.id === boardingId) ?? saved[0]!;
+  const mine = focus?.tripId === trip.id ? focus : null;
+  const looking = mine?.stop && mine.stop.id !== boardingId ? mine.stop : null;
+  const shown = looking ?? boarding;
+  const line = stopLine(patternStops, shown.id);
+  const order = line.findIndex(stop => stop.id === shown.id);
+  return {
+    boarding,
+    looking,
+    shown,
+    /** Place of the shown stop on its route, from 1; 0 until the route is known. */
+    order: order + 1,
+    total: line.length,
+    previous: line[order - 1] ?? null,
+    next: order < 0 ? null : line[order + 1] ?? null,
+    /** Changes with every request to show a stop, even the same one. */
+    requestedAt: mine?.requestedAt ?? 0,
+    look: (stop: StopInfo) => lookAt(trip.id, stop.id === boardingId ? null : plainStop(stop)),
+    lookBack: () => lookAt(trip.id, null),
+  };
+}

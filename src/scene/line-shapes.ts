@@ -19,7 +19,7 @@ export function lineWidth(level: number, place: ScenePoint) {
 }
 
 /** A piece of a line inside one tile, as SVG draws it, and the part of the tile it can touch. */
-export type LineShape = { d: string; width: number; reach: SceneRect };
+export type LineShape = { d: string; points: ScenePoint[]; width: number; reach: SceneRect };
 export type TileBox = { left: number; top: number; right: number; bottom: number; toTile: (point: ScenePoint) => ScenePoint };
 
 /** The ground a tile covers with its bleed, and where a point of it falls in the tile in dp. */
@@ -77,7 +77,7 @@ export function lineInTile(road: Pick<Road, 'x' | 'y'>, level: number, box: Tile
 }
 
 function shapeOf(points: ScenePoint[], width: number): LineShape {
-  return { width, d: `M${points.map(({ x, y }) => `${one(x)} ${one(y)}`).join('L')}`, reach: reachOf(points, width) };
+  return { width, points, d: `M${points.map(({ x, y }) => `${one(x)} ${one(y)}`).join('L')}`, reach: reachOf(points, width) };
 }
 
 /** A dotted way, whole wherever a part of it shows, so its dots line up from tile to tile. */

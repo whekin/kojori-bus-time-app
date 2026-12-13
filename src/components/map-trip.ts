@@ -1,12 +1,6 @@
 import type { AppColors } from '@/constants/theme';
 import { ROUTES, type PolylinePoint, type StopInfo } from '@/services/ttc';
-import {
-  lookupStopId,
-  tripPatterns,
-  tripStops,
-  type Boarding,
-  type Favorite,
-} from '@/transit/model';
+import { tripPatterns, type Boarding, type Favorite } from '@/transit/model';
 import { tripAccent } from '@/transit/ui';
 
 export type KojoriDirection = 'toKojori' | 'toTbilisi';
@@ -34,58 +28,6 @@ export function mapTripAccent(trip: Favorite | undefined, colors: AppColors) {
   return tripAccent(trip, colors);
 }
 
-export function plainStop(stop: StopInfo): StopInfo {
-  return { id: stop.id, label: stop.label, lat: stop.lat, lon: stop.lon };
-}
-
-/**
- * Boardings that would add `stop` to the trip: one per trip pattern whose stop
- * list contains it. `patternStops` follows `tripPatterns(trip)` order.
- */
-export function stopAdditions(
-  trip: Favorite,
-  patternStops: readonly (StopInfo[] | undefined)[],
-  stop: StopInfo,
-): Boarding[] {
-  return tripPatterns(trip).flatMap((boarding, index): Boarding[] => {
-    const stops = patternStops[index] ?? [];
-    // The Kojori bridge stop is missing from TTC's lists but boards the same
-    // buses as the stop it proxies to.
-    const lookupId = lookupStopId({ ...boarding, stop: plainStop(stop) });
-    const match =
-      stops.find(candidate => candidate.id === stop.id) ??
-      (lookupId !== stop.id && stops.some(candidate => candidate.id === lookupId) ? stop : undefined);
-    if (!match) return [];
-    return [
-      {
-        route: boarding.route,
-        pattern: boarding.pattern,
-        stop: {
-          id: stop.id,
-          label: match.label || stop.label,
-          lat: match.lat ?? stop.lat,
-          lon: match.lon ?? stop.lon,
-        },
-      },
-    ];
-  });
-}
-
-export function tripHasStop(trip: Favorite, stopId: string) {
-  return trip.boardings.some(boarding => boarding.stop.id === stopId);
-}
-
-/** The trip without one saved stop, or null when it is the last one. */
-export function tripWithoutStop(trip: Favorite, stopId: string): Favorite | null {
-  if (tripStops(trip).length <= 1) return null;
-  const boardings = trip.boardings.filter(boarding => boarding.stop.id !== stopId);
-  if (!boardings.length) return null;
-  const { stopId: activeStopId, ...rest } = trip;
-  return activeStopId && activeStopId !== stopId
-    ? { ...rest, boardings, stopId: activeStopId }
-    : { ...rest, boardings };
-}
-
 export function headsignLabel(headsign: string, t: (key: 'cityKojori' | 'cityTbilisi') => string) {
   if (headsign === 'Kojori') return t('cityKojori');
   if (headsign === 'Tbilisi') return t('cityTbilisi');
@@ -101,8 +43,4 @@ export function routePointsOf(
   return (stops ?? [])
     .filter(stop => Number.isFinite(stop.lat) && Number.isFinite(stop.lon))
     .map(stop => ({ latitude: stop.lat!, longitude: stop.lon! }));
-}
-
-export function hasCoordinates(stop: StopInfo): stop is StopInfo & { lat: number; lon: number } {
-  return typeof stop.lat === 'number' && typeof stop.lon === 'number';
 }

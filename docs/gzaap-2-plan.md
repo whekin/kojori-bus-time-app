@@ -11,7 +11,7 @@ The artwork style is approved (2026-12-12): real map data rendered as a flat-sha
 - Most of the sharp tiles are not in the app: it downloads them from gzaap.whekin.dev/map, next to the web app (2026-12-12). The whole city in softer detail, and 380/316 in full detail, ship inside.
 - One look replaces the four palettes: light, dark (evening) and New Year.
 - **Material You** (2026-12-13): on Android 12+ the rider can pick "Phone" colours in Settings. Backgrounds, cards, borders, text and the accent come from the wallpaper; the map, route, live, warning and error colours stay ours. Off by default.
-- **The Map tab shows the same illustrated world.** Riders who need directions get a button that opens the stop in Google Maps.
+- **One screen for buses and map** (2026-12-13): the map fills the Buses tab and the departures lie over it on a sheet; the Map tab is gone. Riders who need directions get a button that opens the stop in Google Maps.
 - **Landmarks stay at their true positions.** Far ones (Azeula, Udzo, the TV tower) are small discoveries for whoever scrolls there.
 - No more HTML demos. Iterate in the app; judge artwork from rendered stills.
 - Stop names, first match wins: the rider's own name, our landmark name, the TTC name.
@@ -45,12 +45,12 @@ Positions from OpenStreetMap; handmade models in `scripts/miniature/landmarks.js
 ## Steps
 
 1. **Artwork test.** Done, style approved.
-2. **Scene in the app.** Tiles, drag, pins, confirm and live buses on Departures, and the same world on the Map tab with place names, callouts, the tray and directions in Google Maps. Built; open: the owner's check on a real phone (smooth, lines up with the streets).
+2. **Scene in the app.** Tiles, drag, pins, confirm and live buses on Departures, place names, callouts and directions in Google Maps. Since 2026-12-13 all of it on one screen with the departures on a sheet. Built; open: the owner's check on a real phone (smooth, lines up with the streets).
 3. **Departures redesign.** Stop, next bus, "stops away" and later buses around the scene. All existing states keep working: first stop, no live data, not confirmed, last bus, next day, offline, large text, three languages, tablet and desktop. Built; open: `couldArriveIn` against real buses on busy routes.
 4. **Stop names.** Built: `src/i18n/stop-name-table.ts` has landmark names and TTC's names for 380 and 316 in three languages, a tap on the stop's name on Departures renames it, and every screen and widget shows the result.
 5. **Full artwork.** Built: the whole city, evening, and winter by day and night with New Year lights. Snow starts at a height the rider picks, because Kojori and Tabakhmela often have it when Tbilisi does not.
 6. **Rest of the app.** Start screen done (2026-12-13: each trip card opens on a still of its boarding stop, `StopStill`). Timetable done (2026-12-13: the stop as a `StopStill` under the trip's name, stop chips, hour grid with rounded minute chips). Settings done (2026-12-13: one grouped list of sections, sentence-case headings, no rails, mono or serif). Trip editor, stop selector, stop map picker and date picker done (2026-12-13: `RouteTag` chips, rounded headings, filled soft controls). Map and tab bar were already in the new look. The old palettes are gone. The new logo is in (icons, splash, start screen, website). The website is in the new look (2026-12-13: HILLSIDE colours, rounded headings, share picture `site/img/og.png` from `bun scripts/site-og.ts`); its app screenshots in `site/img/screens/` are retaken in the new look (2026-12-13). Android widget done in code (2026-12-13), to check on a device: the trip's pill wears the trip's colour, as its card in the app (`tripAccentIndex`, `pill` in the snapshot), the picker preview and the Android 11 fallback use HILLSIDE colours (Android 12+ surfaces stay Material You), and colours go to RemoteViews as resources or day/night pairs so the launcher switches them with the phone's theme (Android 11 and earlier: route colours follow at the next minute's refresh).
-7. **Release.** Device checks, store screenshots and texts, changelog, `bun release`.
+7. **Release.** Device checks, store and website screenshots (`site/img/screens/` still show the separate Map tab) and texts, changelog, `bun release`.
 
 ## Risks
 

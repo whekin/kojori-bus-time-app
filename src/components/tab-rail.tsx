@@ -18,6 +18,9 @@ export type RailTab = {
   icon: React.ComponentProps<typeof MaterialCommunityIcons>['name'];
 };
 
+/** A page of the wide layouts: an open tab's, or the live map beside it. */
+export type PaneRoute = TabRoute | 'map';
+
 export type PaneFrame = {
   style: StyleProp<ViewStyle>;
   /** The area the screen lays itself out in; null when it is the whole window. */
@@ -29,20 +32,19 @@ export function mapAlwaysShown(layout: LayoutClass) {
   return layout === 'expanded';
 }
 
-/** Whether a tab's page is on screen: the open tab, plus the map on wide screens. */
-export function paneShown(layout: LayoutClass, route: TabRoute, activeRoute: TabRoute) {
-  return route === activeRoute || (route === 'explore' && mapAlwaysShown(layout));
+/** Whether a page is on screen: the open tab, plus the map on wide screens. */
+export function paneShown(layout: LayoutClass, route: PaneRoute, activeRoute: TabRoute) {
+  return route === 'map' ? mapAlwaysShown(layout) : route === activeRoute;
 }
 
 /**
- * Where each page sits. The map fills what the side panel leaves; choosing Map
- * gives it the panel's room too. Other tabs sit in the panel on wide screens and
- * in a centred column on medium ones.
+ * Where each page sits. On wide screens the tabs share a side panel and the map
+ * fills the rest. On medium ones Departures, which has the map under it, takes all
+ * the room and the other tabs a centred column.
  */
 export function paneFrame(
   layout: LayoutClass,
-  route: TabRoute,
-  activeRoute: TabRoute,
+  route: PaneRoute,
   window: { width: number; height: number },
   colors: AppColors,
   insets: { left: number; right: number } = { left: 0, right: 0 },
@@ -69,9 +71,8 @@ export function paneFrame(
   // The rail widens over a left cutout; panes stop short of a right one.
   const left = RAIL_WIDTH + insets.left;
   const right = window.width - insets.right;
-  if (route === 'explore') {
-    const panelOpen = mapAlwaysShown(layout) && activeRoute !== 'explore';
-    const mapLeft = left + (panelOpen ? PANEL_WIDTH : 0);
+  if (route === 'map' || (route === 'index' && !mapAlwaysShown(layout))) {
+    const mapLeft = left + (route === 'map' ? PANEL_WIDTH : 0);
     const width = right - mapLeft;
     return { style: frame(mapLeft, width), size: { width, height: window.height } };
   }

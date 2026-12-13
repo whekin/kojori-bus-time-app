@@ -158,16 +158,73 @@ export function flightTime({ length }: Flight) {
   return Math.min(Math.max(240 + length * 300, 300), 1500);
 }
 
-export type Sample = { at: number; x: number; y: number };
+/** Where a finger was, or the middle of two, and how far the map was zoomed in by then: the logarithm of its scale. */
+export type Sample = { at: number; x: number; y: number; zoom: number };
+/** Speeds a second: across and down in dp, and zooming in the logarithm of the scale. */
+export type Speed = { x: number; y: number; zoom: number };
 
-/** How fast the finger was going when it left the glass, in dp a second. */
-export function releaseVelocity(samples: Sample[], now: number) {
+/** Samples older than this say nothing about the moment of letting go. */
+export const SAMPLE_MS = 100;
+/** The last samples count most: a flick is fastest at its end. */
+const RECENT_MS = 18;
+
+/** How fast the fingers were going when they left the glass. */
+export function releaseVelocity(samples: Sample[], now: number): Speed {
   'worklet';
-  const recent = samples.filter(sample => now - sample.at <= 100);
-  const first = recent[0];
+  const recent = samples.filter(sample => now - sample.at <= SAMPLE_MS);
   const last = recent[recent.length - 1];
-  // A finger that rested before lifting was placing the map, not throwing it.
-  if (!first || !last || last.at - first.at < 12 || now - last.at > 50) return { x: 0, y: 0 };
-  const seconds = (last.at - first.at) / 1000;
-  return { x: (last.x - first.x) / seconds, y: (last.y - first.y) / seconds };
+  // Fingers that rested before lifting were placing the map, not throwing it.
+  if (!last || last.at - recent[0]!.at < 8 || now - last.at > 60) return { x: 0, y: 0, zoom: 0 };
+  // The slope of the line that fits the samples best.
+  let [weight, at, x, y, zoom] = [0, 0, 0, 0, 0];
+  for (const sample of recent) {
+    const w = Math.exp((sample.at - last.at) / RECENT_MS);
+    weight += w;
+    at += w * (sample.at - last.at);
+    x += w * sample.x;
+    y += w * sample.y;
+    zoom += w * sample.zoom;
+  }
+  let [spread, dx, dy, dzoom] = [0, 0, 0, 0];
+  for (const sample of recent) {
+    const w = Math.exp((sample.at - last.at) / RECENT_MS);
+    const t = sample.at - last.at - at / weight;
+    spread += w * t * t;
+    dx += w * t * (sample.x - x / weight);
+    dy += w * t * (sample.y - y / weight);
+    dzoom += w * t * (sample.zoom - zoom / weight);
+  }
+  return { x: (dx / spread) * 1000, y: (dy / spread) * 1000, zoom: (dzoom / spread) * 1000 };
+}
+
+/** A map let go while it moved. It keeps the spot `world` under a point of the screen that slides on and slows down. */
+export type Fling = { world: { x: number; y: number }; x: number; y: number; scale: number; speed: Speed };
+
+/** In this many milliseconds a fling loses two thirds of its speed. Zooming stops sooner, or it would run away. */
+const GLIDE_MS = 500;
+const ZOOM_GLIDE_MS = 120;
+/** Slower than this, in dp a second, nobody sees it move. */
+const STANDS = 6;
+
+/** The share of its speed that a fling has left after `ms`. */
+export function flingLeft(ms: number) {
+  'worklet';
+  return Math.exp(-ms / GLIDE_MS);
+}
+
+export function flingTime({ speed }: Fling) {
+  'worklet';
+  return Math.max(Math.log(Math.hypot(speed.x, speed.y) / STANDS) * GLIDE_MS, speed.zoom ? ZOOM_GLIDE_MS * 4 : 0, 0);
+}
+
+/**
+ * The camera after `ms` of a fling. Worked out from the start every time, so that it goes equally far on a screen of 60
+ * and of 120 frames a second; `withDecay` slows down a little on every frame.
+ */
+export function flingAt({ world, x, y, scale, speed }: Fling, view: Viewport, { least, most }: ZoomLimits, ms: number): Camera {
+  'worklet';
+  const gone = (GLIDE_MS / 1000) * (1 - flingLeft(ms));
+  const zoomed = speed.zoom * (ZOOM_GLIDE_MS / 1000) * (1 - Math.exp(-ms / ZOOM_GLIDE_MS));
+  const next = Math.min(Math.max(scale * Math.exp(zoomed), least), most);
+  return cameraHolding(world, view, x + speed.x * gone, y + speed.y * gone, next);
 }

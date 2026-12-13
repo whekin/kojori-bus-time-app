@@ -2,11 +2,13 @@
 //   assets/scene/<look>/<layer>/<level>_<x>_<y>.avif             tiles that ship inside the app
 //   out/map/<look>-<version>/<layer>/<level>_<x>_<y>.avif        all the others; the app downloads them (see docs/agents/scene.md)
 //   src/scene/world.json                                         projection and heights
+//   src/scene/front-ink.json                                     where the `front` tiles have anything on them
 //   src/scene/tiles.generated.ts                                 require() table, and which tiles there are to download
 import { createHash } from 'node:crypto';
 import { mkdir, readdir, rename, rm } from 'node:fs/promises';
 import sharp from 'sharp';
 import { GROUND, HILLS, ORIGIN, WORLD } from './extent.js';
+import { writeInk } from './ink';
 import { stage } from './stage';
 
 const app = `${import.meta.dir}/../..`, assets = `${app}/assets/scene`, online = `${import.meta.dir}/out/map`;
@@ -161,4 +163,5 @@ export const SNOWED_IN: Partial<Record<string, Partial<Record<number, Record<num
 ${snow.join('\n')}
 };
 `);
+await writeInk(world);
 process.exit(0);

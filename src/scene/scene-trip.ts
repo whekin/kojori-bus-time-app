@@ -1,7 +1,8 @@
-import { hasCoordinates, kojoriTripDirection } from '@/components/map-trip';
+import { kojoriTripDirection } from '@/components/map-trip';
 import type { TripRoute } from '@/components/trip-map';
 import type { PolylinePoint, StopInfo } from '@/services/ttc';
 import { isMinibus, tripRouteAccentIndex, tripStops, type Favorite } from '@/transit/model';
+import { hasCoordinates } from '@/transit/trip-stops';
 import { buildVehicleTrack, type VehicleTrack } from '@/transit/vehicle-motion';
 
 import { ground, layRoad, stopHeadings, toScene, type RoadPoint, type ScenePoint } from './projection';

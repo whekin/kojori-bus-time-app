@@ -17,12 +17,13 @@ import Animated, {
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 
 import { alpha, BottomTabInset, type AppColors } from "@/constants/theme";
-import { mapAlwaysShown as mapShownFor, paneFrame, paneShown, TabRail } from "@/components/tab-rail";
-import ExploreScreen from "@/app/explore";
+import { MapBeside } from "@/components/map-beside";
+import { mapAlwaysShown as mapShownFor, paneFrame, paneShown, TabRail, type PaneRoute } from "@/components/tab-rail";
 import HomeScreen from "@/app/index";
 import SettingsScreen from "@/app/settings";
 import TimetableScreen from "@/app/timetable";
 import { useAppColors } from "@/hooks/use-app-colors";
+import { takeBackStep } from "@/hooks/use-back-step";
 import { useI18n } from "@/hooks/use-i18n";
 import { layoutClassFor, ScreenSizeProvider, TabChromeProvider } from "@/hooks/use-layout";
 import { MapFocusProvider } from "@/hooks/use-map-focus";
@@ -45,13 +46,13 @@ const NAV_LABEL_MAX_WIDTH = 120;
 const NAV_ICON_SIZE = 21;
 const NAV_PROGRESS_TIMING = { duration: 220 };
 const NAV_PROGRESS_REDUCED_TIMING = { duration: 1 };
-const TAB_ROUTES: TabRoute[] = ["index", "explore", "timetable", "settings"];
+const TAB_ROUTES: TabRoute[] = ["index", "timetable", "settings"];
+const SETTINGS_INDEX = TAB_ROUTES.indexOf("settings");
 // Mount the non-default screens while the app is idle, so the first press on a
 // tab is a page swap instead of a synchronous mount of a large screen.
 const TAB_PREWARM_SCHEDULE: { index: number; delayMs: number }[] = [
   { index: 1, delayMs: 500 },
-  { index: 2, delayMs: 1200 },
-  { index: 3, delayMs: 1900 },
+  { index: SETTINGS_INDEX, delayMs: 1200 },
 ];
 // Mounting or tearing down the native map view blocks the UI thread, so the
 // suspension follows the tab switch instead of riding along with it.
@@ -60,10 +61,10 @@ const MAP_SUSPEND_SETTLE_MS = 400;
 const AnimatedPagerView = Animated.createAnimatedComponent(PagerView);
 const AnimatedPressable = Animated.createAnimatedComponent(Pressable);
 
-// Without memo every tab switch re-renders all four mounted screens, because the
+// Without memo every tab switch re-renders every mounted screen, because the
 // pager children are recreated whenever `activeIndex` changes.
 const MemoHomeScreen = React.memo(HomeScreen);
-const MemoExploreScreen = React.memo(ExploreScreen);
+const MemoMapBeside = React.memo(MapBeside);
 const MemoTimetableScreen = React.memo(TimetableScreen);
 const MemoSettingsScreen = React.memo(SettingsScreen);
 
@@ -108,7 +109,7 @@ function TabButton({
   useEffect(() => {
     // The native map is expensive to composite on Android. Avoid layering a
     // decorative tab pulse over the frame where it becomes visible.
-    if (index !== activeIndex || reduceMotion || index === 1) return;
+    if (index !== activeIndex || reduceMotion || index === 0) return;
 
     activationPulse.value = withSequence(
       withTiming(1, { duration: 120 }),
@@ -216,7 +217,6 @@ export default function AppTabs({
   const pagerRef = useRef<PagerView>(null);
   const [activeIndex, setActiveIndex] = useState(0);
   const [settingsSubmenuOpen, setSettingsSubmenuOpen] = useState(false);
-  const [exploreStopFocused, setExploreStopFocused] = useState(false);
   const tabHistoryRef = useRef<number[]>([0]);
   const suppressedPageSelectionRef = useRef<number | null>(null);
   const [mountedIndexes, setMountedIndexes] = useState<ReadonlySet<number>>(
@@ -229,7 +229,6 @@ export default function AppTabs({
   const navProgressTiming = reduceMotion ? NAV_PROGRESS_REDUCED_TIMING : NAV_PROGRESS_TIMING;
   const tabs: TabItem[] = [
     { route: "index", title: t("tabsDepartures"), icon: "bus-clock" },
-    { route: "explore", title: t("tabsMap"), icon: "map-marker-radius" },
     { route: "timetable", title: t("tabsTimetable"), icon: "table-clock" },
     { route: "settings", title: t("tabsSettings"), icon: "cog" },
   ];
@@ -278,15 +277,13 @@ export default function AppTabs({
     };
   }, [covered, mountTab]);
 
-  if (mapAlwaysShown && !mountedIndexes.has(1)) mountTab(1);
-
   useEffect(() => {
-    const shouldSuspend = activeIndex === 3 && !mapAlwaysShown;
+    const shouldSuspend = activeIndex === SETTINGS_INDEX && !mapAlwaysShown;
     if (shouldSuspend === mapSuspended) return;
 
-    // Opening the map itself already skips the page animation, so remount the
-    // native view right away rather than showing an empty page first.
-    if (activeIndex === 1) {
+    // Coming from Settings skips the page animation, so remount the native
+    // view right away rather than showing an empty page first.
+    if (activeIndex === 0) {
       setMapSuspended(false);
       return;
     }
@@ -322,9 +319,7 @@ export default function AppTabs({
       setActiveIndex(nextIndex);
       return;
     }
-    const involvesNativeMap = activeIndex === 1 || nextIndex === 1;
-    const shouldJumpDirectly =
-      reduceMotion || involvesNativeMap || Math.abs(nextIndex - activeIndex) > 1;
+    const shouldJumpDirectly = reduceMotion || Math.abs(nextIndex - activeIndex) > 1;
 
     mountTab(nextIndex);
     if (shouldJumpDirectly) {
@@ -373,11 +368,12 @@ export default function AppTabs({
     const subscription = BackHandler.addEventListener(
       "hardwareBackPress",
       () => {
-        // A screen's own back step (closing a Settings section, clearing a
-        // focused map stop) goes first. This handler re-registers on every tab
-        // switch, so it can sit above theirs; step aside instead of leaving.
-        if (activeIndex === 3 && settingsSubmenuOpen) return false;
-        if ((activeIndex === 1 || mapAlwaysShown) && exploreStopFocused) return false;
+        // A screen's own back step (closing a Settings section, lowering the
+        // sheet, letting go of a stop) goes first. This handler re-registers on
+        // every tab switch, so it can sit above that of Settings; step aside
+        // instead of leaving.
+        if (activeIndex === SETTINGS_INDEX && settingsSubmenuOpen) return false;
+        if (takeBackStep()) return true;
 
         const history = tabHistoryRef.current;
 
@@ -407,8 +403,6 @@ export default function AppTabs({
   }, [
     activeIndex,
     backEnabled,
-    exploreStopFocused,
-    mapAlwaysShown,
     onRequestDirectionPicker,
     settingsSubmenuOpen,
     switchToTabIndex,
@@ -425,9 +419,9 @@ export default function AppTabs({
       style={styles.pager}
       // Coming back from the rail layout, the pager opens on the tab that was open.
       initialPage={activeIndex}
-      offscreenPageLimit={3}
+      offscreenPageLimit={2}
       overScrollMode="never"
-      scrollEnabled={!(Platform.OS === 'ios' && activeIndex === 3 && settingsSubmenuOpen)}
+      scrollEnabled={!(Platform.OS === 'ios' && activeIndex === SETTINGS_INDEX && settingsSubmenuOpen)}
       onPageScroll={pageScrollHandler}
       onPageScrollStateChanged={(event) => {
         if (event.nativeEvent.pageScrollState === "dragging") {
@@ -454,29 +448,18 @@ export default function AppTabs({
       <View key="index" style={styles.page}>
         {mountedIndexes.has(0) ? (
           <OnScreenContext value={activeIndex === 0 && !covered}>
-            <MemoHomeScreen isActive={activeIndex === 0} />
-          </OnScreenContext>
-        ) : null}
-      </View>
-      <View key="explore" style={styles.page}>
-        {mountedIndexes.has(1) ? (
-          <OnScreenContext value={activeIndex === 1 && !covered}>
-            <MemoExploreScreen
-              isActive={activeIndex === 1}
-              suspendNativeMap={mapSuspended}
-              onStopFocusChange={setExploreStopFocused}
-            />
+            <MemoHomeScreen isActive={activeIndex === 0} suspendMap={mapSuspended} />
           </OnScreenContext>
         ) : null}
       </View>
       <View key="timetable" style={styles.page}>
-        {mountedIndexes.has(2) ? (
-          <MemoTimetableScreen isActive={activeIndex === 2} />
+        {mountedIndexes.has(1) ? (
+          <MemoTimetableScreen isActive={activeIndex === 1} />
         ) : null}
       </View>
       <View key="settings" style={styles.page}>
-        {mountedIndexes.has(3) ? (
-          <MemoSettingsScreen isActive={activeIndex === 3} onSubmenuChange={setSettingsSubmenuOpen} />
+        {mountedIndexes.has(SETTINGS_INDEX) ? (
+          <MemoSettingsScreen isActive={activeIndex === SETTINGS_INDEX} onSubmenuChange={setSettingsSubmenuOpen} />
         ) : null}
       </View>
     </AnimatedPagerView>
@@ -484,19 +467,13 @@ export default function AppTabs({
 
   const activeRoute = TAB_ROUTES[activeIndex] ?? "index";
 
-  function railScreen(route: TabRoute) {
+  function railScreen(route: PaneRoute) {
     const shown = paneShown(layout, route, activeRoute);
     switch (route) {
       case "index":
-        return <MemoHomeScreen isActive={shown} />;
-      case "explore":
-        return (
-          <MemoExploreScreen
-            isActive={shown}
-            suspendNativeMap={mapSuspended}
-            onStopFocusChange={setExploreStopFocused}
-          />
-        );
+        return <MemoHomeScreen isActive={shown} suspendMap={mapSuspended} />;
+      case "map":
+        return <MemoMapBeside isActive={shown} />;
       case "timetable":
         return <MemoTimetableScreen isActive={shown} />;
       case "settings":
@@ -504,9 +481,10 @@ export default function AppTabs({
     }
   }
 
-  const panes = TAB_ROUTES.map((route, index) => {
-    if (!mountedIndexes.has(index)) return null;
-    const frame = paneFrame(layout, route, activeRoute, window, C, insets);
+  const paneRoutes: PaneRoute[] = TAB_ROUTES.filter((_, index) => mountedIndexes.has(index));
+  if (mapAlwaysShown) paneRoutes.push("map");
+  const panes = paneRoutes.map((route) => {
+    const frame = paneFrame(layout, route, window, C, insets);
     const shown = paneShown(layout, route, activeRoute);
     return (
       <View

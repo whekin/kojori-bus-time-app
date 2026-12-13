@@ -1,5 +1,5 @@
 import MaterialCommunityIcons from "@expo/vector-icons/MaterialCommunityIcons";
-import { usePathname, useRouter } from "expo-router";
+import { Navigator, usePathname, useRouter } from "expo-router";
 import React, { useEffect, useState } from "react";
 import { Pressable, StyleSheet, useWindowDimensions, View } from "react-native";
 import Svg, { Defs, LinearGradient, Rect, Stop } from "react-native-svg";
@@ -13,7 +13,6 @@ import Animated, {
 } from "react-native-reanimated";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 
-import ExploreScreen from "@/app/explore";
 import HomeScreen from "@/app/index";
 import SettingsScreen from "@/app/settings";
 import TimetableScreen from "@/app/timetable";
@@ -25,12 +24,12 @@ import { MapFocusProvider } from "@/hooks/use-map-focus";
 import { OnScreenContext } from "@/hooks/use-on-screen";
 import { useReducedMotion } from "@/hooks/use-reduced-motion";
 import { TabNavProvider, type TabRoute } from "@/hooks/use-tab-nav";
-import { mapAlwaysShown as mapShownFor, paneFrame, paneShown, TabRail } from "@/components/tab-rail";
+import { MapBeside } from "@/components/map-beside";
+import { mapAlwaysShown as mapShownFor, paneFrame, paneShown, TabRail, type PaneRoute } from "@/components/tab-rail";
 import { scheduleIdleTask } from "@/utils/idle-task";
 
-const ROUTES: TabRoute[] = ["index", "explore", "timetable", "settings"];
-// The map stays unmounted until first opened, so a visit that never looks at
-// it never downloads tiles; the light screens are warmed while idle.
+const ROUTES: TabRoute[] = ["index", "timetable", "settings"];
+// The other screens are warmed while idle.
 const PREWARM: TabRoute[] = ["timetable", "settings"];
 
 function routeForPath(pathname: string): TabRoute {
@@ -46,24 +45,35 @@ const NAV_LABEL_MAX_WIDTH = 120;
 
 const HREFS = {
   index: "/",
-  explore: "/explore",
   timetable: "/timetable",
   settings: "/settings",
 } as const satisfies Record<TabRoute, string>;
+
+type AppTabsProps = {
+  backEnabled?: boolean;
+  /** The start screen is over the tabs: only the first one gets ready, and nothing on it moves. */
+  covered?: boolean;
+  onRequestDirectionPicker?: () => void;
+};
+
+/**
+ * The navigator is here for the address bar only: it keeps the visited addresses, and the
+ * tabs below draw the screens. Without one the router rebuilds the whole app on every tab.
+ */
+export default function AppTabs(props: AppTabsProps) {
+  return (
+    <Navigator>
+      <Tabs {...props} />
+    </Navigator>
+  );
+}
 
 /**
  * Same shape as the native hosts: every screen is imported here and kept
  * mounted once visited, so switching tabs is a visibility flip rather than a
  * route load. The URL follows the active tab, and browser back walks tabs.
  */
-export default function AppTabs({
-  covered = false,
-}: {
-  backEnabled?: boolean;
-  /** The start screen is over the tabs: only the first one gets ready, and nothing on it moves. */
-  covered?: boolean;
-  onRequestDirectionPicker?: () => void;
-}) {
+function Tabs({ covered = false }: AppTabsProps) {
   const router = useRouter();
   const pathname = usePathname();
   const { t } = useI18n();
@@ -81,7 +91,6 @@ export default function AppTabs({
   const [mounted, setMounted] = useState<ReadonlySet<TabRoute>>(() => new Set([activeRoute]));
 
   if (!mounted.has(activeRoute)) setMounted(new Set([...mounted, activeRoute]));
-  if (mapAlwaysShown && !mounted.has("explore")) setMounted(new Set([...mounted, "explore"]));
 
   useEffect(() => {
     if (covered) return;
@@ -110,22 +119,21 @@ export default function AppTabs({
 
   const tabs = [
     { route: "index", title: t("tabsDepartures"), icon: "bus-clock" },
-    { route: "explore", title: t("tabsMap"), icon: "map-marker-radius" },
     { route: "timetable", title: t("tabsTimetable"), icon: "table-clock" },
     { route: "settings", title: t("tabsSettings"), icon: "cog" },
   ] as const;
 
-  function isShown(route: TabRoute) {
+  function isShown(route: PaneRoute) {
     return paneShown(layout, route, activeRoute);
   }
 
-  function screenFor(route: TabRoute) {
+  function screenFor(route: PaneRoute) {
     const isActive = isShown(route);
     switch (route) {
       case "index":
         return <HomeScreen isActive={isActive} />;
-      case "explore":
-        return <ExploreScreen isActive={isActive} />;
+      case "map":
+        return <MapBeside isActive={isActive} />;
       case "timetable":
         return <TimetableScreen isActive={isActive} />;
       case "settings":
@@ -133,14 +141,17 @@ export default function AppTabs({
     }
   }
 
+  const panes: PaneRoute[] = ROUTES.filter(route => mounted.has(route));
+  if (mapAlwaysShown) panes.push("map");
+
   return (
     <MapFocusProvider>
       <TabNavProvider value={navigate}>
         <TabChromeProvider value={{ bottomInset: hasRail ? 0 : BottomTabInset, mapBeside: mapAlwaysShown }}>
         <View style={styles.root}>
-          {ROUTES.filter(route => mounted.has(route)).map(route => {
+          {panes.map(route => {
             // The same tree in every layout, so a resize never remounts a screen.
-            const frame = paneFrame(layout, route, activeRoute, window, colors, insets);
+            const frame = paneFrame(layout, route, window, colors, insets);
             return (
               <View
                 key={route}

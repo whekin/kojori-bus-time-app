@@ -9,7 +9,7 @@ const list = (...tiles) => {
 };
 const set = (folder, ...tiles) => ({ folder, art: list(...tiles) });
 mock.module('./tiles.generated', () => ({
-  TILES: { day: { art: { '2_0_0': 7 } }, winter: { art: { '2_0_0': 8 } } },
+  TILES: { day: { art: { '2_0_0': 7, '3_0_0': 7 } }, winter: { art: { '2_0_0': 8 } } },
   ONLINE: {
     day: set('day-abc', [1, 0], [0, 1]),
     // The snow line crosses the first tile; the second lies above it and the third below.
@@ -21,7 +21,7 @@ mock.module('./tiles.generated', () => ({
   SNOW_INSIDE: 800,
   SNOWED_IN: { winter: { 800: list([1, 0]) } },
 }));
-const { bakedLook, levelFor, levelsUnder, NO_SNOW, SNOW_EVERYWHERE, tilesFor, tilePixels, tileSource, tileSpan } = await import('./tiles');
+const { bakedLook, levelFor, NO_SNOW, SNOW_EVERYWHERE, tileArrived, tilesFor, tilesInView, tilePixels, tileSource, tileSpan } = await import('./tiles');
 
 describe('scene tiles', () => {
   it('picks sharper tiles as the rider zooms in', () => {
@@ -60,11 +60,16 @@ describe('scene tiles', () => {
     expect(tileSource('day', 'front', '4_1_0')).toBeUndefined();
   });
 
-  it('keeps a level from the app under those that may still be on their way', () => {
-    expect(levelsUnder(5)).toEqual([2, 4, 5]);
-    expect(levelsUnder(3)).toEqual([2, 3]);
-    expect(levelsUnder(1)).toEqual([0, 1]);
-    expect(levelsUnder(0)).toEqual([0]);
+  it('keeps a half-sharp tile only under those that are still to be downloaded', () => {
+    const keys = () => tilesInView('day', { left: 1600, top: 10, right: 2900, bottom: 300 }, 4, 800).map(tile => tile.key);
+    expect(keys()).toEqual(['2_0_0', '3_0_0', '4_1_0']);
+    tileArrived(tileSource('day', 'art', '4_1_0').uri);
+    expect(keys()).toEqual(['2_0_0', '4_1_0']);
+  });
+
+  it('hands out the same tile every time', () => {
+    const rect = { left: 700, top: 10, right: 900, bottom: 300 };
+    expect(tilesFor(rect, 5, () => true)[1]).toBe(tilesFor(rect, 5, () => true)[1]);
   });
 
   it('puts the snow above its line and leaves the ground below bare', () => {
