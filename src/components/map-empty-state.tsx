@@ -83,14 +83,16 @@ const getStyles = createThemedStyles((C: ReturnType<typeof useAppColors>) =>
     },
     title: {
       color: C.text,
-      fontFamily: Fonts.serif,
+      fontFamily: Fonts.rounded,
       fontSize: 26,
       lineHeight: 34,
+      fontWeight: '800',
+      letterSpacing: -0.5,
       textAlign: 'center',
     },
     note: {
       color: C.textDim,
-      fontSize: 14,
+      fontSize: 15,
       lineHeight: 21,
       textAlign: 'center',
     },

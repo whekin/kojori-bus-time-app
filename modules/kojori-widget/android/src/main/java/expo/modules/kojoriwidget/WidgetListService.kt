@@ -6,7 +6,6 @@ import android.appwidget.AppWidgetManager
 import android.view.View
 import android.widget.RemoteViews
 import android.widget.RemoteViewsService
-import androidx.core.content.ContextCompat
 import org.json.JSONObject
 import java.util.Calendar
 class WidgetListService : RemoteViewsService() {
@@ -18,6 +17,9 @@ class WidgetListService : RemoteViewsService() {
   }
 }
 
+// Rows keep the text colours their layouts set from resources, and route
+// colours go in as day/night pairs (WidgetTheme), so the launcher picks the
+// right ones when the phone switches between day and night.
 class WidgetListFactory(
   private val context: Context,
   private val appWidgetId: Int,
@@ -52,20 +54,12 @@ class WidgetListFactory(
     val departureEpochMs: Long,
     val dayKey: Int,
   )
-  private data class Palette(
-    val text: Int,
-    val textDim: Int,
-    val textFaint: Int,
-    val route380: Int,
-    val route316: Int,
-  )
 
   private var direction: String = "kojori"
   private var countdownMode: CountdownMode = CountdownMode.FULL
   private var stopLabel: String = ""
   private var stopId: String = ""
   private var rows: List<WidgetRow> = emptyList()
-  private var palette = defaultPalette()
   private var strings: JSONObject? = null
   private var stateRoot: JSONObject? = null
 
@@ -84,7 +78,6 @@ class WidgetListFactory(
     val snapshot = root.optJSONObject("directions")?.optJSONObject(direction) ?: return
     val items = WidgetSchedules.items(snapshot, System.currentTimeMillis())
 
-    palette = readPalette(root)
     countdownMode = resolveCountdownMode()
     val label = snapshot.optString("stopLabel", "")
     stopId = snapshot.optString("stopId", "")
@@ -182,7 +175,6 @@ class WidgetListFactory(
   private fun headerRow(): RemoteViews {
     val views = RemoteViews(context.packageName, R.layout.widget_list_header)
     views.setTextViewText(R.id.header_stop, stopLabel)
-    views.setTextColor(R.id.header_stop, palette.textDim)
     views.setOnClickFillInIntent(R.id.header_stop, openAppIntent())
     return views
   }
@@ -190,7 +182,6 @@ class WidgetListFactory(
   private fun dayHeaderRow(row: WidgetRow): RemoteViews {
     val views = RemoteViews(context.packageName, R.layout.widget_list_day_header)
     views.setTextViewText(R.id.day_label, row.label ?: "")
-    views.setTextColor(R.id.day_label, palette.textFaint)
     return views
   }
 
@@ -207,13 +198,11 @@ class WidgetListFactory(
         localizedString("nextDeparture", "Next departure")
       },
     )
-    views.setTextColor(R.id.featured_label, busColor)
+    WidgetTheme.setTextColor(context, views, R.id.featured_label, busColor)
     views.setTextViewText(R.id.featured_bus, bus)
-    views.setTextColor(R.id.featured_bus, busColor)
+    WidgetTheme.setTextColor(context, views, R.id.featured_bus, busColor)
     views.setTextViewText(R.id.featured_countdown, featuredCountdownLabel(row.remainingMins))
-    views.setTextColor(R.id.featured_countdown, palette.textDim)
     views.setTextViewText(R.id.featured_time, row.time ?: "--:--")
-    views.setTextColor(R.id.featured_time, palette.text)
     views.setOnClickFillInIntent(R.id.featured_root, openAppIntent())
     return views
   }
@@ -224,15 +213,13 @@ class WidgetListFactory(
     val busColor = WidgetTheme.routeAccent(context, stateRoot, row.routeId ?: bus)
 
     views.setTextViewText(R.id.item_bus, bus)
-    views.setTextColor(R.id.item_bus, busColor)
+    WidgetTheme.setTextColor(context, views, R.id.item_bus, busColor)
     val countdown = countdownLabel(row.remainingMins)
     views.setTextViewText(R.id.item_countdown, countdown)
-    views.setTextColor(R.id.item_countdown, palette.textDim)
     views.setViewVisibility(R.id.item_countdown, if (countdown.isBlank()) View.GONE else View.VISIBLE)
     views.setTextViewText(R.id.item_time, row.time ?: "--:--")
-    views.setTextColor(R.id.item_time, palette.text)
     views.setTextViewText(R.id.item_last_today, localizedString("lastToday", "Last bus today"))
-    views.setTextColor(R.id.item_last_today, busColor)
+    WidgetTheme.setTextColor(context, views, R.id.item_last_today, busColor)
     views.setViewVisibility(R.id.item_last_today, if (row.isLastToday) View.VISIBLE else View.GONE)
     views.setViewVisibility(R.id.item_divider, if (isLast) View.GONE else View.VISIBLE)
     views.setOnClickFillInIntent(R.id.item_root, openAppIntent())
@@ -315,17 +302,4 @@ class WidgetListFactory(
       data = android.net.Uri.parse("kojoriwidget://$seed/$appWidgetId")
     }
   }
-
-  private fun readPalette(root: JSONObject?): Palette {
-    val accents = WidgetTheme.accents(context, root)
-    return Palette(
-      text = ContextCompat.getColor(context, R.color.widget_text),
-      textDim = ContextCompat.getColor(context, R.color.widget_text_dim),
-      textFaint = ContextCompat.getColor(context, R.color.widget_text_faint),
-      route380 = accents.route380,
-      route316 = accents.route316,
-    )
-  }
-
-  private fun defaultPalette() = readPalette(null)
 }

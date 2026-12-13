@@ -1,16 +1,30 @@
 <resources>
-  <!-- Light fallback palette for Android 11 and earlier. Android 12+ colors
-       live in values-v31 and inherit the wallpaper's Material You palette.
+  <!-- Light fallback palette for Android 11 and earlier: the app's HILLSIDE
+       colours (src/constants/theme.ts). Android 12+ surfaces and text live in
+       values-v31 and follow the wallpaper's Material You palette.
        The widget follows the device theme, independent of the in-app theme. -->
-  <color name="widget_surface">#F9F8F4</color>
-  <color name="widget_surface_high">#EFEDE6</color>
-  <color name="widget_border">#E0DDD3</color>
-  <color name="widget_border_strong">#C8C4B6</color>
-  <color name="widget_text">#1C1B17</color>
-  <color name="widget_text_dim">#5F5D53</color>
-  <color name="widget_text_faint">#8D8A7C</color>
-  <color name="widget_live">#15803D</color>
-  <color name="widget_warning">#B45309</color>
-  <color name="widget_amber">#A16207</color>
-  <color name="widget_teal">#0F766E</color>
+  <color name="widget_surface">#FBF6EA</color>
+  <color name="widget_surface_high">#F3ECDB</color>
+  <color name="widget_border">#E3DAC5</color>
+  <color name="widget_border_strong">#CBBFA3</color>
+  <color name="widget_text">#143F38</color>
+  <color name="widget_text_dim">#46645C</color>
+  <color name="widget_text_faint">#5F766D</color>
+  <color name="widget_live">#0D7A66</color>
+  <color name="widget_warning">#9A5A16</color>
+
+  <!-- Route colours on every Android version. The app syncs the real ones
+       (by the colour a route has in its trip); these are only the fallback
+       and what the widget picker preview shows. HILLSIDE route380, route316,
+       route3, route4. -->
+  <color name="widget_route_0">#0D5C50</color>
+  <color name="widget_route_1">#B8432A</color>
+  <color name="widget_route_2">#2B628F</color>
+  <color name="widget_route_3">#74458F</color>
+  <!-- Fills to put white type on (the trip pill), as the app's route tags
+       (SCENE_INK.day.tags in src/scene/scene-look.ts). -->
+  <color name="widget_pill_0">#0D5C50</color>
+  <color name="widget_pill_1">#B8432A</color>
+  <color name="widget_pill_2">#2B628F</color>
+  <color name="widget_pill_3">#74458F</color>
 </resources>

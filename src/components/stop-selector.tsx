@@ -99,22 +99,18 @@ export function DirectionToggle({
   if (variant === 'heading' && origin) {
     return (
       <View style={[{ flexDirection: 'row', alignItems: 'center', gap: Spacing.two }, style]}>
-        <Text style={{ flex: 1, color: colors.textDim, fontFamily: Fonts.serif, fontSize: 21, lineHeight: 27 }}
-          numberOfLines={2}>{origin}</Text>
+        <Text style={styles.headingOrigin} numberOfLines={2}>{origin}</Text>
         <Pressable accessibilityRole="button"
           accessibilityLabel={t('directionAccessibility', { origin, destination })}
           onPress={onPress} testID="card-direction-toggle"
           style={({ pressed }) => ({
             width: 44, height: 44, borderRadius: 22,
             alignItems: 'center', justifyContent: 'center',
-            backgroundColor: alpha(accentColor, pressed ? '40' : '1F'),
-            borderColor: alpha(accentColor, '55'), borderWidth: 1,
+            backgroundColor: alpha(accentColor, pressed ? '40' : '24'),
           })}>
           <MaterialCommunityIcons name="swap-horizontal" size={23} color={colors.text} />
         </Pressable>
-        <Text style={{ flex: 1, color: colors.text, fontFamily: Fonts.serif, fontSize: 21,
-          lineHeight: 27, fontWeight: '700', textAlign: 'right' }}
-          numberOfLines={2}>{destination}</Text>
+        <Text style={styles.headingDestination} numberOfLines={2}>{destination}</Text>
       </View>
     );
   }
@@ -263,7 +259,7 @@ export function StopSelector({
               onPress={() => onSelectStop(stop.id)}
               style={[
                 styles.fallbackChip,
-                stop.id === activeStop.id && { borderColor: accentColor, backgroundColor: alpha(accentColor, '1F') },
+                stop.id === activeStop.id && { backgroundColor: alpha(accentColor, '2E') },
               ]}>
               <Text style={styles.fallbackChipText} numberOfLines={1}>{stop.label}</Text>
             </Pressable>
@@ -279,6 +275,17 @@ export function StopSelector({
 
 function createStyles(C: ReturnType<typeof useAppColors>) {
   return StyleSheet.create({
+    headingOrigin: { flex: 1, color: C.textDim, fontSize: 17, lineHeight: 23, fontWeight: '700' },
+    headingDestination: {
+      flex: 1,
+      color: C.text,
+      fontFamily: Fonts.rounded,
+      fontSize: 21,
+      lineHeight: 28,
+      fontWeight: '800',
+      letterSpacing: -0.3,
+      textAlign: 'right',
+    },
     directionSwitch: {
       height: 38,
       maxWidth: 224,
@@ -331,12 +338,11 @@ function createStyles(C: ReturnType<typeof useAppColors>) {
       height: 36,
       maxWidth: '100%',
       borderRadius: 18,
-      borderWidth: 1,
-      borderColor: C.border,
-      paddingHorizontal: 12,
+      backgroundColor: C.surfaceHigh,
+      paddingHorizontal: 14,
       justifyContent: 'center',
     },
-    fallbackChipText: { color: C.text, fontSize: 13, fontWeight: '700' },
+    fallbackChipText: { color: C.text, fontSize: 14, fontWeight: '700' },
     fallbackCopy: { flex: 1, minWidth: 0, gap: 1 },
     // The same as on the sheet under the illustrated map.
     fallbackName: { color: C.text, fontSize: 19, lineHeight: 25, fontWeight: '800', letterSpacing: -0.2 },

@@ -1,15 +1,14 @@
 import MaterialCommunityIcons from '@expo/vector-icons/MaterialCommunityIcons';
 import React, { useEffect, useRef, useState } from 'react';
-import { Platform, Pressable, StyleSheet, Text, View } from 'react-native';
+import { Pressable, StyleSheet, Text, View } from 'react-native';
 
-import { alpha, type AppColors } from '@/constants/theme';
+import { alpha, Fonts, type AppColors } from '@/constants/theme';
 import { useAppColors } from '@/hooks/use-app-colors';
 import { useI18n } from '@/hooks/use-i18n';
 import { useTransitCopy } from '@/transit/copy';
 import type { TransitCopyKey } from '@/transit/copy-values';
 import { useFavorites } from '@/transit/favorites';
 import {
-  isPlainBus,
   reverseTrip,
   tripRoutes,
   tripStopId,
@@ -17,10 +16,9 @@ import {
   type Favorite,
 } from '@/transit/model';
 import { useTripUi } from '@/transit/trip-ui';
-import { routeColor, transitModeIcon, tripAccent, useFavoriteTitle } from '@/transit/ui';
+import { RouteTag, tripAccent, useFavoriteTitle } from '@/transit/ui';
 import { createThemedStyles } from '@/utils/themed-styles';
 
-const MONO = Platform.select({ android: 'monospace', ios: 'Menlo', default: 'monospace' });
 const UNDO_WINDOW_MS = 6000;
 
 type Removed = { trip: Favorite; index: number; title: string };
@@ -99,7 +97,6 @@ export function SettingsTripsCard() {
     return (
       <View key={trip.id} testID={`settings-trip-${trip.id}`}>
         <View style={styles.tripRow}>
-          <View style={[styles.tripRail, { backgroundColor: accent }]} />
           <Pressable
             accessibilityRole="button"
             accessibilityLabel={copy('tripsEdit', { title })}
@@ -107,19 +104,7 @@ export function SettingsTripsCard() {
             onPress={() => openEditor({ id: trip.id })}
             style={({ pressed }) => [styles.tripMain, pressed && { backgroundColor: colors.panel }]}>
             <View style={styles.badgeRow}>
-              {routes.map(route => {
-                const color = routeColor(route, colors, trip);
-                return (
-                  <View
-                    key={route.id}
-                    style={[styles.badge, { borderColor: color, backgroundColor: alpha(color, '10') }]}>
-                    {!isPlainBus(route) ? (
-                      <MaterialCommunityIcons name={transitModeIcon(route)} size={12} color={color} />
-                    ) : null}
-                    <Text style={[styles.badgeText, { color }]}>{route.shortName}</Text>
-                  </View>
-                );
-              })}
+              {routes.map(route => <RouteTag key={route.id} route={route} trip={trip} />)}
             </View>
             <Text style={styles.tripTitle} numberOfLines={2}>{title}</Text>
             {stopDetail ? (
@@ -208,7 +193,7 @@ export function SettingsTripsCard() {
           onPress={handleUndo}
           style={({ pressed }) => [
             styles.undoButton,
-            { borderColor: alpha(colors.primary, '42'), backgroundColor: alpha(colors.primary, pressed ? '18' : '0D') },
+            { backgroundColor: alpha(colors.primary, pressed ? '2A' : '1C') },
           ]}>
           <MaterialCommunityIcons name="undo-variant" size={15} color={colors.primary} />
           <Text style={[styles.undoButtonText, { color: colors.primary }]}>{copy('undo')}</Text>
@@ -248,25 +233,14 @@ export function SettingsTripsCard() {
 
 function createStyles(C: AppColors) {
   return StyleSheet.create({
-    card: { backgroundColor: C.surface, borderRadius: 16, borderWidth: 1, borderColor: C.border, overflow: 'hidden' },
-    itemDivider: { height: 1, backgroundColor: C.border, marginLeft: 16 },
+    card: { backgroundColor: C.surface, borderRadius: 22, borderWidth: 1, borderColor: C.border, overflow: 'hidden' },
+    itemDivider: { height: StyleSheet.hairlineWidth, backgroundColor: C.border, marginLeft: 16 },
     tripRow: { flexDirection: 'row', alignItems: 'stretch' },
-    tripRail: { width: 4, marginVertical: 14, borderTopRightRadius: 4, borderBottomRightRadius: 4 },
-    tripMain: { flex: 1, minWidth: 0, paddingLeft: 13, paddingRight: 8, paddingVertical: 14, gap: 6 },
+    tripMain: { flex: 1, minWidth: 0, paddingLeft: 16, paddingRight: 8, paddingVertical: 14, gap: 6 },
     badgeRow: { flexDirection: 'row', flexWrap: 'wrap', gap: 6 },
-    badge: {
-      flexDirection: 'row',
-      alignItems: 'center',
-      gap: 3,
-      borderWidth: 1.5,
-      borderRadius: 4,
-      paddingHorizontal: 6,
-      paddingVertical: 2,
-    },
-    badgeText: { fontSize: 12, fontWeight: '700', fontFamily: MONO },
-    tripTitle: { color: C.text, fontSize: 17, lineHeight: 22, fontWeight: '800', letterSpacing: -0.2 },
+    tripTitle: { color: C.text, fontFamily: Fonts.rounded, fontSize: 19, lineHeight: 24, fontWeight: '800', letterSpacing: -0.3 },
     stopLine: { flexDirection: 'row', alignItems: 'center', gap: 4 },
-    stopText: { flex: 1, color: C.textDim, fontSize: 12, lineHeight: 17, fontWeight: '600' },
+    stopText: { flex: 1, color: C.textDim, fontSize: 13, lineHeight: 18 },
     controls: { flexDirection: 'row', alignItems: 'center', paddingRight: 8, gap: 2 },
     reorder: { alignItems: 'center', gap: 2 },
     iconButton: { width: 34, height: 34, borderRadius: 17, alignItems: 'center', justifyContent: 'center' },
@@ -276,13 +250,13 @@ function createStyles(C: AppColors) {
       alignItems: 'center',
       alignSelf: 'flex-start',
       gap: 6,
-      marginLeft: 17,
+      marginLeft: 16,
       marginTop: -6,
       paddingVertical: 8,
       paddingRight: 12,
       marginBottom: 6,
     },
-    returnActionText: { fontSize: 12, fontWeight: '800', letterSpacing: 0.2 },
+    returnActionText: { fontSize: 13, fontWeight: '700' },
     undoRow: {
       flexDirection: 'row',
       alignItems: 'center',
@@ -296,15 +270,14 @@ function createStyles(C: AppColors) {
       flexDirection: 'row',
       alignItems: 'center',
       gap: 5,
-      borderWidth: 1,
       borderRadius: 999,
-      paddingHorizontal: 12,
-      paddingVertical: 7,
+      paddingHorizontal: 14,
+      paddingVertical: 8,
     },
     undoButtonText: { fontSize: 13, fontWeight: '800' },
     emptyState: { paddingHorizontal: 18, paddingVertical: 18, gap: 5 },
-    emptyTitle: { color: C.text, fontSize: 17, fontWeight: '800', letterSpacing: -0.2 },
-    emptyNote: { color: C.textDim, fontSize: 12, lineHeight: 17 },
+    emptyTitle: { color: C.text, fontFamily: Fonts.rounded, fontSize: 18, fontWeight: '800', letterSpacing: -0.2 },
+    emptyNote: { color: C.textDim, fontSize: 13, lineHeight: 18 },
     addButton: {
       flexDirection: 'row',
       alignItems: 'center',
@@ -313,6 +286,6 @@ function createStyles(C: AppColors) {
       paddingHorizontal: 16,
       paddingVertical: 14,
     },
-    addButtonText: { fontSize: 14, fontWeight: '600' },
+    addButtonText: { fontSize: 15, fontWeight: '700' },
   });
 }

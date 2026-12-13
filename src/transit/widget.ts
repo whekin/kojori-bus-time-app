@@ -7,6 +7,7 @@ import {
   favoriteTitle,
   lookupStopId,
   patternKey,
+  tripAccentIndex,
   tripRouteAccentIndex,
   scheduledDepartures,
   transitTime,
@@ -83,9 +84,16 @@ export function buildFavoritesWidget(
         ),
       ].join(" / ") ||
       favoriteTitle(favorite);
+    // The trip's switch is a pill in the trip's colour, as its card in the app, in white type.
+    const accent = tripAccentIndex(favorite);
     return {
       id: favorite.id,
       title,
+      pill: {
+        accent,
+        dark: palette.dark.fills[accent],
+        light: palette.light.fills[accent],
+      },
       routeNumbers: [
         ...new Set(favorite.boardings.map((b) => b.route.shortName)),
       ].join(" + "),

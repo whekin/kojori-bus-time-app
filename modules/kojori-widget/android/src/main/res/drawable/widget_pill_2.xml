@@ -1,5 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
+<!-- The trip pill in route colour 2. Android 12+ tints it with the synced colour. -->
 <shape xmlns:android="http://schemas.android.com/apk/res/android" android:shape="rectangle">
-  <solid android:color="@color/widget_amber" />
+  <solid android:color="@color/widget_pill_2" />
   <corners android:radius="999dp" />
 </shape>

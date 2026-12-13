@@ -27,8 +27,8 @@
   <link rel="alternate" hreflang="ka" href="https://gzaap.whekin.dev/ka/">
   <link rel="alternate" hreflang="ru" href="https://gzaap.whekin.dev/ru/">
   <link rel="alternate" hreflang="x-default" href="https://gzaap.whekin.dev/">
-  <meta name="theme-color" content="#10110E" media="(prefers-color-scheme: dark)">
-  <meta name="theme-color" content="#F4F0E7" media="(prefers-color-scheme: light)">
+  <meta name="theme-color" content="#171C33" media="(prefers-color-scheme: dark)">
+  <meta name="theme-color" content="#FBF6EA" media="(prefers-color-scheme: light)">
   <meta property="og:type" content="website">
   <meta property="og:site_name" content="Gzaap">
   <meta property="og:title" data-i18n-content="metaTitle" content="Gzaap — Tbilisi Bus Times">
@@ -42,7 +42,6 @@
   <link rel="icon" type="image/svg+xml" href="/img/icon.svg">
   <link rel="apple-touch-icon" href="/app/icons/apple-touch-icon.png">
   <link rel="manifest" href="/app/manifest.webmanifest">
-  <link rel="preload" href="/fonts/unbounded-latin.woff2" as="font" type="font/woff2" crossorigin>
   <link rel="stylesheet" href="/styles.css">
   <script type="application/ld+json">
     {"@context":"https://schema.org","@type":"SoftwareApplication","name":"Gzaap","applicationCategory":"TravelApplication","operatingSystem":"Web, Android, iOS","url":"https://gzaap.whekin.dev/","offers":{"@type":"Offer","price":"0","priceCurrency":"GEL"}}
@@ -51,7 +50,7 @@
 <body>
   <header class="top" id="top">
     <div class="wrap">
-      <a class="brand" href="/" data-home><img src="/img/icon.svg" alt="" width="32" height="32">Gzaap</a>
+      <a class="brand" href="/" data-home><img src="/img/icon.svg" alt="" width="34" height="34">Gzaap</a>
       <span class="spacer"></span>
       <nav class="lang" aria-label="Language" data-i18n-label="langLabel">
         <a href="/" hreflang="en" lang="en" data-lang="en" aria-current="page">EN</a>
@@ -99,7 +98,7 @@
             </button>
           </div>
           <p class="stop-title"><b id="trip-stop" data-i18n="bStopTbilisi">Baratashvili St</b> <small id="trip-code">#3932</small></p>
-          <p class="divider"><span data-i18n="bNext">NEXT</span></p>
+          <p class="divider"><span data-i18n="bNext">Next</span></p>
           <div id="next" aria-live="polite">
             <div class="next-card skeleton">
               <div class="next-body">
@@ -109,7 +108,7 @@
             </div>
           </div>
           <div id="later-block">
-            <p class="divider"><span data-i18n="bLater">LATER</span></p>
+            <p class="divider"><span data-i18n="bLater">Later</span></p>
             <ol class="later" id="later"></ol>
           </div>
           <p class="board-foot"><span class="pulse" aria-hidden="true"></span><span><span data-i18n="bFoot">Real TTC data, right now. Save your own trips in the app.</span> <a href="/app/" data-i18n="bOpen">Open app</a></span></p>
@@ -120,7 +119,6 @@
             <span data-msg="stopKojori" data-i18n="bStopKojori">Kojori</span>
             <span data-msg="nextDeparture" data-i18n="bNextDeparture">Next departure</span>
             <span data-msg="route" data-i18n="bRoute">Route</span>
-            <span data-msg="liveSignal" data-i18n="bLiveSignal">LIVE</span>
             <span data-msg="live" data-i18n="bLive">live</span>
             <span data-msg="scheduled" data-i18n="bScheduled">Scheduled departure</span>
             <span data-msg="scheduledAt" data-i18n="bScheduledAt">Scheduled at {time}</span>
@@ -145,17 +143,17 @@
           <h2 id="views-title" data-i18n="viewsTitle">One trip, three views</h2>
           <div class="tabs" role="tablist" aria-labelledby="views-title">
             <button class="tab" role="tab" id="tab-departures" aria-selected="true" aria-controls="screen" data-view="departures">
-              <span class="tab-num">01</span>
+              <span class="tab-num">1</span>
               <span class="tab-text"><b data-i18n="s1Title">Departures</b><span data-i18n="s1Body">The next bus from your stop, then everything after it.</span></span>
               <span class="tab-progress" aria-hidden="true"></span>
             </button>
             <button class="tab" role="tab" id="tab-map" aria-selected="false" aria-controls="screen" data-view="map" tabindex="-1">
-              <span class="tab-num">02</span>
+              <span class="tab-num">2</span>
               <span class="tab-text"><b data-i18n="s2Title">Map</b><span data-i18n="s2Body">Live buses along the whole route.</span></span>
               <span class="tab-progress" aria-hidden="true"></span>
             </button>
             <button class="tab" role="tab" id="tab-timetable" aria-selected="false" aria-controls="screen" data-view="timetable" tabindex="-1">
-              <span class="tab-num">03</span>
+              <span class="tab-num">3</span>
               <span class="tab-text"><b data-i18n="s3Title">Timetable</b><span data-i18n="s3Body">Every departure of the day, filtered by route.</span></span>
               <span class="tab-progress" aria-hidden="true"></span>
             </button>

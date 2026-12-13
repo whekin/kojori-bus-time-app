@@ -1,20 +1,15 @@
 import MaterialCommunityIcons from "@expo/vector-icons/MaterialCommunityIcons";
 import React, { useState } from "react";
-import { Modal, Platform, Pressable, StyleSheet, Text, View } from "react-native";
+import { Modal, Pressable, StyleSheet, Text, View } from "react-native";
 
 import { dateLocale } from "@/components/timetable-rows";
-import { alpha, type AppColors } from "@/constants/theme";
+import { alpha, Fonts, type AppColors } from "@/constants/theme";
 import { useAppColors } from "@/hooks/use-app-colors";
 import { useI18n } from "@/hooks/use-i18n";
+import { capitalize } from "@/i18n/capitalize";
 import { useReducedMotion } from "@/hooks/use-reduced-motion";
 import { createThemedStyles } from "@/utils/themed-styles";
 import { useTransitCopy } from "./copy";
-
-const MONO = Platform.select({
-  android: "monospace",
-  ios: "Menlo",
-  default: "monospace",
-});
 
 /** Month calendar in the timetable's card style. Dates are `YYYY-MM-DD`. */
 export function TransitDatePicker({
@@ -43,6 +38,11 @@ export function TransitDatePicker({
   const firstDay = new Date(Date.UTC(year, number - 1, 1));
   const offset = (firstDay.getUTCDay() + 6) % 7;
   const days = new Date(Date.UTC(year, number, 0)).getUTCDate();
+  const monthName = firstDay.toLocaleDateString(locale, {
+    month: "long",
+    year: "numeric",
+    timeZone: "UTC",
+  });
   const cells = Array.from(
     { length: Math.ceil((offset + days) / 7) * 7 },
     (_, i) => i - offset + 1,
@@ -65,7 +65,7 @@ export function TransitDatePicker({
         onPress={() => changeMonth(delta)}
         style={({ pressed }) => [
           styles.monthButton,
-          pressed && { backgroundColor: colors.surfaceHigh },
+          pressed && { backgroundColor: colors.surfaceRaised },
           disabled && { opacity: 0.4 },
         ]}
       >
@@ -94,23 +94,17 @@ export function TransitDatePicker({
           <View style={styles.header}>
             {monthButton(-1)}
             <Text style={styles.monthTitle}>
-              {firstDay.toLocaleDateString(locale, {
-                month: "long",
-                year: "numeric",
-                timeZone: "UTC",
-              })}
+              {capitalize(monthName)}
             </Text>
             {monthButton(1)}
           </View>
           <View style={styles.weekRow}>
             {Array.from({ length: 7 }, (_, i) => (
               <Text key={i} style={styles.weekday}>
-                {new Date(Date.UTC(2026, 0, 5 + i))
-                  .toLocaleDateString(locale, {
-                    weekday: "short",
-                    timeZone: "UTC",
-                  })
-                  .toUpperCase()}
+                {new Date(Date.UTC(2026, 0, 5 + i)).toLocaleDateString(locale, {
+                  weekday: "short",
+                  timeZone: "UTC",
+                })}
               </Text>
             ))}
           </View>
@@ -141,7 +135,7 @@ export function TransitDatePicker({
                         isToday && { borderColor: alpha(accent, "80") },
                         selected && {
                           borderColor: accent,
-                          backgroundColor: alpha(accent, "22"),
+                          backgroundColor: accent,
                         },
                         pressed && !selected && {
                           backgroundColor: colors.surfaceHigh,
@@ -151,10 +145,8 @@ export function TransitDatePicker({
                       <Text
                         style={[
                           styles.dayText,
-                          (selected || isToday) && {
-                            color: accent,
-                            fontWeight: "700",
-                          },
+                          isToday && { color: accent },
+                          selected && { color: colors.bg },
                         ]}
                       >
                         {day}
@@ -170,7 +162,7 @@ export function TransitDatePicker({
             onPress={onClose}
             style={({ pressed }) => [
               styles.cancel,
-              pressed && { backgroundColor: colors.surfaceHigh },
+              pressed && { backgroundColor: colors.surfaceRaised },
             ]}
           >
             <Text style={styles.cancelText}>{copy("cancel")}</Text>
@@ -188,9 +180,9 @@ const getStyles = createThemedStyles((C: AppColors) =>
       width: "100%",
       maxWidth: 400,
       alignSelf: "center",
-      padding: 16,
+      padding: 18,
       gap: 10,
-      borderRadius: 18,
+      borderRadius: 24,
       borderWidth: 1,
       borderColor: C.border,
       backgroundColor: C.surface,
@@ -202,25 +194,26 @@ const getStyles = createThemedStyles((C: AppColors) =>
       borderRadius: 20,
       alignItems: "center",
       justifyContent: "center",
-      borderWidth: 1,
-      borderColor: C.border,
+      backgroundColor: C.surfaceHigh,
     },
     monthTitle: {
       flex: 1,
       textAlign: "center",
       color: C.text,
-      fontSize: 17,
-      fontWeight: "600",
-      textTransform: "capitalize",
+      fontFamily: Fonts.rounded,
+      fontSize: 19,
+      lineHeight: 25,
+      fontWeight: "800",
+      letterSpacing: -0.3,
     },
     weekRow: { flexDirection: "row", paddingTop: 4 },
     weekday: {
       width: `${100 / 7}%`,
       textAlign: "center",
       color: C.textFaint,
-      fontSize: 10,
+      fontSize: 12,
+      lineHeight: 16,
       fontWeight: "700",
-      letterSpacing: 1,
     },
     grid: { flexDirection: "row", flexWrap: "wrap" },
     cell: {
@@ -235,18 +228,25 @@ const getStyles = createThemedStyles((C: AppColors) =>
       borderRadius: 20,
       alignItems: "center",
       justifyContent: "center",
-      borderWidth: 1,
+      borderWidth: 1.5,
       borderColor: "transparent",
     },
-    dayText: { color: C.text, fontSize: 15, fontFamily: MONO },
+    dayText: {
+      color: C.text,
+      fontFamily: Fonts.rounded,
+      fontSize: 16,
+      lineHeight: 20,
+      fontWeight: "700",
+      fontVariant: ["tabular-nums"],
+    },
     cancel: {
       alignSelf: "flex-end",
-      paddingHorizontal: 16,
-      paddingVertical: 8,
-      borderRadius: 100,
-      borderWidth: 1,
-      borderColor: C.border,
+      minHeight: 40,
+      justifyContent: "center",
+      paddingHorizontal: 18,
+      borderRadius: 20,
+      backgroundColor: C.surfaceHigh,
     },
-    cancelText: { color: C.textDim, fontSize: 13, fontWeight: "500" },
+    cancelText: { color: C.text, fontSize: 14, fontWeight: "700" },
   }),
 );

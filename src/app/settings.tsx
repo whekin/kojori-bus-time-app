@@ -27,7 +27,7 @@ import { SettingsSwitch } from '@/components/settings-switch';
 import { SettingsTripsCard, useTripCountLabel } from '@/components/settings-trips';
 import {
   alpha,
-  MaxContentWidth,
+  Fonts,
   type AppColors,
   type AppColorSource,
 } from '@/constants/theme';
@@ -66,8 +66,6 @@ import KojoriWidget from '../../modules/kojori-widget';
 import { startsSettingsBackGesture, completesSettingsBackGesture } from '@/utils/settings-back-gesture';
 import { scheduleIdleTask } from '@/utils/idle-task';
 
-const MONO = Platform.select({ android: 'monospace', ios: 'Menlo', default: 'monospace' });
-const DISPLAY = Platform.select({ android: 'serif', ios: 'Georgia', default: 'serif' });
 const APP_VERSION = Constants.expoConfig?.version ?? '2026.4.15';
 const BUILD_NUMBER = Platform.select({
   android: String(Constants.expoConfig?.android?.versionCode ?? 1),
@@ -352,7 +350,7 @@ function TtcQueryLogCard({
       <View style={styles.queryConsoleHeader}>
         <View style={styles.queryConsoleCopy}>
           <Text style={styles.queryConsoleEyebrow}>{t('queryObservability')}</Text>
-          <Text style={[styles.queryConsoleTitle, { fontFamily: DISPLAY }]}>{t('queryRealtimeOnly')}</Text>
+          <Text style={styles.queryConsoleTitle}>{t('queryRealtimeOnly')}</Text>
           <Text style={styles.queryConsoleBody}>
             {t('queryRealtimeBody')}
           </Text>
@@ -500,7 +498,6 @@ function DataRefreshCard({
   return (
     <View style={[styles.card, styles.dataRefreshCard]}>
       <View style={styles.dataRefreshHero}>
-        <View style={styles.dataRefreshHalo} />
         <View style={styles.dataRefreshHeaderRow}>
           <View style={styles.dataRefreshCopy}>
             <Text style={styles.dataRefreshEyebrow}>{t('settingsSyncEyebrow')}</Text>
@@ -509,7 +506,7 @@ function DataRefreshCard({
               {progressDetail}
             </Text>
           </View>
-          <View style={[styles.dataRefreshBadge, { borderColor: weeklyDue ? alpha(colors.warning, '60') : alpha(colors.primary, '60') }]}>
+          <View style={[styles.dataRefreshBadge, { backgroundColor: alpha(weeklyDue ? colors.warning : colors.primary, '1C') }]}>
             {refreshBusy ? <ActivityIndicator color={colors.primary} size="small" /> : null}
             <Text style={[styles.dataRefreshBadgeText, { color: weeklyDue ? colors.warning : colors.primary }]}>
               {refreshBusy && progressTotal > 0 ? `${progressCompleted}/${progressTotal}` : refreshBusy ? `${status.completedSteps}/${status.totalSteps}` : weeklyDue ? t('settingsSyncWeekly') : t('settingsSyncOk')}
@@ -526,8 +523,7 @@ function DataRefreshCard({
           style={({ pressed }) => [
             styles.dataRefreshAllButton,
             {
-              borderColor: alpha(colors.primary, refreshAllDisabled ? '24' : '42'),
-              backgroundColor: alpha(colors.primary, pressed && !refreshAllDisabled ? '14' : '0D'),
+              backgroundColor: alpha(colors.primary, pressed && !refreshAllDisabled ? '2A' : '1C'),
             },
             refreshAllDisabled ? styles.dataRefreshAllButtonDisabled : null,
           ]}>
@@ -602,7 +598,7 @@ function DataRefreshCard({
                 (disabled || datasetCoolingDown) ? styles.dataRefreshRowDisabled : null,
               ]}>
               <View style={styles.dataRefreshRowMain}>
-                <View style={[styles.dataRefreshPulse, { backgroundColor: alpha(accentColor, active || done ? '24' : '12'), borderColor: alpha(accentColor, '50') }]}>
+                <View style={[styles.dataRefreshPulse, { backgroundColor: alpha(accentColor, active || done ? '2A' : '16') }]}>
                   <View style={[styles.dataRefreshPulseDot, { backgroundColor: active || done ? accentColor : colors.textFaint }]} />
                 </View>
                 <View style={styles.dataRefreshDatasetCopy}>
@@ -615,7 +611,7 @@ function DataRefreshCard({
                   <Text style={[styles.dataRefreshRequests, { color: accentColor }]}>{t(dataset.requestsKey)}</Text>
                   <Text style={styles.dataRefreshFreshness} numberOfLines={1}>{freshnessLabel}</Text>
                 </View>
-                <View style={[styles.dataRefreshStatusPill, { borderColor: alpha(statusColor, datasetCoolingDown ? '24' : '42'), backgroundColor: alpha(statusColor, active ? '16' : '0F') }]}>
+                <View style={[styles.dataRefreshStatusPill, { backgroundColor: alpha(statusColor, datasetCoolingDown ? '0D' : active ? '26' : '16') }]}>
                   <Text style={[styles.dataRefreshStatusText, { color: datasetCoolingDown ? colors.textFaint : statusColor }]}>{resolvedStatusLabel}</Text>
                 </View>
               </View>
@@ -689,9 +685,7 @@ export default function SettingsScreen({ isActive = true, onSubmenuChange }: {
   onSubmenuChange?: (open: boolean) => void;
 }) {
   const insets = useSafeAreaInsets();
-  const { width: windowWidth } = useScreenSize();
   const tabInset = useBottomTabInset();
-  const [availableWidth, setAvailableWidth] = useState(windowWidth);
   const { colors, styles } = useStyles();
   const resolvedThemeMode = useResolvedAppThemeMode();
   const { settings, update } = useSettings();
@@ -704,9 +698,7 @@ export default function SettingsScreen({ isActive = true, onSubmenuChange }: {
   const [showPermissionModal, setShowPermissionModal] = useState(false);
   const [noticeModal, setNoticeModal] = useState<NoticeModalState | null>(null);
   const [activeSection, setActiveSection] = useState<SettingsSection | null>(null);
-  const wideLayout = availableWidth >= 720;
-  const columnWidth = activeSection === null ? MaxContentWidth : 600;
-  const wideCardWidth = (Math.min(availableWidth, MaxContentWidth) - 52) / 2;
+  const columnWidth = 600;
   const isInSubmenu = activeSection !== null;
   useEffect(() => {
     onSubmenuChange?.(isInSubmenu);
@@ -1094,84 +1086,36 @@ export default function SettingsScreen({ isActive = true, onSubmenuChange }: {
   };
   const headerTitle = activeSection ? sectionTitles[activeSection] : t('settingsTitle');
 
-  function renderSectionCard({
-    section,
-    title,
-    note,
-    summary,
-    accentColor,
-  }: {
-    section: SettingsSection;
-    title: string;
-    note: string;
-    summary: string;
-    accentColor: string;
-  }) {
-    return (
-      <Pressable
-        accessibilityRole="button"
-        accessibilityLabel={t('settingsOpenSectionA11y', { section: title, summary })}
-        testID={`settings-section-${section}`}
-        onPress={() => openSection(section)}
-        style={({ pressed }) => [
-          styles.sectionCard,
-          wideLayout && styles.sectionCardWide,
-          wideLayout && { width: wideCardWidth },
-          pressed && { backgroundColor: colors.panel },
-        ]}>
-        <View style={[styles.sectionCardRail, { backgroundColor: accentColor }]} />
-        <View style={styles.sectionCardCopy}>
-          <Text style={styles.sectionCardTitle}>{title}</Text>
-          <Text style={styles.sectionCardNote}>{note}</Text>
-          <Text style={[styles.sectionCardSummary, { color: accentColor }]} numberOfLines={wideLayout ? 2 : 1}>
-            {summary}
-          </Text>
-        </View>
-        <Text style={styles.sectionCardArrow}>→</Text>
-      </Pressable>
-    );
-  }
-
-  function renderSummaryAction({
-    section,
-    icon,
-    title,
-    value,
-    detail,
-    accentColor,
-    onPress,
-  }: {
+  type SectionRow = {
+    key: string;
     section: SettingsSection;
     icon: React.ComponentProps<typeof MaterialCommunityIcons>['name'];
     title: string;
-    value: string;
-    detail: string;
+    summary: string;
     accentColor: string;
     onPress?: () => void;
-  }) {
+  };
+
+  function renderSectionRow(row: SectionRow, index: number) {
     return (
-      <Pressable
-        accessibilityRole="button"
-        accessibilityLabel={t('settingsOpenSectionA11y', { section: title, summary: `${value}. ${detail}` })}
-        onPress={onPress ?? (() => openSection(section))}
-        style={({ pressed }) => [
-          styles.summaryAction,
-          wideLayout && styles.summaryActionWide,
-          {
-            borderColor: pressed ? alpha(accentColor, '42') : colors.border,
-            backgroundColor: pressed ? alpha(accentColor, '10') : colors.panel,
-          },
-        ]}>
-        <View style={[styles.summaryActionIcon, { backgroundColor: alpha(accentColor, '12') }]}>
-          <MaterialCommunityIcons name={icon} size={18} color={accentColor} />
-        </View>
-        <View style={styles.summaryActionCopy}>
-          <Text style={styles.summaryActionLabel}>{title}</Text>
-          <Text style={styles.summaryActionValue}>{value}</Text>
-          <Text style={styles.summaryActionDetail}>{detail}</Text>
-        </View>
-        <MaterialCommunityIcons name="chevron-right" size={18} color={colors.textFaint} />
-      </Pressable>
+      <React.Fragment key={row.key}>
+        {index > 0 ? <View style={styles.rootDivider} /> : null}
+        <Pressable
+          accessibilityRole="button"
+          accessibilityLabel={t('settingsOpenSectionA11y', { section: row.title, summary: row.summary })}
+          testID={row.onPress ? undefined : `settings-section-${row.section}`}
+          onPress={row.onPress ?? (() => openSection(row.section))}
+          style={({ pressed }) => [styles.rootRow, pressed && { backgroundColor: colors.panel }]}>
+          <View style={[styles.rootRowIcon, { backgroundColor: alpha(row.accentColor, '1C') }]}>
+            <MaterialCommunityIcons name={row.icon} size={20} color={row.accentColor} />
+          </View>
+          <View style={styles.rootRowCopy}>
+            <Text style={styles.rootRowTitle} numberOfLines={1}>{row.title}</Text>
+            <Text style={styles.rootRowSummary} numberOfLines={1}>{row.summary}</Text>
+          </View>
+          <MaterialCommunityIcons name="chevron-right" size={20} color={colors.textFaint} />
+        </Pressable>
+      </React.Fragment>
     );
   }
 
@@ -1183,7 +1127,6 @@ export default function SettingsScreen({ isActive = true, onSubmenuChange }: {
     <View
       testID={activeSection ? `settings-page-${activeSection}` : 'settings-root'}
       {...backGesture.panHandlers}
-      onLayout={({ nativeEvent }) => setAvailableWidth(nativeEvent.layout.width)}
       style={[styles.screen, { paddingTop: insets.top }]}>
       <View style={[styles.header, styles.contentColumn, { maxWidth: columnWidth }]}>
         {activeSection ? (
@@ -1211,73 +1154,72 @@ export default function SettingsScreen({ isActive = true, onSubmenuChange }: {
         {activeSection === null ? (
           <>
             <PwaInstallCard />
-            <View style={[styles.summaryActionStack, wideLayout && styles.summaryActionRow]}>
-              {renderSummaryAction({
-                section: 'appearance',
-                icon: 'palette-outline',
-                title: t('settingsSectionAppearance'),
-                value: activeThemeLabel,
-                detail: activeColorsLabel ?? t('settingsColorModeNote'),
-                accentColor: colors.primary,
-              })}
-              {renderSummaryAction({
-                section: 'appearance',
-                icon: 'translate',
-                title: t('settingsLanguage'),
-                value: activeLanguageLabel,
-                detail: activeLanguageDetail,
-                accentColor: colors.route380,
-                onPress: openLanguageSettings,
-              })}
-              {renderSummaryAction({
-                section: 'data',
-                icon: 'database-sync-outline',
-                title: t('settingsSectionData'),
-                value: formatOfflineStatus(offlineStatus, t),
-                detail: lastDataRefreshLabel,
-                accentColor: colors.warning,
-              })}
-            </View>
-            <View style={[styles.sectionCardStack, wideLayout && styles.sectionCardGrid]}>
-              {renderSectionCard({
-                section: 'commute',
-                title: copy('tripsSectionTitle'),
-                note: copy('tripsSectionNote'),
-                summary: `${tripCount} · ${launchBehaviorStatus.title}`,
-                accentColor: colors.route380,
-              })}
-              {renderSectionCard({
-                section: 'appearance',
-                title: t('settingsSectionAppearance'),
-                note: t('settingsSectionAppearanceNote'),
-                summary: [activeColorsLabel, activeThemeLabel, activeLanguageLabel].filter(Boolean).join(' · '),
-                accentColor: colors.primary,
-              })}
-              {Platform.OS !== 'web' ? renderSectionCard({
-                section: 'widget',
-                title: t('settingsSectionWidget'),
-                note: t('settingsIosWidgetNote'),
-                summary: copy('settingsWidgetSummary'),
-                accentColor: colors.route316,
-              }) : null}
-              {renderSectionCard({
-                section: 'data',
-                title: t('settingsSectionData'),
-                note: t('settingsSectionDataNote'),
-                summary: t('settingsSectionDataSummary', {
-                  status: formatOfflineStatus(offlineStatus, t),
-                  refreshed: lastDataRefreshLabel,
-                }),
-                accentColor: colors.warning,
-              })}
-              {renderSectionCard({
-                section: 'about',
-                title: t('settingsSectionAbout'),
-                note: t('settingsSectionAboutNote'),
-                summary: t('settingsSectionAboutSummary', { version: APP_VERSION }),
-                accentColor: colors.textDim,
-              })}
-            </View>
+            {([
+              [
+                {
+                  key: 'commute',
+                  section: 'commute',
+                  icon: 'bus-marker',
+                  title: copy('tripsSectionTitle'),
+                  summary: `${tripCount} · ${launchBehaviorStatus.title}`,
+                  accentColor: colors.route380,
+                },
+                ...(Platform.OS !== 'web'
+                  ? [{
+                      key: 'widget',
+                      section: 'widget',
+                      icon: 'widgets-outline',
+                      title: t('settingsSectionWidget'),
+                      summary: copy('settingsWidgetSummary'),
+                      accentColor: colors.route316,
+                    } as SectionRow]
+                  : []),
+              ],
+              [
+                {
+                  key: 'appearance',
+                  section: 'appearance',
+                  icon: 'palette-outline',
+                  title: t('settingsSectionAppearance'),
+                  summary: [activeColorsLabel, activeThemeLabel].filter(Boolean).join(' · '),
+                  accentColor: colors.primary,
+                },
+                {
+                  key: 'language',
+                  section: 'appearance',
+                  icon: 'translate',
+                  title: t('settingsLanguage'),
+                  summary: `${activeLanguageLabel} · ${activeLanguageDetail}`,
+                  accentColor: colors.route380,
+                  onPress: openLanguageSettings,
+                },
+              ],
+              [
+                {
+                  key: 'data',
+                  section: 'data',
+                  icon: 'database-sync-outline',
+                  title: t('settingsSectionData'),
+                  summary: t('settingsSectionDataSummary', {
+                    status: formatOfflineStatus(offlineStatus, t),
+                    refreshed: lastDataRefreshLabel,
+                  }),
+                  accentColor: colors.warning,
+                },
+                {
+                  key: 'about',
+                  section: 'about',
+                  icon: 'information-outline',
+                  title: t('settingsSectionAbout'),
+                  summary: t('settingsSectionAboutSummary', { version: APP_VERSION }),
+                  accentColor: colors.textDim,
+                },
+              ],
+            ] as SectionRow[][]).map((group, index) => (
+              <View key={index} style={styles.rootGroup}>
+                {group.map(renderSectionRow)}
+              </View>
+            ))}
           </>
         ) : null}
 
@@ -1564,11 +1506,11 @@ export default function SettingsScreen({ isActive = true, onSubmenuChange }: {
           <View style={styles.infoRow}>
             <Text style={styles.infoLabel}>{t('settingsRoutes')}</Text>
             <View style={styles.infoTags}>
-              <View style={[styles.miniTag, { borderColor: colors.route380 }]}>
-                <Text style={[styles.miniTagText, { color: colors.route380, fontFamily: MONO }]}>380</Text>
+              <View style={[styles.miniTag, { backgroundColor: colors.route380 }]}>
+                <Text style={[styles.miniTagText, { color: colors.bg }]}>380</Text>
               </View>
-              <View style={[styles.miniTag, { borderColor: colors.route316 }]}>
-                <Text style={[styles.miniTagText, { color: colors.route316, fontFamily: MONO }]}>316</Text>
+              <View style={[styles.miniTag, { backgroundColor: colors.route316 }]}>
+                <Text style={[styles.miniTagText, { color: colors.bg }]}>316</Text>
               </View>
             </View>
           </View>
@@ -1939,7 +1881,7 @@ function createStyles(C: AppColors) {
       alignItems: 'center',
       gap: 8,
     },
-    headerTitle: { flex: 1, color: C.text, fontSize: 20, fontWeight: '700', letterSpacing: -0.3 },
+    headerTitle: { flex: 1, color: C.text, fontFamily: Fonts.rounded, fontSize: 24, fontWeight: '800', letterSpacing: -0.5 },
     headerBackButton: {
       width: 36,
       height: 36,
@@ -1952,87 +1894,24 @@ function createStyles(C: AppColors) {
     contentColumn: { width: '100%', alignSelf: 'center' },
     scrollContent: { paddingHorizontal: 20 },
 
-    summaryActionStack: {
+    rootGroup: {
       marginTop: 18,
-      gap: 10,
-    },
-    summaryAction: {
-      flexDirection: 'row',
-      alignItems: 'center',
-      minHeight: 76,
-      borderRadius: 16,
-      borderWidth: 1,
-      paddingHorizontal: 14,
-      paddingVertical: 12,
-      gap: 12,
-    },
-    summaryActionRow: { flexDirection: 'row', gap: 12 },
-    summaryActionWide: { flex: 1, minWidth: 0, minHeight: 108, paddingHorizontal: 12, gap: 8 },
-    summaryActionIcon: {
-      width: 38,
-      height: 38,
-      borderRadius: 19,
-      alignItems: 'center',
-      justifyContent: 'center',
-      flexShrink: 0,
-    },
-    summaryActionCopy: {
-      flex: 1,
-      minWidth: 0,
-      gap: 3,
-    },
-    summaryActionLabel: {
-      color: C.textFaint,
-      fontSize: 10,
-      fontWeight: '800',
-      letterSpacing: 1.5,
-      textTransform: 'uppercase',
-    },
-    summaryActionValue: {
-      color: C.text,
-      fontSize: 17,
-      lineHeight: 21,
-      fontWeight: '800',
-      letterSpacing: -0.2,
-    },
-    summaryActionDetail: {
-      color: C.textDim,
-      fontSize: 12,
-      lineHeight: 16,
-      fontWeight: '600',
-    },
-    sectionCardStack: { marginTop: 18, gap: 12 },
-    sectionCardGrid: { flexDirection: 'row', flexWrap: 'wrap' },
-    sectionCardWide: { minWidth: 0, minHeight: 120 },
-    sectionCard: {
-      minHeight: 94,
-      borderRadius: 16,
+      backgroundColor: C.surface,
+      borderRadius: 22,
       borderWidth: 1,
       borderColor: C.border,
-      backgroundColor: C.surface,
-      flexDirection: 'row',
-      alignItems: 'stretch',
       overflow: 'hidden',
     },
-    sectionCardRail: { width: 5 },
-    sectionCardCopy: { flex: 1, minWidth: 0, paddingHorizontal: 15, paddingVertical: 14, gap: 4, justifyContent: 'center' },
-    sectionCardTitle: { color: C.text, fontSize: 17, fontWeight: '800', letterSpacing: -0.2 },
-    sectionCardNote: { color: C.textDim, fontSize: 12, lineHeight: 17 },
-    sectionCardSummary: { fontSize: 11, lineHeight: 15, fontWeight: '800' },
-    sectionCardArrow: {
-      width: 40,
-      color: C.textFaint,
-      fontSize: 21,
-      fontWeight: '500',
-      textAlign: 'center',
-      textAlignVertical: 'center',
-      alignSelf: 'center',
-    },
+    rootRow: { flexDirection: 'row', alignItems: 'center', minHeight: 66, paddingHorizontal: 14, paddingVertical: 12, gap: 14 },
+    rootRowIcon: { width: 38, height: 38, borderRadius: 12, alignItems: 'center', justifyContent: 'center', flexShrink: 0 },
+    rootRowCopy: { flex: 1, minWidth: 0, gap: 2 },
+    rootRowTitle: { color: C.text, fontFamily: Fonts.rounded, fontSize: 17, lineHeight: 22, fontWeight: '800', letterSpacing: -0.2 },
+    rootRowSummary: { color: C.textDim, fontSize: 13, lineHeight: 18 },
+    rootDivider: { height: StyleSheet.hairlineWidth, backgroundColor: C.border, marginLeft: 66 },
 
-
-    sectionMeta: { marginTop: 24, marginBottom: 10, gap: 4 },
-    sectionHeader: { color: C.textFaint, fontSize: 10, fontWeight: '700', letterSpacing: 2.5 },
-    sectionNote: { color: C.textDim, fontSize: 12, lineHeight: 17 },
+    sectionMeta: { marginTop: 26, marginBottom: 10, paddingHorizontal: 4, gap: 3 },
+    sectionHeader: { color: C.text, fontFamily: Fonts.rounded, fontSize: 19, lineHeight: 24, fontWeight: '800', letterSpacing: -0.3 },
+    sectionNote: { color: C.textDim, fontSize: 13, lineHeight: 18 },
 
     card: { backgroundColor: C.surface, borderRadius: 16, borderWidth: 1, borderColor: C.border, overflow: 'hidden' },
     adminSection: { marginTop: 2 },
@@ -2051,7 +1930,7 @@ function createStyles(C: AppColors) {
       gap: 5,
       backgroundColor: alpha(C.panel, '88'),
     },
-    adminCardTitle: { color: C.text, fontSize: 13, fontWeight: '800', letterSpacing: 1.1 },
+    adminCardTitle: { color: C.text, fontFamily: Fonts.rounded, fontSize: 16, fontWeight: '800', letterSpacing: -0.2 },
     adminCardNote: { color: C.textDim, fontSize: 12, lineHeight: 17 },
     manageBtn: { paddingHorizontal: 16, paddingVertical: 14, alignItems: 'center' },
     manageBtnText: { fontSize: 14, fontWeight: '600' },
@@ -2064,20 +1943,11 @@ function createStyles(C: AppColors) {
       backgroundColor: C.panel,
       overflow: 'hidden',
     },
-    dataRefreshHalo: {
-      position: 'absolute',
-      right: -48,
-      top: -54,
-      width: 150,
-      height: 150,
-      borderRadius: 999,
-      backgroundColor: alpha(C.primary, '13'),
-    },
     dataRefreshHeaderRow: { flexDirection: 'row', alignItems: 'flex-start', gap: 12 },
     dataRefreshCopy: { flex: 1, gap: 4 },
-    dataRefreshEyebrow: { color: C.textFaint, fontSize: 10, fontWeight: '800', letterSpacing: 1.8 },
-    dataRefreshTitle: { color: C.text, fontSize: 20, fontWeight: '800', letterSpacing: -0.4, fontFamily: DISPLAY },
-    dataRefreshNote: { color: C.textDim, fontSize: 12, lineHeight: 18 },
+    dataRefreshEyebrow: { color: C.textDim, fontSize: 13, fontWeight: '600' },
+    dataRefreshTitle: { color: C.text, fontFamily: Fonts.rounded, fontSize: 26, lineHeight: 31, fontWeight: '800', letterSpacing: -0.6 },
+    dataRefreshNote: { color: C.textDim, fontSize: 13, lineHeight: 18 },
     dataRefreshProgressBlock: { gap: 7 },
     dataRefreshProgressTrack: {
       height: 7,
@@ -2091,29 +1961,26 @@ function createStyles(C: AppColors) {
     },
     dataRefreshProgressText: { color: C.textFaint, fontSize: 11, lineHeight: 15, fontWeight: '600' },
     dataRefreshBadge: {
-      minWidth: 66,
-      minHeight: 42,
+      minWidth: 56,
+      minHeight: 36,
       borderRadius: 999,
-      borderWidth: 1,
       alignItems: 'center',
       justifyContent: 'center',
-      paddingHorizontal: 10,
+      paddingHorizontal: 14,
       gap: 3,
-      backgroundColor: alpha(C.surface, '74'),
     },
-    dataRefreshBadgeText: { fontSize: 11, fontWeight: '800', letterSpacing: 0.9, textTransform: 'uppercase' },
+    dataRefreshBadgeText: { fontFamily: Fonts.rounded, fontSize: 14, fontWeight: '800', fontVariant: ['tabular-nums'] },
     dataRefreshAllButton: {
       alignSelf: 'flex-start',
       flexDirection: 'row',
       alignItems: 'center',
       gap: 7,
-      borderWidth: 1,
       borderRadius: 999,
-      paddingHorizontal: 12,
-      paddingVertical: 8,
+      paddingHorizontal: 14,
+      paddingVertical: 9,
     },
     dataRefreshAllButtonDisabled: { opacity: 0.62 },
-    dataRefreshAllButtonText: { fontSize: 12, fontWeight: '800', letterSpacing: 0.4 },
+    dataRefreshAllButtonText: { fontSize: 14, fontWeight: '700' },
     dataRefreshMetaRow: { flexDirection: 'row', alignItems: 'center', gap: 6, flexWrap: 'wrap' },
     dataRefreshMetaText: { color: C.textFaint, fontSize: 11, fontWeight: '600' },
     dataRefreshMetaDot: { color: C.textFaint, fontSize: 11 },
@@ -2136,14 +2003,13 @@ function createStyles(C: AppColors) {
       width: 34,
       height: 34,
       borderRadius: 999,
-      borderWidth: 1,
       alignItems: 'center',
       justifyContent: 'center',
       flexShrink: 0,
     },
     dataRefreshPulseDot: { width: 8, height: 8, borderRadius: 999 },
     dataRefreshDatasetCopy: { flex: 1, minWidth: 0, gap: 2 },
-    dataRefreshDatasetTitle: { color: C.text, fontSize: 15, fontWeight: '700' },
+    dataRefreshDatasetTitle: { color: C.text, fontFamily: Fonts.rounded, fontSize: 16, fontWeight: '800', letterSpacing: -0.2 },
     dataRefreshDatasetNote: { color: C.textDim, fontSize: 12, lineHeight: 17 },
     dataRefreshAction: { alignItems: 'flex-end', gap: 3, flexShrink: 0 },
     dataRefreshActionCopy: { alignItems: 'flex-end', gap: 2, minWidth: 0 },
@@ -2154,18 +2020,17 @@ function createStyles(C: AppColors) {
       justifyContent: 'space-between',
       gap: 12,
     },
-    dataRefreshRequests: { fontSize: 10, fontWeight: '800', letterSpacing: 0.8, textTransform: 'uppercase' },
-    dataRefreshFreshness: { color: C.textFaint, fontSize: 10, lineHeight: 13, fontWeight: '600' },
+    dataRefreshRequests: { fontSize: 12, fontWeight: '700' },
+    dataRefreshFreshness: { color: C.textFaint, fontSize: 12, lineHeight: 16, fontWeight: '500' },
     dataRefreshActionText: { fontSize: 13, fontWeight: '800' },
     dataRefreshStatusPill: {
-      borderWidth: 1,
       borderRadius: 999,
-      paddingHorizontal: 9,
-      paddingVertical: 4,
+      paddingHorizontal: 12,
+      paddingVertical: 6,
       minWidth: 74,
       alignItems: 'center',
     },
-    dataRefreshStatusText: { fontSize: 12, fontWeight: '800' },
+    dataRefreshStatusText: { fontSize: 13, fontWeight: '700' },
     dataRefreshErrorRow: { paddingHorizontal: 16, paddingVertical: 12, backgroundColor: alpha(C.error, '08') },
     dataRefreshErrorText: { color: C.error, fontSize: 12, lineHeight: 17 },
     saveErrorBanner: { marginBottom: 12, borderColor: alpha(C.error, '40') },
@@ -2234,8 +2099,8 @@ function createStyles(C: AppColors) {
     infoValue: { color: C.text, fontSize: 14, fontWeight: '500' },
     infoValueWrap: { flex: 1, textAlign: 'right' },
     infoTags: { flexDirection: 'row', gap: 6 },
-    miniTag: { borderWidth: 1.5, borderRadius: 4, paddingHorizontal: 6, paddingVertical: 2 },
-    miniTagText: { fontSize: 12, fontWeight: '700' },
+    miniTag: { minWidth: 44, height: 26, borderRadius: 13, paddingHorizontal: 8, alignItems: 'center', justifyContent: 'center' },
+    miniTagText: { fontFamily: Fonts.rounded, fontSize: 14, fontWeight: '800', fontVariant: ['tabular-nums'] },
 
     queryConsoleCard: {
       position: 'relative',
@@ -2265,8 +2130,8 @@ function createStyles(C: AppColors) {
     },
     queryConsoleHeader: { gap: 14 },
     queryConsoleCopy: { gap: 6 },
-    queryConsoleEyebrow: { color: C.primary, fontSize: 10, fontWeight: '800', letterSpacing: 2.4 },
-    queryConsoleTitle: { color: C.text, fontSize: 28, fontWeight: '700', letterSpacing: -0.9 },
+    queryConsoleEyebrow: { color: C.primary, fontSize: 13, fontWeight: '700' },
+    queryConsoleTitle: { color: C.text, fontFamily: Fonts.rounded, fontSize: 26, lineHeight: 31, fontWeight: '800', letterSpacing: -0.6 },
     queryConsoleBody: { color: C.textDim, fontSize: 13, lineHeight: 19, maxWidth: 520 },
     queryClearButton: {
       alignSelf: 'flex-start',
@@ -2276,7 +2141,7 @@ function createStyles(C: AppColors) {
       paddingVertical: 8,
       backgroundColor: alpha(C.bg, '86'),
     },
-    queryClearButtonText: { fontSize: 12, fontWeight: '700', letterSpacing: 0.4 },
+    queryClearButtonText: { fontSize: 13, fontWeight: '700' },
     queryMetricRow: { flexDirection: 'row', gap: 10 },
     queryMetricTile: {
       flex: 1,
@@ -2288,8 +2153,8 @@ function createStyles(C: AppColors) {
       borderWidth: 1,
       borderColor: alpha(C.borderStrong, '26'),
     },
-    queryMetricValue: { color: C.text, fontSize: 24, fontWeight: '800', letterSpacing: -0.7, fontFamily: MONO },
-    queryMetricLabel: { color: C.textDim, fontSize: 11, lineHeight: 15, textTransform: 'uppercase' },
+    queryMetricValue: { color: C.text, fontFamily: Fonts.rounded, fontSize: 26, fontWeight: '800', letterSpacing: -0.6, fontVariant: ['tabular-nums'] },
+    queryMetricLabel: { color: C.textDim, fontSize: 12, lineHeight: 16 },
     queryListWrap: {
       backgroundColor: alpha(C.bg, '82'),
       borderRadius: 18,
@@ -2307,10 +2172,10 @@ function createStyles(C: AppColors) {
     queryRowTop: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: 12 },
     queryRowLead: { flexDirection: 'row', alignItems: 'baseline', gap: 8, flex: 1 },
     queryKind: { color: C.text, fontSize: 14, fontWeight: '700' },
-    queryAge: { color: C.textFaint, fontSize: 11, fontWeight: '600', textTransform: 'uppercase' },
+    queryAge: { color: C.textFaint, fontSize: 12, fontWeight: '500' },
     queryStatusChip: { borderRadius: 999, borderWidth: 1, paddingHorizontal: 10, paddingVertical: 5 },
-    queryStatusText: { fontSize: 11, fontWeight: '800', letterSpacing: 0.4, fontFamily: MONO },
-    queryEndpoint: { color: C.textDim, fontSize: 12, lineHeight: 17, fontFamily: MONO },
+    queryStatusText: { fontSize: 12, fontWeight: '700', fontVariant: ['tabular-nums'] },
+    queryEndpoint: { color: C.textDim, fontSize: 12, lineHeight: 17 },
     queryMetaRow: { flexDirection: 'row', alignItems: 'center', flexWrap: 'wrap', gap: 6 },
     queryMetaText: { color: C.textFaint, fontSize: 11, fontWeight: '500' },
     queryMetaSeparator: { color: C.textFaint, fontSize: 11 },
@@ -2318,8 +2183,8 @@ function createStyles(C: AppColors) {
     buildFooter: { alignItems: 'center', paddingTop: 32, paddingBottom: 12, gap: 10 },
     buildDivider: { width: 40, height: 1, backgroundColor: C.border, marginBottom: 6 },
     buildTapArea: { alignItems: 'center', gap: 2 },
-    buildAppName: { color: C.textDim, fontSize: 13, fontWeight: '600', letterSpacing: 0.5 },
-    buildVersion: { color: C.textFaint, fontSize: 11, fontFamily: MONO },
+    buildAppName: { color: C.textDim, fontFamily: Fonts.rounded, fontSize: 15, fontWeight: '800' },
+    buildVersion: { color: C.textFaint, fontSize: 12, fontVariant: ['tabular-nums'] },
     buildAuthor: { color: C.textFaint, fontSize: 11, marginTop: 2 },
     buildLink: { textDecorationLine: 'underline' },
   });

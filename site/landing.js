@@ -73,7 +73,7 @@
       const head = el('div', 'next-head',
         el('span', 'route-badge', dep.route),
         el('span', 'next-copy', el('b', '', msg('nextDeparture')), el('small', '', msg('route'))));
-      if (dep.live) head.append(pill(msg('liveSignal')));
+      if (dep.live) head.append(pill(msg('live')));
       const label = relative(dep.min);
       let hero, meta;
       if (dep.live) {

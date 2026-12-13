@@ -16,10 +16,11 @@ import {
 } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
-import { alpha, MaxContentWidth, type AppColors } from '@/constants/theme';
+import { alpha, Fonts, MaxContentWidth, type AppColors } from '@/constants/theme';
 import { useAppColors } from '@/hooks/use-app-colors';
 import { useI18n } from '@/hooks/use-i18n';
 import { useLocation } from '@/hooks/use-location';
+import { capitalize } from '@/i18n/capitalize';
 import { useTransitCopy } from '@/transit/copy';
 import {
   detailsQuery,
@@ -49,12 +50,10 @@ import {
   type TransitRoute,
 } from '@/transit/model';
 import type { TripEditorOptions } from '@/transit/trip-ui';
-import { routeColor, transitModeIcon, tripAccent, useFavoriteTitle } from '@/transit/ui';
+import { RouteTag, routeColor, transitModeIcon, tripAccent, useFavoriteTitle } from '@/transit/ui';
 import type { StopInfo } from '@/services/ttc';
 import { createThemedStyles } from '@/utils/themed-styles';
 
-const DISPLAY = Platform.select({ android: 'serif', ios: 'Georgia', default: 'serif' });
-const MONO = Platform.select({ android: 'monospace', ios: 'Menlo', default: 'monospace' });
 const NO_ROUTE: TransitRoute = { id: '', shortName: '', longName: '', mode: 'BUS' };
 const MAX_SUGGESTION_ROUTES = 10;
 
@@ -358,7 +357,7 @@ export function TripEditor({
             <StepDots step={step} accent={accent} />
           ) : null}
         </View>
-        <Text style={[styles.title, { fontFamily: DISPLAY }]}>{title}</Text>
+        <Text style={styles.title}>{title}</Text>
         {saveError ? (
           <View accessibilityRole="alert" style={styles.saveError}>
             <MaterialCommunityIcons name="alert-circle-outline" size={16} color={colors.error} />
@@ -439,11 +438,10 @@ export function TripEditor({
           <ScrollView
             keyboardShouldPersistTaps="handled"
             contentContainerStyle={[styles.scroll, { paddingBottom: 24 }]}>
-            <View style={[styles.hero, { borderColor: alpha(accent, '40') }]}>
-              <View style={[styles.heroBar, { backgroundColor: accent }]} />
+            <View style={styles.hero}>
               <View style={styles.heroContent}>
-                <Text style={[styles.heroTo, { color: accent, fontFamily: DISPLAY }]}>
-                  {t('directionTo').trim()}
+                <Text style={[styles.heroTo, { color: accent }]}>
+                  {capitalize(t('directionTo').trim())}
                 </Text>
                 <TextInput
                   value={draft.title}
@@ -451,12 +449,12 @@ export function TripEditor({
                   placeholder={tripTitle({ ...draft, title: '' })}
                   placeholderTextColor={colors.text}
                   accessibilityLabel={copy('tripName')}
-                  style={[styles.heroName, { fontFamily: DISPLAY }]}
+                  style={styles.heroName}
                   maxLength={40}
                 />
                 <View style={styles.heroBadges}>
                   {tripRoutes(draft).map(r => (
-                    <RouteBadge key={r.id} route={r} trip={draft} />
+                    <RouteTag key={r.id} route={r} trip={draft} />
                   ))}
                   <MaterialCommunityIcons name="pencil-outline" size={15} color={colors.textFaint} style={styles.heroPencil} />
                 </View>
@@ -467,7 +465,7 @@ export function TripEditor({
             <View style={styles.group}>
               {draftPatterns.map(p => (
                 <View key={patternKey(p)} style={styles.groupRow}>
-                  <RouteBadge route={p.route} trip={draft} />
+                  <RouteTag route={p.route} trip={draft} />
                   <View style={styles.rowCopy}>
                     <Text style={styles.rowTitle} numberOfLines={1}>
                       → {p.pattern.headsign}
@@ -505,7 +503,7 @@ export function TripEditor({
                       onPress={() => addSuggestion(p)}
                       style={({ pressed }) => [styles.suggestion, pressed && styles.pressed]}>
                       <MaterialCommunityIcons name="plus" size={16} color={colors.textDim} />
-                      <Text style={[styles.suggestionNumber, { fontFamily: MONO }]}>
+                      <Text style={styles.suggestionNumber}>
                         {p.route.shortName}
                       </Text>
                       <Text style={styles.suggestionText} numberOfLines={1}>
@@ -536,7 +534,7 @@ export function TripEditor({
                       <Text style={styles.rowTitle} numberOfLines={1}>
                         {localizedStopName(stop)}
                       </Text>
-                      <Text style={[styles.rowSub, { fontFamily: MONO }]} numberOfLines={1}>
+                      <Text style={[styles.rowSub, styles.nums]} numberOfLines={1}>
                         {served.map(b => b.route.shortName).join(' · ')}
                       </Text>
                     </View>
@@ -588,7 +586,7 @@ export function TripEditor({
           <View style={[styles.doneIcon, { backgroundColor: alpha(accent, '22') }]}>
             <MaterialCommunityIcons name="check" size={36} color={accent} />
           </View>
-          <Text style={[styles.doneTitle, { fontFamily: DISPLAY }]}>{copy('tripReturnPrompt')}</Text>
+          <Text style={styles.doneTitle}>{copy('tripReturnPrompt')}</Text>
           <Text style={styles.doneNote}>{copy('tripReturnNote')}</Text>
           <View style={styles.doneActions}>
             <PrimaryButton
@@ -680,7 +678,7 @@ function RouteStep({
       data={visible}
       keyExtractor={r => r.id}
       keyboardShouldPersistTaps="handled"
-      contentContainerStyle={[styles.scroll, { paddingBottom: bottomInset + 24 }]}
+      contentContainerStyle={[styles.scroll, styles.listScroll, { paddingBottom: bottomInset + 24 }]}
       ListHeaderComponent={
         <View style={styles.listHeader}>
           <SearchField
@@ -699,8 +697,14 @@ function RouteStep({
         </View>
       }
       ListEmptyComponent={<Text style={styles.empty}>{copy('noMatches')}</Text>}
-      renderItem={({ item }) => (
-        <RouteRow route={item} taken={taken.has(item.id)} onPress={() => onPick(item)} />
+      renderItem={({ item, index }) => (
+        <RouteRow
+          route={item}
+          taken={taken.has(item.id)}
+          first={index === 0}
+          last={index === visible.length - 1}
+          onPress={() => onPick(item)}
+        />
       )}
     />
   );
@@ -765,13 +769,13 @@ function StopStep({
       data={loading || failed ? [] : visible}
       keyExtractor={stop => stop.id}
       keyboardShouldPersistTaps="handled"
-      contentContainerStyle={[styles.scroll, { paddingBottom: bottomInset + 24 }]}
+      contentContainerStyle={[styles.scroll, styles.listScroll, { paddingBottom: bottomInset + 24 }]}
       ListHeaderComponent={
         <View style={styles.listHeader}>
           {patterns.length ? (
             <View style={styles.heroBadges}>
               {patterns.map(p => (
-                <RouteBadge key={patternKey(p)} route={p.route} trip={preview} />
+                <RouteTag key={patternKey(p)} route={p.route} trip={preview} />
               ))}
               <Text style={styles.rowSub} numberOfLines={1}>
                 → {patterns[0].pattern.headsign}
@@ -786,17 +790,21 @@ function StopStep({
             <>
               <SectionLabel label={copy('tripNearby')} />
               <View style={styles.group}>
-                {nearby.map(({ stop, meters }) => (
+                {nearby.map(({ stop, meters }, i) => (
                   <Pressable
                     key={stop.id}
                     accessibilityRole="button"
                     onPress={() => onPick(stop)}
-                    style={({ pressed }) => [styles.groupRow, pressed && styles.pressed]}>
+                    style={({ pressed }) => [
+                      styles.groupRow,
+                      i === nearby.length - 1 && styles.groupRowLast,
+                      pressed && styles.pressed,
+                    ]}>
                     <MaterialCommunityIcons name="crosshairs-gps" size={18} color={accent} />
                     <Text style={[styles.rowTitle, styles.rowCopy]} numberOfLines={1}>
                       {localizedStopName(stop)}
                     </Text>
-                    <Text style={[styles.rowSub, { fontFamily: MONO }]}>{formatDistance(meters)}</Text>
+                    <Text style={[styles.rowSub, styles.nums]}>{formatDistance(meters)}</Text>
                   </Pressable>
                 ))}
               </View>
@@ -826,7 +834,13 @@ function StopStep({
             accessibilityRole="button"
             disabled={isSaved}
             onPress={() => onPick(item)}
-            style={({ pressed }) => [styles.timelineRow, pressed && styles.pressed]}>
+            style={({ pressed }) => [
+              styles.listCard,
+              styles.timelineRow,
+              index === 0 && styles.listCardFirst,
+              index === visible.length - 1 && styles.listCardLast,
+              pressed && styles.pressed,
+            ]}>
             <View style={styles.timelineRail}>
               <View
                 style={[
@@ -855,7 +869,7 @@ function StopStep({
             {isSaved ? (
               <MaterialCommunityIcons name="check" size={18} color={accent} />
             ) : (
-              <Text style={[styles.timelineCode, { fontFamily: MONO }]}>
+              <Text style={styles.timelineCode}>
                 #{item.id.split(':')[1] ?? item.id}
               </Text>
             )}
@@ -867,25 +881,11 @@ function StopStep({
 }
 
 // ── Pieces ──────────────────────────────────────────────────────────────────
-function RouteBadge({ route, trip }: { route: TransitRoute; trip?: Favorite }) {
-  const styles = useStyles();
-  const colors = useAppColors();
-  const color = routeColor(route, colors, trip?.boardings.length ? trip : undefined);
-  return (
-    <View style={[styles.badge, { borderColor: color, backgroundColor: alpha(color, '1C') }]}>
-      {!isPlainBus(route) ? (
-        <MaterialCommunityIcons name={transitModeIcon(route)} size={13} color={color} />
-      ) : null}
-      <Text style={[styles.badgeText, { color, fontFamily: MONO }]}>{route.shortName}</Text>
-    </View>
-  );
-}
-
 function RouteLine({ route, trip }: { route: TransitRoute; trip: Favorite }) {
   const styles = useStyles();
   return (
     <View style={styles.routeLine}>
-      <RouteBadge route={route} trip={trip.boardings.length ? trip : undefined} />
+      <RouteTag route={route} trip={trip} />
       <Text style={styles.rowSub} numberOfLines={2}>
         {route.longName}
       </Text>
@@ -896,10 +896,14 @@ function RouteLine({ route, trip }: { route: TransitRoute; trip: Favorite }) {
 function RouteRow({
   route,
   taken,
+  first,
+  last,
   onPress,
 }: {
   route: TransitRoute;
   taken: boolean;
+  first: boolean;
+  last: boolean;
   onPress: () => void;
 }) {
   const styles = useStyles();
@@ -911,12 +915,19 @@ function RouteRow({
       accessibilityLabel={`${route.shortName} ${route.longName}`}
       disabled={taken}
       onPress={onPress}
-      style={({ pressed }) => [styles.routeRow, pressed && styles.pressed, taken && styles.taken]}>
+      style={({ pressed }) => [
+        styles.listCard,
+        styles.routeRow,
+        first ? styles.listCardFirst : styles.listCardDivider,
+        last && styles.listCardLast,
+        pressed && styles.pressed,
+        taken && styles.taken,
+      ]}>
       <View style={styles.routeNumberBox}>
         {!isPlainBus(route) ? (
           <MaterialCommunityIcons name={transitModeIcon(route)} size={16} color={colors.textDim} />
         ) : null}
-        <Text style={[styles.routeNumber, { fontFamily: MONO }]} numberOfLines={1} adjustsFontSizeToFit>
+        <Text style={styles.routeNumber} numberOfLines={1} adjustsFontSizeToFit>
           {route.shortName}
         </Text>
       </View>
@@ -964,16 +975,15 @@ function DirectionCard({
       onPress={onPress}
       style={({ pressed }) => [
         styles.directionCard,
-        { borderColor: alpha(accent, '45'), transform: [{ scale: pressed ? 0.985 : 1 }] },
+        { transform: [{ scale: pressed ? 0.985 : 1 }] },
         taken && styles.taken,
       ]}>
-      <View style={[styles.heroBar, { backgroundColor: accent }]} />
       <View style={styles.directionCopy}>
-        <Text style={[styles.heroTo, { color: accent, fontFamily: DISPLAY }]}>
-          {t('directionTo').trim()}
+        <Text style={[styles.heroTo, { color: accent }]}>
+          {capitalize(t('directionTo').trim())}
         </Text>
         <Text
-          style={[styles.directionName, { fontFamily: DISPLAY }]}
+          style={styles.directionName}
           numberOfLines={2}
           adjustsFontSizeToFit
           minimumFontScale={0.7}>
@@ -985,7 +995,7 @@ function DirectionCard({
           </Text>
         ) : null}
       </View>
-      <View style={[styles.arrow, { backgroundColor: alpha(accent, '22'), borderColor: alpha(accent, '55') }]}>
+      <View style={[styles.arrow, { backgroundColor: alpha(accent, '24') }]}>
         <MaterialCommunityIcons name={taken ? 'check' : 'arrow-right'} size={22} color={accent} />
       </View>
     </Pressable>
@@ -1051,7 +1061,7 @@ function AddRow({ label, accent, onPress }: { label: string; accent: string; onP
     <Pressable
       accessibilityRole="button"
       onPress={onPress}
-      style={({ pressed }) => [styles.groupRow, pressed && styles.pressed]}>
+      style={({ pressed }) => [styles.groupRow, styles.groupRowLast, pressed && styles.pressed]}>
       <View style={[styles.addIcon, { backgroundColor: alpha(accent, '22') }]}>
         <MaterialCommunityIcons name="plus" size={16} color={accent} />
       </View>
@@ -1145,7 +1155,14 @@ function createStyles(C: AppColors) {
       justifyContent: 'center',
     },
     pressed: { opacity: 0.6 },
-    title: { color: C.text, fontSize: 32, lineHeight: 42, fontWeight: '700' },
+    title: {
+      color: C.text,
+      fontFamily: Fonts.rounded,
+      fontSize: 32,
+      lineHeight: 42,
+      fontWeight: '800',
+      letterSpacing: -0.6,
+    },
     dots: { flexDirection: 'row', alignItems: 'center', gap: 6 },
     dot: { width: 7, height: 7, borderRadius: 4 },
     dotActive: { width: 22 },
@@ -1156,7 +1173,9 @@ function createStyles(C: AppColors) {
       paddingHorizontal: 20,
       gap: 12,
     },
-    listHeader: { gap: 12, marginBottom: 4 },
+    // The rows below the header join into one card, so no gap between them.
+    listScroll: { gap: 0 },
+    listHeader: { gap: 12, marginBottom: 16 },
     loader: { marginVertical: 32 },
     empty: { color: C.textDim, fontSize: 14, textAlign: 'center', paddingVertical: 32 },
     note: { color: C.textDim, fontSize: 14, lineHeight: 20 },
@@ -1166,18 +1185,14 @@ function createStyles(C: AppColors) {
       gap: 8,
       paddingHorizontal: 12,
       paddingVertical: 10,
-      borderRadius: 12,
-      borderWidth: 1,
-      borderColor: alpha(C.error, '40'),
-      backgroundColor: alpha(C.error, '10'),
+      borderRadius: 16,
+      backgroundColor: alpha(C.error, '14'),
     },
     saveErrorText: { flex: 1, color: C.error, fontSize: 13, lineHeight: 18 },
     search: {
       height: 50,
       borderRadius: 25,
-      borderWidth: 1,
-      borderColor: C.border,
-      backgroundColor: C.surface,
+      backgroundColor: C.surfaceHigh,
       flexDirection: 'row',
       alignItems: 'center',
       gap: 10,
@@ -1192,23 +1207,42 @@ function createStyles(C: AppColors) {
     },
     modes: { flexDirection: 'row', gap: 8, flexWrap: 'wrap' },
     chip: {
-      height: 34,
-      borderRadius: 17,
-      borderWidth: 1,
-      borderColor: C.border,
+      height: 36,
+      borderRadius: 18,
+      backgroundColor: C.surfaceHigh,
       paddingHorizontal: 14,
       justifyContent: 'center',
     },
-    chipSelected: { backgroundColor: C.text, borderColor: C.text },
-    chipText: { color: C.textDim, fontSize: 13, fontWeight: '700' },
+    chipSelected: { backgroundColor: C.text },
+    chipText: { color: C.textDim, fontSize: 14, fontWeight: '700' },
     chipTextSelected: { color: C.bg },
+    // Rows of a FlatList drawn as one rounded card.
+    listCard: {
+      backgroundColor: C.surface,
+      borderColor: C.border,
+      borderLeftWidth: 1,
+      borderRightWidth: 1,
+      paddingHorizontal: 14,
+    },
+    listCardFirst: {
+      borderTopWidth: 1,
+      borderTopLeftRadius: 22,
+      borderTopRightRadius: 22,
+      paddingTop: 6,
+    },
+    listCardLast: {
+      borderBottomWidth: 1,
+      borderBottomLeftRadius: 22,
+      borderBottomRightRadius: 22,
+      paddingBottom: 6,
+    },
+    listCardDivider: { borderTopWidth: 1 },
     routeRow: {
       flexDirection: 'row',
       alignItems: 'center',
       gap: 14,
-      paddingVertical: 12,
-      borderBottomWidth: 1,
-      borderBottomColor: C.border,
+      minHeight: 64,
+      paddingVertical: 10,
     },
     routeNumberBox: {
       width: 64,
@@ -1221,16 +1255,26 @@ function createStyles(C: AppColors) {
       gap: 3,
       paddingHorizontal: 6,
     },
-    routeNumber: { color: C.text, fontSize: 17, fontWeight: '800' },
+    routeNumber: {
+      color: C.text,
+      fontFamily: Fonts.rounded,
+      fontSize: 18,
+      lineHeight: 23,
+      fontWeight: '800',
+      letterSpacing: -0.3,
+      fontVariant: ['tabular-nums'],
+    },
     taken: { opacity: 0.45 },
     rowCopy: { flex: 1, minWidth: 0, gap: 2 },
     rowTitle: { color: C.text, fontSize: 16, lineHeight: 21, fontWeight: '700' },
     rowSub: { color: C.textDim, fontSize: 13, lineHeight: 18, flexShrink: 1 },
+    nums: { fontVariant: ['tabular-nums'] },
     routeLine: { flexDirection: 'row', alignItems: 'center', gap: 10, marginBottom: 4 },
     directionCard: {
       minHeight: 116,
-      borderRadius: 22,
+      borderRadius: 24,
       borderWidth: 1,
+      borderColor: C.border,
       backgroundColor: C.surface,
       flexDirection: 'row',
       alignItems: 'center',
@@ -1238,58 +1282,56 @@ function createStyles(C: AppColors) {
       paddingRight: 16,
     },
     directionCopy: { flex: 1, minWidth: 0, paddingVertical: 16, paddingLeft: 18, gap: 2 },
-    directionName: { color: C.text, fontSize: 30, lineHeight: 39, fontWeight: '700' },
+    directionName: {
+      color: C.text,
+      fontFamily: Fonts.rounded,
+      fontSize: 30,
+      lineHeight: 39,
+      fontWeight: '800',
+      letterSpacing: -0.6,
+    },
     arrow: {
       width: 44,
       height: 44,
       borderRadius: 22,
-      borderWidth: 1,
       alignItems: 'center',
       justifyContent: 'center',
     },
     hero: {
-      borderRadius: 22,
+      borderRadius: 24,
       borderWidth: 1,
+      borderColor: C.border,
       backgroundColor: C.surface,
       flexDirection: 'row',
       overflow: 'hidden',
     },
-    heroBar: { width: 4, alignSelf: 'stretch' },
     heroContent: { flex: 1, paddingHorizontal: 18, paddingVertical: 16, gap: 2 },
-    heroTo: { fontSize: 20, lineHeight: 26, fontStyle: 'italic' },
+    heroTo: { fontSize: 15, lineHeight: 20, fontWeight: '700' },
     heroName: {
       color: C.text,
-      fontSize: 34,
-      lineHeight: 44,
-      fontWeight: '700',
+      fontFamily: Fonts.rounded,
+      fontSize: 32,
+      lineHeight: 42,
+      fontWeight: '800',
+      letterSpacing: -0.6,
       padding: 0,
       margin: 0,
       ...(Platform.OS === 'web' ? { outlineStyle: 'none' as never } : null),
     },
     heroBadges: { flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', gap: 6, marginTop: 6 },
     heroPencil: { marginLeft: 'auto' },
-    badge: {
-      height: 26,
-      borderRadius: 13,
-      borderWidth: 1,
-      paddingHorizontal: 9,
-      flexDirection: 'row',
-      alignItems: 'center',
-      gap: 3,
-    },
-    badgeText: { fontSize: 13, fontWeight: '900' },
     sectionLabel: {
-      color: C.textFaint,
-      fontSize: 11,
-      lineHeight: 14,
-      fontWeight: '900',
-      letterSpacing: 0.9,
-      textTransform: 'uppercase',
+      color: C.text,
+      fontFamily: Fonts.rounded,
+      fontSize: 17,
+      lineHeight: 22,
+      fontWeight: '800',
+      letterSpacing: -0.2,
       marginTop: 10,
       marginLeft: 4,
     },
     group: {
-      borderRadius: 18,
+      borderRadius: 22,
       borderWidth: 1,
       borderColor: C.border,
       backgroundColor: C.surface,
@@ -1302,9 +1344,10 @@ function createStyles(C: AppColors) {
       gap: 12,
       paddingHorizontal: 14,
       paddingVertical: 10,
-      borderBottomWidth: StyleSheet.hairlineWidth,
+      borderBottomWidth: 1,
       borderBottomColor: C.border,
     },
+    groupRowLast: { borderBottomWidth: 0 },
     addIcon: {
       width: 26,
       height: 26,
@@ -1333,22 +1376,25 @@ function createStyles(C: AppColors) {
     suggestion: {
       height: 38,
       borderRadius: 19,
-      borderWidth: 1,
-      borderStyle: 'dashed',
-      borderColor: C.borderStrong,
+      backgroundColor: C.surfaceHigh,
       paddingHorizontal: 12,
       flexDirection: 'row',
       alignItems: 'center',
       gap: 6,
       maxWidth: '100%',
     },
-    suggestionNumber: { color: C.text, fontSize: 14, fontWeight: '900' },
+    suggestionNumber: {
+      color: C.text,
+      fontFamily: Fonts.rounded,
+      fontSize: 15,
+      fontWeight: '800',
+      fontVariant: ['tabular-nums'],
+    },
     suggestionText: { color: C.textDim, fontSize: 13, flexShrink: 1 },
     locate: {
       height: 44,
       borderRadius: 22,
-      borderWidth: 1,
-      borderColor: C.border,
+      backgroundColor: C.surfaceHigh,
       flexDirection: 'row',
       alignItems: 'center',
       alignSelf: 'flex-start',
@@ -1365,7 +1411,7 @@ function createStyles(C: AppColors) {
     timelineDotEdge: { width: 16, height: 16, borderRadius: 8 },
     timelineName: { flex: 1, color: C.text, fontSize: 15, lineHeight: 20, fontWeight: '600' },
     timelineSaved: { color: C.textDim },
-    timelineCode: { color: C.textFaint, fontSize: 11, fontWeight: '700' },
+    timelineCode: { color: C.textFaint, fontSize: 12, fontWeight: '600', fontVariant: ['tabular-nums'] },
     footer: {
       width: '100%',
       maxWidth: MaxContentWidth,
@@ -1385,7 +1431,7 @@ function createStyles(C: AppColors) {
       gap: 8,
       alignSelf: 'stretch',
     },
-    primaryText: { fontSize: 16, fontWeight: '900' },
+    primaryText: { fontSize: 16, fontWeight: '800' },
     secondaryButton: {
       height: 46,
       borderRadius: 23,
@@ -1424,7 +1470,15 @@ function createStyles(C: AppColors) {
       justifyContent: 'center',
       marginBottom: 8,
     },
-    doneTitle: { color: C.text, fontSize: 26, lineHeight: 34, fontWeight: '700', textAlign: 'center' },
+    doneTitle: {
+      color: C.text,
+      fontFamily: Fonts.rounded,
+      fontSize: 26,
+      lineHeight: 34,
+      fontWeight: '800',
+      letterSpacing: -0.5,
+      textAlign: 'center',
+    },
     doneNote: { color: C.textDim, fontSize: 15, lineHeight: 21, textAlign: 'center' },
     doneActions: { alignSelf: 'stretch', gap: 6, marginTop: 18 },
   });

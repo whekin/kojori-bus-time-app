@@ -19,7 +19,7 @@
       android:layout_width="0dp"
       android:layout_height="match_parent"
       android:layout_weight="1"
-      android:background="@drawable/widget_direction_active_380"
+      android:background="@drawable/widget_pill_0"
       android:gravity="center"
       android:orientation="horizontal"
       android:paddingHorizontal="4dp">
@@ -106,10 +106,10 @@
       android:paddingHorizontal="8dp"
       android:paddingVertical="5dp"
       android:text="316"
-      android:textColor="@color/widget_teal"
+      android:textColor="@color/widget_route_1"
       android:textSize="13sp"
       android:textStyle="bold"
-      android:fontFamily="monospace" />
+      android:fontFamily="sans-serif-medium" />
 
     <TextView
       android:layout_marginStart="10dp"
@@ -121,8 +121,9 @@
       android:textColor="@color/widget_text"
       android:textSize="18sp"
       android:textStyle="bold"
-      android:fontFamily="monospace"
-      android:letterSpacing="0.04" />
+      android:fontFamily="sans-serif-medium"
+      android:fontFeatureSettings="tnum"
+      android:letterSpacing="-0.01" />
   </LinearLayout>
 
   <ImageView
@@ -149,10 +150,10 @@
       android:paddingHorizontal="8dp"
       android:paddingVertical="5dp"
       android:text="380"
-      android:textColor="@color/widget_amber"
+      android:textColor="@color/widget_route_0"
       android:textSize="13sp"
       android:textStyle="bold"
-      android:fontFamily="monospace" />
+      android:fontFamily="sans-serif-medium" />
 
     <TextView
       android:layout_marginStart="10dp"
@@ -164,8 +165,9 @@
       android:textColor="@color/widget_text"
       android:textSize="18sp"
       android:textStyle="bold"
-      android:fontFamily="monospace"
-      android:letterSpacing="0.04" />
+      android:fontFamily="sans-serif-medium"
+      android:fontFeatureSettings="tnum"
+      android:letterSpacing="-0.01" />
   </LinearLayout>
 
   <ImageView
@@ -192,10 +194,10 @@
       android:paddingHorizontal="8dp"
       android:paddingVertical="5dp"
       android:text="316"
-      android:textColor="@color/widget_teal"
+      android:textColor="@color/widget_route_1"
       android:textSize="13sp"
       android:textStyle="bold"
-      android:fontFamily="monospace" />
+      android:fontFamily="sans-serif-medium" />
 
     <TextView
       android:layout_marginStart="10dp"
@@ -207,8 +209,9 @@
       android:textColor="@color/widget_text"
       android:textSize="18sp"
       android:textStyle="bold"
-      android:fontFamily="monospace"
-      android:letterSpacing="0.04" />
+      android:fontFamily="sans-serif-medium"
+      android:fontFeatureSettings="tnum"
+      android:letterSpacing="-0.01" />
   </LinearLayout>
 
   <ImageView
@@ -235,10 +238,10 @@
       android:paddingHorizontal="8dp"
       android:paddingVertical="5dp"
       android:text="380"
-      android:textColor="@color/widget_amber"
+      android:textColor="@color/widget_route_0"
       android:textSize="13sp"
       android:textStyle="bold"
-      android:fontFamily="monospace" />
+      android:fontFamily="sans-serif-medium" />
 
     <TextView
       android:layout_marginStart="10dp"
@@ -250,8 +253,9 @@
       android:textColor="@color/widget_text"
       android:textSize="18sp"
       android:textStyle="bold"
-      android:fontFamily="monospace"
-      android:letterSpacing="0.04" />
+      android:fontFamily="sans-serif-medium"
+      android:fontFeatureSettings="tnum"
+      android:letterSpacing="-0.01" />
   </LinearLayout>
 
   <ImageView
@@ -278,10 +282,10 @@
       android:paddingHorizontal="8dp"
       android:paddingVertical="5dp"
       android:text="316"
-      android:textColor="@color/widget_teal"
+      android:textColor="@color/widget_route_1"
       android:textSize="13sp"
       android:textStyle="bold"
-      android:fontFamily="monospace" />
+      android:fontFamily="sans-serif-medium" />
 
     <TextView
       android:layout_marginStart="10dp"
@@ -293,8 +297,9 @@
       android:textColor="@color/widget_text"
       android:textSize="18sp"
       android:textStyle="bold"
-      android:fontFamily="monospace"
-      android:letterSpacing="0.04" />
+      android:fontFamily="sans-serif-medium"
+      android:fontFeatureSettings="tnum"
+      android:letterSpacing="-0.01" />
   </LinearLayout>
 
 </LinearLayout>

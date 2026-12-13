@@ -3,7 +3,6 @@ import { useQueries } from "@tanstack/react-query";
 import React, { useEffect, useState } from "react";
 import {
   ActivityIndicator,
-  Platform,
   Pressable,
   ScrollView,
   StyleSheet,
@@ -13,6 +12,8 @@ import {
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 
 import { StopSelector } from "@/components/stop-selector";
+import { TripHeader } from "@/components/trip-header";
+import { TtcStatusButton } from "@/components/ttc-status-button";
 import {
   boardingRoutes,
   dateLocale,
@@ -22,9 +23,9 @@ import {
   type PeriodsByPattern,
   type TimetableRow,
 } from "@/components/timetable-rows";
-import { alpha, type AppColors } from "@/constants/theme";
-import { useBottomTabInset } from "@/hooks/use-layout";
-import { useAppColors } from "@/hooks/use-app-colors";
+import { alpha, Fonts, type AppColors } from "@/constants/theme";
+import { useBottomTabInset, useMapBeside } from "@/hooks/use-layout";
+import { useAppColors, useResolvedAppThemeMode } from "@/hooks/use-app-colors";
 import { useClosestTripStop } from "@/hooks/use-closest-stop";
 import { useI18n } from "@/hooks/use-i18n";
 import { useStopNames } from "@/hooks/use-stop-names";
@@ -41,17 +42,18 @@ import {
   tripPatterns,
   tripStopId,
   tripStops,
-  type TransitRoute,
 } from "@/transit/model";
-import { routeColor, tripAccent } from "@/transit/ui";
+import { RouteTag, routeColor, tripAccent } from "@/transit/ui";
+import { SCENE_INK, sceneLookFor } from "@/scene/scene-look";
+import { tripInScene } from "@/scene/scene-trip";
+import { StopStill } from "@/scene/stop-still";
 import { useTripUi } from "@/transit/trip-ui";
 import { createThemedStyles } from "@/utils/themed-styles";
 
-const MONO = Platform.select({
-  android: "monospace",
-  ios: "Menlo",
-  default: "monospace",
-});
+/** The picture of the boarding stop under the trip's header, below the safe area. */
+const STILL_HEIGHT = 176;
+/** How far the sheet under the picture climbs over it, so its corners can be round. */
+const SHEET_OVERLAP = 26;
 
 const MINUTE_MS = 60_000;
 
@@ -103,20 +105,6 @@ function formatRelativeTimeHint(
     : formatRelativeDuration("future", "hour", hours);
 }
 
-function RouteTag({ route, color }: { route: TransitRoute; color: string }) {
-  const styles = useTimetableStyles();
-  return (
-    <View style={[styles.busTag, { borderColor: color }]}>
-      <Text
-        style={[styles.busTagText, { color, fontFamily: MONO }]}
-        numberOfLines={1}
-      >
-        {route.shortName}
-      </Text>
-    </View>
-  );
-}
-
 function MinuteChip({
   row,
   color,
@@ -141,17 +129,18 @@ function MinuteChip({
       accessibilityLabel={accessibilityLabel}
       style={[
         styles.minuteChip,
-        { borderBottomColor: color, backgroundColor: alpha(color, next ? "FF" : "1F") },
+        { backgroundColor: alpha(color, next ? "FF" : "1C") },
         past && styles.minuteChipPast,
       ]}
     >
-      <Text style={[styles.minuteText, { color: next ? ink : colors.text, fontFamily: MONO }]}>
+      <Text style={[styles.minuteText, { color: next ? ink : colors.text }]} maxFontSizeMultiplier={1.4}>
         :{String(row.minsFromMidnight % 60).padStart(2, "0")}
       </Text>
       {showRoute ? (
         <Text
-          style={[styles.minuteRouteText, { color: next ? ink : alpha(color, "DD"), fontFamily: MONO }]}
+          style={[styles.minuteRouteText, { color: next ? ink : color }]}
           numberOfLines={1}
+          maxFontSizeMultiplier={1.4}
         >
           {row.boarding.route.shortName}
         </Text>
@@ -183,27 +172,24 @@ function Chip({
       accessibilityLabel={accessibilityLabel ?? label}
       accessibilityState={{ selected }}
       hitSlop={8}
-      style={[
+      style={({ pressed }) => [
         styles.filterChip,
-        selected && {
-          borderColor: color,
-          backgroundColor: alpha(color, "14"),
-        },
+        selected && { backgroundColor: color },
+        pressed && !selected && { backgroundColor: colors.surfaceRaised },
       ]}
       onPress={onPress}
     >
       {icon ? (
         <MaterialCommunityIcons
           name={icon}
-          size={14}
-          color={selected ? color : colors.textDim}
+          size={16}
+          color={selected ? colors.bg : colors.textDim}
         />
       ) : null}
       <Text
-        style={[
-          styles.filterChipText,
-          selected && { color, fontWeight: "600" },
-        ]}
+        style={[styles.filterChipText, selected && { color: colors.bg }]}
+        numberOfLines={1}
+        maxFontSizeMultiplier={1.4}
       >
         {label}
       </Text>
@@ -238,14 +224,11 @@ function NoTrip() {
         style={({ pressed }) => [
           styles.filterChip,
           styles.noTripButton,
-          {
-            borderColor: colors.primary,
-            backgroundColor: alpha(colors.primary, pressed ? "26" : "14"),
-          },
+          { backgroundColor: colors.primary, opacity: pressed ? 0.85 : 1 },
         ]}
       >
-        <MaterialCommunityIcons name="plus" size={16} color={colors.primary} />
-        <Text style={[styles.filterChipText, { color: colors.primary, fontWeight: "600" }]}>
+        <MaterialCommunityIcons name="plus" size={18} color={colors.bg} />
+        <Text style={[styles.filterChipText, { color: colors.bg }]}>
           {copy("addTrip")}
         </Text>
       </Pressable>
@@ -272,6 +255,8 @@ export default function TimetableScreen({
   const [pickerOpen, setPickerOpen] = useState(false);
   const [showEarlier, setShowEarlier] = useState(false);
   const now = useMinuteClock(isActive);
+  const look = sceneLookFor(useResolvedAppThemeMode());
+  const mapBeside = useMapBeside();
 
   const stops = (trip ? tripStops(trip) : []).map((stop) => ({
     ...stop,
@@ -361,8 +346,12 @@ export default function TimetableScreen({
     setPickedDate(next === today ? null : next);
   }
 
+  // On a phone the stop is a place, as on Departures; beside the live map, or off the picture, the selector stays.
+  const still = tripInScene(trip) && !mapBeside;
+  const activeStop = stops.find((stop) => stop.id === stopId);
+
   return (
-    <View style={[styles.screen, { paddingTop: insets.top }]}>
+    <View style={[styles.screen, { paddingTop: still ? 0 : insets.top }]}>
       <ScrollView
         showsVerticalScrollIndicator={false}
         contentContainerStyle={[
@@ -371,6 +360,32 @@ export default function TimetableScreen({
         ]}
       >
           <View>
+            {still ? (
+              <>
+                <View style={styles.stillWrap}>
+                  <StopStill trip={trip} height={insets.top + STILL_HEIGHT} covered={SHEET_OVERLAP} />
+                  <TripHeader sky={SCENE_INK[look].sky} ink={SCENE_INK[look].ink} top={insets.top} actions={<TtcStatusButton large />} />
+                </View>
+                <View style={styles.stopSheet}>
+                  <Text style={styles.stopName} numberOfLines={2}>{activeStop?.label}</Text>
+                  <Text style={styles.stopNote} numberOfLines={1}>{t("stopTimetable")}</Text>
+                  {stops.length > 1 ? (
+                    <ScrollView horizontal showsHorizontalScrollIndicator={false} style={styles.stopChipsScroll} contentContainerStyle={styles.stopChips}>
+                      {stops.map((stop) => (
+                        <Chip
+                          key={stop.id}
+                          label={stop.label}
+                          icon={stop.id === closestStopId ? "crosshairs-gps" : undefined}
+                          selected={stop.id === stopId}
+                          color={colors.text}
+                          onPress={() => setStop(trip.id, stop.id)}
+                        />
+                      ))}
+                    </ScrollView>
+                  ) : null}
+                </View>
+              </>
+            ) : (
             <View style={styles.stopSelectorWrap}>
               <StopSelector
                 stops={stops}
@@ -386,18 +401,19 @@ export default function TimetableScreen({
                 label={t("stopTimetable")}
               />
             </View>
+            )}
 
             <View style={styles.filterRow}>
               <Chip
                 label={copy("today")}
                 selected={date === today}
-                color={accentColor}
+                color={colors.text}
                 onPress={() => selectDate(today)}
               />
               <Chip
                 label={copy("tomorrow")}
                 selected={date === tomorrow}
-                color={accentColor}
+                color={colors.text}
                 onPress={() => selectDate(tomorrow)}
               />
               <Chip
@@ -423,7 +439,7 @@ export default function TimetableScreen({
                     : copy("otherDate")
                 }
                 selected={customDate}
-                color={accentColor}
+                color={colors.text}
                 onPress={() => setPickerOpen(true)}
               />
             </View>
@@ -471,7 +487,7 @@ export default function TimetableScreen({
                 <Chip
                   label={allLabel}
                   selected={filter === null}
-                  color={accentColor}
+                  color={colors.text}
                   onPress={() => setRouteFilter(null)}
                 />
                 {routes.map((route) => (
@@ -490,15 +506,12 @@ export default function TimetableScreen({
           </View>
 
         {nextRow && nextHint ? (
-          <View style={[styles.nextRow, { borderColor: alpha(accentColor, "55"), backgroundColor: alpha(accentColor, "0D") }]}>
-            <RouteTag
-              route={nextRow.boarding.route}
-              color={routeColor(nextRow.boarding.route, colors, trip)}
-            />
-            <Text style={[styles.timeText, { fontFamily: MONO }]} numberOfLines={1}>
+          <View style={styles.nextRow}>
+            <RouteTag route={nextRow.boarding.route} trip={trip} />
+            <Text style={styles.timeText} numberOfLines={1} maxFontSizeMultiplier={1.3}>
               {transitTime(nextRow.epochMs)}
             </Text>
-            <Text style={[styles.relativeText, { color: accentColor }]} numberOfLines={2}>
+            <Text style={styles.relativeText} numberOfLines={2} maxFontSizeMultiplier={1.4}>
               {transitDate(nextRow.epochMs) !== date
                 ? `${copy("tomorrow")} · ${nextHint}`
                 : nextHint}
@@ -536,8 +549,7 @@ export default function TimetableScreen({
                 <Text
                   style={[
                     styles.hourText,
-                    { fontFamily: MONO },
-                    nextRow && hour.data.includes(nextRow) && { color: accentColor },
+                    nextRow && hour.data.includes(nextRow) && { color: routeColor(nextRow.boarding.route, colors, trip) },
                     hour.data.every(isPast) && styles.hourTextPast,
                   ]}
                 >
@@ -595,6 +607,20 @@ function createStyles(C: AppColors) {
   return StyleSheet.create({
     screen: { flex: 1, backgroundColor: C.bg },
     stopSelectorWrap: { paddingTop: 12 },
+    stillWrap: { marginHorizontal: -20 },
+    stopSheet: {
+      marginTop: -SHEET_OVERLAP,
+      marginHorizontal: -20,
+      paddingTop: 18,
+      paddingHorizontal: 22,
+      borderTopLeftRadius: SHEET_OVERLAP,
+      borderTopRightRadius: SHEET_OVERLAP,
+      backgroundColor: C.bg,
+    },
+    stopName: { color: C.text, fontSize: 19, lineHeight: 24, fontWeight: "800", letterSpacing: -0.2 },
+    stopNote: { color: C.textDim, fontSize: 13, lineHeight: 18, fontWeight: "600" },
+    stopChipsScroll: { marginHorizontal: -22, marginTop: 12 },
+    stopChips: { gap: 8, paddingHorizontal: 22 },
 
     filterRow: {
       flexDirection: "row",
@@ -606,14 +632,13 @@ function createStyles(C: AppColors) {
       flexDirection: "row",
       alignItems: "center",
       gap: 6,
-      paddingHorizontal: 15,
-      paddingVertical: 6,
-      borderRadius: 100,
-      backgroundColor: C.surface,
-      borderWidth: 1,
-      borderColor: C.border,
+      minHeight: 36,
+      maxWidth: 260,
+      paddingHorizontal: 14,
+      borderRadius: 18,
+      backgroundColor: C.surfaceHigh,
     },
-    filterChipText: { color: C.textDim, fontSize: 13, fontWeight: "500" },
+    filterChipText: { flexShrink: 1, color: C.textDim, fontSize: 14, lineHeight: 18, fontWeight: "700" },
 
     statusRow: {
       flexDirection: "row",
@@ -625,8 +650,9 @@ function createStyles(C: AppColors) {
     statusText: {
       flexShrink: 1,
       color: C.textFaint,
-      fontSize: 12,
-      lineHeight: 16,
+      fontSize: 12.5,
+      lineHeight: 17,
+      fontWeight: "600",
     },
     headerSpacer: { height: 6 },
 
@@ -643,7 +669,7 @@ function createStyles(C: AppColors) {
       textAlign: "center",
       maxWidth: 320,
     },
-    noTripButton: { paddingHorizontal: 18, paddingVertical: 9 },
+    noTripButton: { minHeight: 44, paddingHorizontal: 18, borderRadius: 22 },
 
     loadingCenter: {
       flex: 1,
@@ -652,17 +678,19 @@ function createStyles(C: AppColors) {
       paddingVertical: 32,
     },
     emptyState: { paddingVertical: 32, alignItems: "center" },
-    emptyText: { color: C.textDim, fontSize: 14, textAlign: "center" },
+    emptyText: { color: C.textDim, fontSize: 15, lineHeight: 21, fontWeight: "600", textAlign: "center" },
 
     listContent: { paddingHorizontal: 20 },
     nextRow: {
       flexDirection: "row",
       alignItems: "center",
-      gap: 14,
-      paddingHorizontal: 20,
-      paddingVertical: 13,
+      gap: 12,
+      paddingHorizontal: 16,
+      paddingVertical: 12,
       borderWidth: 1,
-      borderRadius: 18,
+      borderColor: C.border,
+      borderRadius: 20,
+      backgroundColor: C.surface,
       marginTop: 8,
     },
     earlierRow: {
@@ -673,78 +701,66 @@ function createStyles(C: AppColors) {
       paddingHorizontal: 4,
       marginTop: 4,
     },
-    earlierText: { color: C.textDim, fontSize: 13, fontWeight: "500" },
+    earlierText: { color: C.textDim, fontSize: 14, fontWeight: "700" },
     grid: {
       backgroundColor: C.surface,
       borderWidth: 1,
       borderColor: C.border,
-      borderRadius: 18,
+      borderRadius: 20,
       paddingHorizontal: 16,
       marginTop: 8,
     },
     hourRow: {
       flexDirection: "row",
       alignItems: "flex-start",
-      gap: 14,
+      gap: 12,
       paddingVertical: 12,
     },
     hourRowDivider: { borderTopWidth: 1, borderTopColor: C.border },
     hourText: {
-      width: 34,
+      width: 36,
       color: C.text,
+      fontFamily: Fonts.rounded,
       fontSize: 22,
-      lineHeight: 34,
-      fontWeight: "600",
-      letterSpacing: -0.3,
+      lineHeight: 36,
+      fontWeight: "800",
+      letterSpacing: -0.4,
+      fontVariant: ["tabular-nums"],
     },
     hourTextPast: { color: C.textFaint },
     minutes: { flex: 1, flexDirection: "row", flexWrap: "wrap", gap: 8 },
     minuteChip: {
-      minWidth: 46,
-      height: 34,
+      minWidth: 48,
+      minHeight: 36,
       flexDirection: "row",
       alignItems: "baseline",
       justifyContent: "center",
       gap: 4,
-      paddingHorizontal: 8,
-      paddingTop: 7,
-      borderBottomWidth: 2.5,
-      borderRadius: 8,
+      paddingHorizontal: 9,
+      paddingTop: 8,
+      paddingBottom: 6,
+      borderRadius: 12,
     },
     minuteChipPast: { opacity: 0.38 },
-    minuteText: { fontSize: 15, lineHeight: 18, fontWeight: "700", letterSpacing: 0.2 },
-    minuteRouteText: {
-      fontSize: 10,
-      lineHeight: 12,
-      fontWeight: "800",
-      letterSpacing: 0.3,
-    },
+    minuteText: { fontFamily: Fonts.rounded, fontSize: 16, lineHeight: 20, fontWeight: "800", fontVariant: ["tabular-nums"] },
+    minuteRouteText: { fontSize: 11, lineHeight: 13, fontWeight: "800" },
     timeText: {
       color: C.text,
-      fontSize: 22,
-      fontWeight: "600",
-      letterSpacing: -0.3,
+      fontFamily: Fonts.rounded,
+      fontSize: 30,
+      lineHeight: 36,
+      fontWeight: "800",
+      letterSpacing: -0.6,
+      fontVariant: ["tabular-nums"],
     },
     relativeText: {
-      color: C.textDim,
-      fontSize: 13,
-      lineHeight: 17,
-      fontWeight: "500",
-      letterSpacing: 0.1,
-      textAlign: "right",
       flex: 1,
+      color: C.text,
+      fontSize: 15,
+      lineHeight: 20,
+      fontWeight: "700",
+      textAlign: "right",
     },
-
-    busTag: {
-      borderWidth: 1.5,
-      borderRadius: 6,
-      paddingHorizontal: 8,
-      paddingVertical: 4,
-      minWidth: 46,
-      maxWidth: 92,
-      alignItems: "center",
-    },
-    busTagText: { fontSize: 14, fontWeight: "700", letterSpacing: 0.5 },
   });
 }
 

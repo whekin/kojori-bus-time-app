@@ -344,6 +344,24 @@ function routeAccentIndex(route: RouteKind) {
  * so a trip never shows two of its first four routes in the same colour; outside
  * a trip they hash to an accent.
  */
+/**
+ * Which accent a trip is drawn in. Kojori trips keep the original ones (380's towards
+ * Kojori, 316's towards Tbilisi); others take their first route's.
+ */
+export function tripAccentIndex(favorite: Favorite | undefined) {
+  const kojori = favorite?.boardings.find(
+    (b) => b.route.id === "1:R97505" || b.route.id === "1:R98445",
+  );
+  if (kojori) {
+    const toKojori =
+      kojori.pattern.patternSuffix ===
+      (kojori.route.id === "1:R97505" ? "0:01" : "1:01");
+    return toKojori ? 0 : 1;
+  }
+  const first = favorite?.boardings[0]?.route;
+  return first ? tripRouteAccentIndex(first, favorite) : 0;
+}
+
 export function tripRouteAccentIndex(route: RouteKind, favorite?: Favorite) {
   if (!favorite || route.id in BRAND_ACCENTS) return routeAccentIndex(route);
   const routes = tripRoutes(favorite);

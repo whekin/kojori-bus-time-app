@@ -1,6 +1,6 @@
 # The illustrated map (scene)
 
-A slanted picture of Tbilisi and the hills around it, as far as TTC has stops (Mtskheta, Lilo, Kumisi, Kiketi), baked into image tiles. Live things (route lines, signs, buses, the rider) are drawn on top by the app. It fills the boarding stop on Departures (`StopScene`), the whole Map tab (`TripScene`) and, as a still, the top of each trip card on the start screen (`StopStill`, made with `SceneStill` in `scene-map.tsx`: no camera, only the sharp level and the one inside the app under it).
+A slanted picture of Tbilisi and the hills around it, as far as TTC has stops (Mtskheta, Lilo, Kumisi, Kiketi), baked into image tiles. Live things (route lines, signs, buses, the rider) are drawn on top by the app. It fills the boarding stop on Departures (`StopScene`), the whole Map tab (`TripScene`) and, as a still, the top of each trip card on the start screen and of the Timetable (`StopStill`, made with `SceneStill` in `scene-map.tsx`: no camera, only the sharp level and the one inside the app under it).
 
 ## Pieces
 

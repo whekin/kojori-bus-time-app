@@ -25,7 +25,7 @@
       android:textColor="@color/widget_text"
       android:textSize="13sp"
       android:textStyle="bold"
-      android:fontFamily="monospace" />
+      android:fontFamily="sans-serif-medium" />
 
     <TextView
       android:id="@+id/item_spacer"
@@ -54,8 +54,9 @@
       android:textColor="@color/widget_text"
       android:textSize="18sp"
       android:textStyle="bold"
-      android:fontFamily="monospace"
-      android:letterSpacing="0.04" />
+      android:fontFamily="sans-serif-medium"
+      android:fontFeatureSettings="tnum"
+      android:letterSpacing="-0.01" />
   </LinearLayout>
 
   <TextView
@@ -67,7 +68,7 @@
     android:paddingEnd="2dp"
     android:paddingBottom="3dp"
     android:text="@string/widget_last_today"
-    android:textColor="@color/widget_amber"
+    android:textColor="@color/widget_route_0"
     android:textSize="9sp"
     android:textStyle="bold"
     android:visibility="gone" />

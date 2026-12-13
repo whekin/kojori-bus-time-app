@@ -7,13 +7,10 @@ import android.appwidget.AppWidgetProvider
 import android.content.ComponentName
 import android.content.Context
 import android.content.Intent
-import android.content.res.ColorStateList
 import android.net.Uri
-import android.os.Build
 import android.os.SystemClock
 import android.view.View
 import android.widget.RemoteViews
-import androidx.core.content.ContextCompat
 import org.json.JSONObject
 
 open class KojoriBusWidgetProvider : AppWidgetProvider() {
@@ -191,13 +188,9 @@ open class KojoriBusWidgetProvider : AppWidgetProvider() {
       }
 
       views.setTextViewText(R.id.widget_message, displayMessage)
-      views.setTextColor(
-        R.id.widget_message,
-        if (snapshot.optString("status") == "error") {
-          ContextCompat.getColor(context, R.color.widget_warning)
-        } else {
-          ContextCompat.getColor(context, R.color.widget_text_dim)
-        },
+      WidgetTheme.setTextColor(
+        context, views, R.id.widget_message,
+        if (snapshot.optString("status") == "error") R.color.widget_warning else R.color.widget_text_dim,
       )
 
       views.setViewVisibility(R.id.widget_message, if (hasItems) View.GONE else View.VISIBLE)
@@ -233,7 +226,6 @@ open class KojoriBusWidgetProvider : AppWidgetProvider() {
       root: JSONObject?,
       currentDirection: String,
     ) {
-      val accents = WidgetTheme.accents(context, root)
       val narrow = isNarrow(appWidgetManager, appWidgetId)
       views.setViewVisibility(R.id.toggle_row_h, if (narrow) View.GONE else View.VISIBLE)
       views.setViewVisibility(R.id.toggle_row_v, if (narrow) View.VISIBLE else View.GONE)
@@ -247,12 +239,11 @@ open class KojoriBusWidgetProvider : AppWidgetProvider() {
         val number = snapshot?.optString("routeNumbers", "") ?: ""
         val label = "$title. ${root.localizedString("nextFavorite", context.getString(R.string.widget_next_favorite))}."
         val pending = directionPendingIntent(context, appWidgetId, next)
+        val pill = WidgetTheme.tripPill(context, snapshot)
         bindDirectionControl(views, R.id.toggle_row_h, R.id.direction_route_h, R.id.direction_swap_h,
-          R.id.direction_origin_h, number, R.id.direction_destination_h, title, label, accents.route380,
-          R.drawable.widget_direction_active_380, pending)
+          R.id.direction_origin_h, number, R.id.direction_destination_h, title, label, pill, pending)
         bindDirectionControl(views, R.id.toggle_row_v, R.id.direction_route_v, R.id.direction_swap_v,
-          null, null, R.id.direction_destination_v, title, label, accents.route380,
-          R.drawable.widget_direction_active_380, pending)
+          null, null, R.id.direction_destination_v, title, label, pill, pending)
         return
       }
 
@@ -270,24 +261,19 @@ open class KojoriBusWidgetProvider : AppWidgetProvider() {
         accessibilityKey,
         "$origin to $destination. Tap to change.",
       )
-      val accent = if (toKojori) accents.route380 else accents.route316
-      val fallbackBackground = if (toKojori) {
-        R.drawable.widget_direction_active_380
-      } else {
-        R.drawable.widget_direction_active_316
-      }
+      val pill = WidgetTheme.legacyPill(context, root, toKojori)
       val nextDirection = if (toKojori) "tbilisi" else "kojori"
       val pendingIntent = directionPendingIntent(context, appWidgetId, nextDirection)
 
       bindDirectionControl(
         views, R.id.toggle_row_h, R.id.direction_route_h, R.id.direction_swap_h,
         R.id.direction_origin_h, origin, R.id.direction_destination_h, destination,
-        accessibilityLabel, accent, fallbackBackground, pendingIntent,
+        accessibilityLabel, pill, pendingIntent,
       )
       bindDirectionControl(
         views, R.id.toggle_row_v, R.id.direction_route_v, R.id.direction_swap_v,
         null, null, R.id.direction_destination_v, destination,
-        accessibilityLabel, accent, fallbackBackground, pendingIntent,
+        accessibilityLabel, pill, pendingIntent,
       )
     }
 
@@ -301,23 +287,14 @@ open class KojoriBusWidgetProvider : AppWidgetProvider() {
       destinationId: Int,
       destination: String,
       accessibilityLabel: String,
-      accent: Int,
-      fallbackBackground: Int,
+      pill: WidgetTheme.Pill,
       pendingIntent: PendingIntent,
     ) {
       if (originId != null && origin != null) {
         views.setTextViewText(originId, origin)
       }
       views.setTextViewText(destinationId, destination)
-      if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
-        views.setColorStateList(
-          routeId,
-          "setBackgroundTintList",
-          ColorStateList.valueOf(accent),
-        )
-      } else {
-        views.setInt(routeId, "setBackgroundResource", fallbackBackground)
-      }
+      WidgetTheme.setPill(views, routeId, pill)
       views.setContentDescription(containerId, accessibilityLabel)
       views.setOnClickPendingIntent(containerId, pendingIntent)
       views.setOnClickPendingIntent(routeId, pendingIntent)
@@ -328,7 +305,7 @@ open class KojoriBusWidgetProvider : AppWidgetProvider() {
       context: Context, views: RemoteViews, root: JSONObject?,
     ) {
       views.setTextViewText(R.id.widget_message, root.localizedString("openAppToLoad", context.getString(R.string.widget_open_app_to_load)))
-      views.setTextColor(R.id.widget_message, ContextCompat.getColor(context, R.color.widget_text_dim))
+      WidgetTheme.setTextColor(context, views, R.id.widget_message, R.color.widget_text_dim)
       views.setViewVisibility(R.id.widget_list, View.GONE)
       views.setViewVisibility(R.id.widget_message, View.VISIBLE)
     }

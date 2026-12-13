@@ -1,6 +1,6 @@
 import MaterialCommunityIcons from '@expo/vector-icons/MaterialCommunityIcons';
 import React, { useState } from 'react';
-import { Platform, Pressable, StyleSheet, Text, View } from 'react-native';
+import { Pressable, StyleSheet, Text, View } from 'react-native';
 
 import { alpha, type AppColors } from '@/constants/theme';
 import { useAppColors } from '@/hooks/use-app-colors';
@@ -36,7 +36,6 @@ const MAX_SPAN_DEGREES = 0.06;
 // Beyond this the rider is not "at" the stops, and framing them together
 // would zoom the stops themselves out of usefulness.
 const INCLUDE_USER_WITHIN_METERS = 3_000;
-const MONO = Platform.select({ android: 'monospace', ios: 'Menlo', default: 'monospace' });
 
 export type MapPickerStop = {
   id: string;
@@ -255,7 +254,7 @@ export function StopMapPicker({
           minimumFontScale={0.85}>
           {activeStop.label}
         </Text>
-        <Text style={[styles.captionCode, { fontFamily: MONO }]}>
+        <Text style={styles.captionCode}>
           {'#' + (activeStop.id.split(':')[1] ?? activeStop.id)}
         </Text>
       </View>
@@ -324,9 +323,10 @@ function createStyles(C: AppColors) {
     captionCode: {
       flexShrink: 0,
       color: C.textFaint,
-      fontSize: 10,
-      lineHeight: 14,
-      fontWeight: '700',
+      fontSize: 12,
+      lineHeight: 16,
+      fontWeight: '600',
+      fontVariant: ['tabular-nums'],
     },
     controlColumn: {
       position: 'absolute',
