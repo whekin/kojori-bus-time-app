@@ -486,6 +486,7 @@ it("builds arbitrary-route widgets with offline periods, stable favorite IDs, an
     new Map([[patternKey(boarding), [weekday, weekend]]]),
     "ru",
     palette,
+    {},
     Date.parse("2026-10-30T06:50:00+04:00"),
   );
   expect(snapshot.schemaVersion).toBe(3);

@@ -1,7 +1,7 @@
 import { useMemo } from 'react';
 
 import { LANGUAGE_OPTIONS, resolveLanguage, ttcLocaleForLanguage, type AppLanguage, type ResolvedLanguage } from '@/i18n/languages';
-import { localizedStopName, localizedStopNames } from '@/i18n/stop-names';
+import { localizedStopName, localizedStopNames, officialStopName } from '@/i18n/stop-names';
 import {
   translate,
   translateCount,
@@ -20,6 +20,7 @@ type Params = Record<string, string | number>;
 export function useI18n() {
   const { settings, update } = useSettings();
   const resolvedLanguage = resolveLanguage(settings.language);
+  const { stopNames } = settings;
 
   return useMemo(() => {
     function t(key: TranslationKey, params?: Params) {
@@ -43,7 +44,7 @@ export function useI18n() {
     }
 
     function getStopName(stopOrId: Pick<StopInfo, 'id' | 'label'> | string, fallback?: string) {
-      return localizedStopName(stopOrId, resolvedLanguage, fallback);
+      return localizedStopName(stopOrId, resolvedLanguage, fallback, stopNames);
     }
 
     return {
@@ -56,10 +57,11 @@ export function useI18n() {
       formatRelativeDuration,
       setLanguage,
       localizedStopName: getStopName,
-      localizedStopNames: (source?: Record<string, string>) => localizedStopNames(resolvedLanguage, source),
+      localizedStopNames: (source?: Record<string, string>) => localizedStopNames(resolvedLanguage, source, stopNames),
+      officialStopName: (stop: Pick<StopInfo, 'id' | 'label'>) => officialStopName(stop, resolvedLanguage),
       ttcLocale: ttcLocaleForLanguage(resolvedLanguage),
     };
-  }, [resolvedLanguage, settings.language, update]);
+  }, [resolvedLanguage, settings.language, stopNames, update]);
 }
 
 export { resolveLanguage, ttcLocaleForLanguage };

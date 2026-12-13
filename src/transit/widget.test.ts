@@ -60,3 +60,12 @@ describe("widget trip pill", () => {
     });
   });
 });
+
+it("names stops as the rider does", () => {
+  const named = { id: "n", title: "", boardings: [boarding("1:R97505", "380")] };
+  const label = (names: Record<string, string>) =>
+    buildFavoritesWidget([named], new Map(), "ru", palette, names);
+  expect(label({}).directions.n.stopLabel).toBe("Stop");
+  expect(label({ "1:1": "Дом" }).directions.n.stopLabel).toBe("Дом");
+  expect(label({ "1:1": "Дом" }).iosSchedule.stops[0].names.en).toBe("Дом");
+});

@@ -4,6 +4,7 @@ import { AppState, Platform } from "react-native";
 
 import { HILLSIDE } from "@/constants/theme";
 import { useI18n } from "@/hooks/use-i18n";
+import { useSettings } from "@/hooks/use-settings";
 import { SCENE_INK, sceneLookFor } from "@/scene/scene-look";
 import type { SchedulePeriod } from "@/services/ttc";
 import { scheduleQuery } from "@/transit/data";
@@ -16,6 +17,7 @@ import KojoriWidget from "../../modules/kojori-widget";
 export function WidgetSync() {
   const { state, isLoaded } = useFavorites();
   const { resolvedLanguage } = useI18n();
+  const { settings: { stopNames } } = useSettings();
   const client = useQueryClient();
   const queue = useRef(Promise.resolve());
   const publish = useEffectEvent(async () => {
@@ -45,6 +47,7 @@ export function WidgetSync() {
       schedules,
       resolvedLanguage,
       { dark: colors("dark"), light: colors("light") },
+      stopNames,
     );
     await KojoriWidget.syncWidgetState(
       JSON.stringify({
@@ -96,6 +99,6 @@ export function WidgetSync() {
       unsubscribe();
       subscription.remove();
     };
-  }, [client, isLoaded, state.favorites, resolvedLanguage]);
+  }, [client, isLoaded, state.favorites, resolvedLanguage, stopNames]);
   return null;
 }

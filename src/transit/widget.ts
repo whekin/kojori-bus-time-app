@@ -1,5 +1,5 @@
 import type { SchedulePeriod } from "@/services/ttc";
-import { localizedStopName } from "@/i18n/stop-names";
+import { localizedStopName, type OwnStopNames } from "@/i18n/stop-names";
 import { translate } from "@/i18n/translations";
 import type { ResolvedLanguage } from "@/i18n/languages";
 import {
@@ -22,6 +22,7 @@ export function buildFavoritesWidget(
   language: ResolvedLanguage,
   /** Route colours to write with, and `fills` of the same routes to put white text on. */
   palette: Record<"dark" | "light", { text: string[]; fills: string[] }>,
+  ownStopNames: OwnStopNames = {},
   now = Date.now(),
 ) {
   const snapshots = favorites.map((favorite) => {
@@ -67,7 +68,7 @@ export function buildFavoritesWidget(
     const stopLabels = (locale: ResolvedLanguage) =>
       [
         ...new Set(
-          favorite.boardings.map((b) => localizedStopName(b.stop, locale)),
+          favorite.boardings.map((b) => localizedStopName(b.stop, locale, undefined, ownStopNames)),
         ),
       ].join(" · ");
     const title =

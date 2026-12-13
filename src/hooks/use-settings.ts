@@ -13,6 +13,7 @@ import {
   DEFAULT_TBILISI_FAVORITES,
 } from '@/services/ttc';
 import type { AppLanguage } from '@/i18n/languages';
+import { readOwnStopNames, type OwnStopNames } from '@/i18n/stop-names';
 import { DEFAULT_SNOW_LINE, DEFAULT_WINTER_MAP, isSnowLine, isWinterMap, type WinterMap } from '@/scene/season';
 import type { SnowLine } from '@/scene/tiles';
 
@@ -67,6 +68,8 @@ export interface Settings {
   launchBehavior: LaunchBehavior;
   /** App language override, or follow device language */
   language: AppLanguage;
+  /** The rider's own names for stops, by stop id */
+  stopNames: OwnStopNames;
   /** Send the anonymous daily/weekly/monthly usage count (no ids) */
   shareUsageCount: boolean;
 }
@@ -88,6 +91,7 @@ const DEFAULTS: Settings = {
   ttcHealthDemo: 'off',
   launchBehavior: 'ask',
   language: 'system',
+  stopNames: {},
   shareUsageCount: true,
 };
 
@@ -145,7 +149,8 @@ export function SettingsProvider({ children }: { children: React.ReactNode }) {
         const colorSource = isAppColorSource(rest.colorSource) ? rest.colorSource : DEFAULT_APP_COLOR_SOURCE;
         const winterMap = isWinterMap(rest.winterMap) ? rest.winterMap : DEFAULT_WINTER_MAP;
         const snowLine = isSnowLine(rest.snowLine) ? rest.snowLine : DEFAULT_SNOW_LINE;
-        setSettings({ ...DEFAULTS, ...(rest as Partial<Settings>), launchBehavior, colorSource, winterMap, snowLine });
+        const stopNames = readOwnStopNames(rest.stopNames);
+        setSettings({ ...DEFAULTS, ...(rest as Partial<Settings>), launchBehavior, colorSource, winterMap, snowLine, stopNames });
       })
       .catch(() => { })
       .finally(() => setIsLoaded(true));

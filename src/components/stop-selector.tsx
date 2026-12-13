@@ -1,5 +1,5 @@
 import MaterialCommunityIcons from '@expo/vector-icons/MaterialCommunityIcons';
-import React from 'react';
+import React, { useState } from 'react';
 import {
   Pressable,
   StyleSheet,
@@ -10,6 +10,7 @@ import {
   View,
 } from 'react-native';
 
+import { RenameStop } from '@/components/rename-stop';
 import { StopMapPicker } from '@/components/stop-map-picker';
 import { alpha, Fonts, Spacing } from '@/constants/theme';
 import { useAppColors } from '@/hooks/use-app-colors';
@@ -18,7 +19,7 @@ import { useMapBeside } from '@/hooks/use-layout';
 import { useMapFocus } from '@/hooks/use-map-focus';
 import { useTabNav, type TabRoute } from '@/hooks/use-tab-nav';
 import { useFavorites } from '@/transit/favorites';
-import { reverseTrip } from '@/transit/model';
+import { reverseTrip, tripStops } from '@/transit/model';
 import { useTripUi } from '@/transit/trip-ui';
 import { useFavoriteTitle } from '@/transit/ui';
 import { createThemedStyles } from '@/utils/themed-styles';
@@ -196,8 +197,12 @@ export function StopSelector({
   const navigateToTab = useTabNav();
   const resolvedLabel = label ?? t('sceneYourStop');
   const mapBeside = useMapBeside();
+  const { state } = useFavorites();
+  const [renaming, setRenaming] = useState(false);
 
   const activeStop = stops.find(stop => stop.id === activeStopId) ?? stops[0];
+  // `stops` already have the names to show; this one has TTC's.
+  const ttcStop = state.favorites.filter(trip => trip.id === tripId).flatMap(tripStops).find(stop => stop.id === activeStop?.id);
 
   if (!activeStop) return null;
 
@@ -238,17 +243,29 @@ export function StopSelector({
       <View style={styles.fallbackStack}>
       {/* The header of the map beside turns the trip around. */}
       {showDirectionSwitch && !mapBeside ? <TripSwitch accentColor={accentColor} compact style={styles.fallbackSwitch} /> : null}
-      <Pressable
-        accessibilityRole="button"
-        accessibilityLabel={t('stopShowOnMap', { stop: activeStop.label })}
-        onPress={handleOpenFullMap}
-        style={({ pressed }) => [styles.fallbackRow, pressed && { opacity: 0.6 }]}>
+      <View style={styles.fallbackRow}>
         <View style={styles.fallbackCopy}>
           <Text style={styles.fallbackName} numberOfLines={2}>{activeStop.label}</Text>
           <Text style={styles.fallbackLabel} numberOfLines={1}>{resolvedLabel}</Text>
         </View>
-        <MaterialCommunityIcons name="map-marker-outline" size={22} color={colors.textDim} />
-      </Pressable>
+        {ttcStop ? (
+          <Pressable
+            accessibilityRole="button"
+            accessibilityLabel={t('stopRenameTitle')}
+            onPress={() => setRenaming(true)}
+            style={({ pressed }) => [styles.fallbackAction, pressed && { opacity: 0.6 }]}>
+            <MaterialCommunityIcons name="pencil-outline" size={20} color={colors.textDim} />
+          </Pressable>
+        ) : null}
+        <Pressable
+          accessibilityRole="button"
+          accessibilityLabel={t('stopShowOnMap', { stop: activeStop.label })}
+          onPress={handleOpenFullMap}
+          style={({ pressed }) => [styles.fallbackAction, pressed && { opacity: 0.6 }]}>
+          <MaterialCommunityIcons name="map-marker-outline" size={22} color={colors.textDim} />
+        </Pressable>
+      </View>
+      {renaming && ttcStop ? <RenameStop stop={ttcStop} onClose={() => setRenaming(false)} /> : null}
       {stops.length > 1 ? (
         <View style={styles.fallbackChips}>
           {stops.map(stop => (
@@ -343,6 +360,7 @@ function createStyles(C: ReturnType<typeof useAppColors>) {
       justifyContent: 'center',
     },
     fallbackChipText: { color: C.text, fontSize: 14, fontWeight: '700' },
+    fallbackAction: { width: 44, height: 44, alignItems: 'center', justifyContent: 'center' },
     fallbackCopy: { flex: 1, minWidth: 0, gap: 1 },
     // The same as on the sheet under the illustrated map.
     fallbackName: { color: C.text, fontSize: 19, lineHeight: 25, fontWeight: '800', letterSpacing: -0.2 },

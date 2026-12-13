@@ -1,8 +1,10 @@
+import MaterialCommunityIcons from '@expo/vector-icons/MaterialCommunityIcons';
 import * as Linking from 'expo-linking';
 import React, { useEffect, useEffectEvent, useMemo, useRef, useState } from 'react';
 import { Pressable, StyleSheet, Text, View } from 'react-native';
 
 import { kojoriTripDirection, stopAdditions } from '@/components/map-trip';
+import { RenameStop } from '@/components/rename-stop';
 import { RoundButton } from '@/components/round-button';
 import { TripHeader } from '@/components/trip-header';
 import { TtcStatusButton } from '@/components/ttc-status-button';
@@ -48,7 +50,7 @@ export function StopScene({ trip, height, topInset, isActive }: {
   const styles = getStyles(colors);
   const look = useSceneLook();
   const ink = SCENE_INK[look];
-  const { t, resolvedLanguage, localizedStopName } = useI18n();
+  const { t, resolvedLanguage, localizedStopName, officialStopName } = useI18n();
   const { width } = useScreenSize();
   const { save, setStop } = useFavorites();
   const scene = useRef<SceneMapHandle>(null);
@@ -57,10 +59,11 @@ export function StopScene({ trip, height, topInset, isActive }: {
   const { vehicles } = useTripVehicles(trip, routes, isActive, { refreshMs: REFRESH_MS });
   // Once for all the steps of the buses: placing the stops searches the whole road for each.
   const placed = useMemo(() => sceneRoutes(trip, routes), [trip, routes]);
-  const all = sceneStops(trip, placed).map(place => ({ ...place, stop: { ...place.stop, label: localizedStopName(place.stop) } }));
+  const all = sceneStops(trip, placed).map(place => ({ ...place, official: officialStopName(place.stop), stop: { ...place.stop, label: localizedStopName(place.stop) } }));
   const activeStopId = tripStopId(trip);
   const [focus, setFocus] = useState({ trip: trip.id, id: activeStopId });
   const [strayed, setStrayed] = useState(false);
+  const [renaming, setRenaming] = useState(false);
   // Another trip, or a stop picked elsewhere, starts the look-around over.
   const focusId = focus.trip === trip.id ? focus.id : activeStopId;
   const active = all.find(place => place.id === activeStopId) ?? all[0];
@@ -110,6 +113,8 @@ export function StopScene({ trip, height, topInset, isActive }: {
   const next = neighbour(1);
   const kojoriDirection = kojoriTripDirection(trip);
   const curation = kojoriDirection && getStopCuration(kojoriDirection, shown.id, resolvedLanguage);
+  // "Center" under "Kojori Center" says nothing.
+  const badge = curation && !shown.stop.label.includes(curation.badge) ? curation.badge : null;
   const saved = new Set(tripStops(trip).map(stop => stop.id));
 
   const signs = all.map((place): SceneSign => {
@@ -191,29 +196,36 @@ export function StopScene({ trip, height, topInset, isActive }: {
       </View>
 
       <View style={styles.sheet}>
-        <View
-          style={styles.stopText}
-          accessible
+        <Pressable
+          style={({ pressed }) => [styles.stopText, pressed && styles.pressed]}
+          onPress={() => setRenaming(true)}
           accessibilityRole="adjustable"
           accessibilityLabel={`${looking ? t('sceneStopOrder', { index: order + 1, total: line.length }) : t('sceneYourStop')}. ${shown.stop.label}`}
           accessibilityActions={[
             { name: 'increment', label: t('sceneNextStop') },
             { name: 'decrement', label: t('scenePreviousStop') },
+            { name: 'activate', label: t('stopRenameTitle') },
           ]}
           onAccessibilityAction={({ nativeEvent }) => {
+            if (nativeEvent.actionName === 'activate') {
+              setRenaming(true);
+              return;
+            }
             const place = nativeEvent.actionName === 'increment' ? next : previous;
             if (place) show(place);
           }}>
           <Text style={styles.stopName} numberOfLines={2} testID={looking ? `looking-stop-${shown.id}` : `active-boarding-stop-${shown.id}`}>
-            {shown.stop.label}
+            {shown.stop.label}{'  '}
+            <MaterialCommunityIcons name="pencil-outline" size={15} color={colors.textFaint} />
           </Text>
           <Text style={styles.stopNote} numberOfLines={1}>
             {[
               looking ? t('sceneStopOrder', { index: order + 1, total: line.length }) : t('sceneYourStop'),
-              curation?.badge,
+              // What TTC's sign says, when the name above is not it.
+              shown.official === shown.stop.label ? badge : shown.official,
             ].filter(Boolean).join(' · ')}
           </Text>
-        </View>
+        </Pressable>
         {looking ? (
           <Pressable
             accessibilityRole="button"
@@ -224,6 +236,7 @@ export function StopScene({ trip, height, topInset, isActive }: {
           </Pressable>
         ) : null}
       </View>
+      {renaming ? <RenameStop stop={{ id: shown.id, label: shown.official }} onClose={() => setRenaming(false)} /> : null}
     </View>
   );
 }
@@ -243,6 +256,7 @@ const getStyles = createThemedStyles((C: AppColors) => StyleSheet.create({
     flexDirection: 'row', alignItems: 'center', gap: 10,
   },
   stopText: { flex: 1, minWidth: 0, gap: 1 },
+  pressed: { opacity: 0.6 },
   stopName: { color: C.text, fontSize: 19, lineHeight: 24, fontWeight: '800', letterSpacing: -0.2 },
   stopNote: { color: C.textDim, fontSize: 13, lineHeight: 18, fontWeight: '600' },
   board: { minHeight: 44, borderRadius: 22, paddingHorizontal: 18, justifyContent: 'center', backgroundColor: C.primary },
