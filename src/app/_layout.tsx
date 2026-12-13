@@ -162,7 +162,7 @@ function AppReady() {
         <AppReveal>
           <AppTabs
             backEnabled={!showStart && !editor}
-            deferInactiveTabs={showStart}
+            covered={showStart}
             onRequestDirectionPicker={tripUi.openPicker}
           />
         </AppReveal>

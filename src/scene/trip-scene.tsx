@@ -1,5 +1,5 @@
 import * as Linking from 'expo-linking';
-import React, { useImperativeHandle, useRef } from 'react';
+import React, { useImperativeHandle, useMemo, useRef } from 'react';
 import { Pressable, StyleSheet, Text } from 'react-native';
 
 import type { TripMapProps, TripMapStop } from '@/components/trip-map';
@@ -21,7 +21,7 @@ import { sceneRoutes, sceneStops, type PlacedStop } from './scene-trip';
 import { nameCovered, numberSpots, spread } from './spread';
 import type { SceneLook } from './tiles';
 import { usualScale } from './usual-scale';
-import { useDrivenBuses } from './use-driven-buses';
+import { busesInView, useDrivenBuses } from './use-driven-buses';
 
 /** Where a stop in hand sits down the view: above the middle, clear of the tray. */
 const FOCUS = 0.45;
@@ -43,7 +43,8 @@ export function TripScene({
   const scaleAt = usualScale(width);
 
   const boardingId = tripStopId(trip);
-  const placed = sceneRoutes(trip, routes);
+  // Once for all the steps of the buses: placing the stops searches the whole road for each.
+  const placed = useMemo(() => sceneRoutes(trip, routes), [trip, routes]);
   const signs = signsOf(sceneStops(trip, placed), { stops, boardingId, focusedStop });
   const boarding = signs.find(sign => sign.id === boardingId);
   const bigSigns = signs.filter(({ rank }) => rank === 0);
@@ -113,7 +114,7 @@ export function TripScene({
               {rider ? (
                 <SceneMarker camera={camera} at={rider} zIndex={depth(rider, 'rider')} glideMs={800} anchor="center"><RiderDot color={ink.rider} /></SceneMarker>
               ) : null}
-              {buses.map(bus => {
+              {busesInView(buses, view).map(bus => {
                 const vehicle = vehicles.find(({ key }) => key === bus.key);
                 if (!vehicle) return null;
                 const { title, subtitle, mode, line } = vehicle;

@@ -22,6 +22,7 @@ import { useAppColors } from "@/hooks/use-app-colors";
 import { useI18n } from "@/hooks/use-i18n";
 import { layoutClassFor, ScreenSizeProvider, TabChromeProvider } from "@/hooks/use-layout";
 import { MapFocusProvider } from "@/hooks/use-map-focus";
+import { OnScreenContext } from "@/hooks/use-on-screen";
 import { useReducedMotion } from "@/hooks/use-reduced-motion";
 import { TabNavProvider, type TabRoute } from "@/hooks/use-tab-nav";
 import { mapAlwaysShown as mapShownFor, paneFrame, paneShown, TabRail } from "@/components/tab-rail";
@@ -56,10 +57,11 @@ const HREFS = {
  * route load. The URL follows the active tab, and browser back walks tabs.
  */
 export default function AppTabs({
-  deferInactiveTabs = false,
+  covered = false,
 }: {
   backEnabled?: boolean;
-  deferInactiveTabs?: boolean;
+  /** The start screen is over the tabs: only the first one gets ready, and nothing on it moves. */
+  covered?: boolean;
   onRequestDirectionPicker?: () => void;
 }) {
   const router = useRouter();
@@ -82,7 +84,7 @@ export default function AppTabs({
   if (mapAlwaysShown && !mounted.has("explore")) setMounted(new Set([...mounted, "explore"]));
 
   useEffect(() => {
-    if (deferInactiveTabs) return;
+    if (covered) return;
     const tasks = PREWARM.map((route, index) => {
       let task: ReturnType<typeof scheduleIdleTask> | undefined;
       const timer = setTimeout(() => {
@@ -95,7 +97,7 @@ export default function AppTabs({
       };
     });
     return () => tasks.forEach(cancel => cancel());
-  }, [deferInactiveTabs]);
+  }, [covered]);
 
   useEffect(() => {
     progress.value = reduceMotion ? activeIndex : withTiming(activeIndex, { duration: 220 });
@@ -145,7 +147,9 @@ export default function AppTabs({
                 style={[frame.style, !isShown(route) && styles.hidden]}
                 aria-hidden={!isShown(route)}>
                 <View style={[styles.pageInner, frame.size && { maxWidth: frame.size.width }]}>
-                  <ScreenSizeProvider value={frame.size}>{screenFor(route)}</ScreenSizeProvider>
+                  <ScreenSizeProvider value={frame.size}>
+                    <OnScreenContext value={isShown(route) && !covered}>{screenFor(route)}</OnScreenContext>
+                  </ScreenSizeProvider>
                 </View>
               </View>
             );

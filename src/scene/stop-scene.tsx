@@ -1,5 +1,5 @@
 import * as Linking from 'expo-linking';
-import React, { useEffect, useEffectEvent, useRef, useState } from 'react';
+import React, { useEffect, useEffectEvent, useMemo, useRef, useState } from 'react';
 import { Pressable, StyleSheet, Text, View } from 'react-native';
 
 import { kojoriTripDirection, stopAdditions } from '@/components/map-trip';
@@ -26,7 +26,7 @@ import { depth, ORDINARY_RANK, SceneSigns, signAt, type SceneSign } from './scen
 import { sceneRoutes, sceneStops, type PlacedStop } from './scene-trip';
 import { numberSpots } from './spread';
 import { usualScale } from './usual-scale';
-import { useDrivenBuses } from './use-driven-buses';
+import { busesInView, useDrivenBuses } from './use-driven-buses';
 
 /** How far the sheet under the picture climbs over it, so its corners can be round. */
 export const SHEET_OVERLAP = 26;
@@ -54,7 +54,8 @@ export function StopScene({ trip, height, topInset, isActive }: {
 
   const routes = useTripRoutes(trip, isActive);
   const { vehicles } = useTripVehicles(trip, routes, isActive, { refreshMs: REFRESH_MS });
-  const placed = sceneRoutes(trip, routes);
+  // Once for all the steps of the buses: placing the stops searches the whole road for each.
+  const placed = useMemo(() => sceneRoutes(trip, routes), [trip, routes]);
   const all = sceneStops(trip, placed).map(place => ({ ...place, stop: { ...place.stop, label: localizedStopName(place.stop) } }));
   const activeStopId = tripStopId(trip);
   const [focus, setFocus] = useState({ trip: trip.id, id: activeStopId });
@@ -162,7 +163,7 @@ export function StopScene({ trip, height, topInset, isActive }: {
                 {rider ? (
                   <SceneMarker camera={camera} at={rider} zIndex={depth(rider, 'rider')} glideMs={800} anchor="center"><RiderDot color={ink.rider} /></SceneMarker>
                 ) : null}
-                {buses.map(bus => (
+                {busesInView(buses, view).map(bus => (
                   <SceneBus key={bus.key} camera={camera} look={look} bus={bus} color={ink.tags[bus.accent]!} number={numbers.get(bus.key)} />
                 ))}
               </>

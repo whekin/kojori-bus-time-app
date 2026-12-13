@@ -1,9 +1,11 @@
 import { useEffect, useEffectEvent, useRef, useState } from 'react';
 
+import { useOnScreen } from '@/hooks/use-on-screen';
 import { driveOn, type VehicleFix } from '@/transit/vehicle-motion';
 
 import { ground, toScene, type RoadPoint } from './projection';
 import { findOnRoad, standOn, type Road } from './road';
+import type { SceneView } from './scene-map';
 import type { SceneRoute } from './scene-trip';
 
 /** Buses are sent on in steps this long; on screen they drive steadily through them. */
@@ -27,8 +29,16 @@ function locate(road: Road | null, fix: VehicleFix, near: number | null): Locate
 }
 const compass = (degrees: number) => ((90 - degrees) * Math.PI) / 180;
 
+/** The buses in view. The others would slide along on every frame with nobody to see it. */
+export function busesInView(buses: DrivenBus[], view: SceneView | null): DrivenBus[] {
+  if (!view) return [];
+  const { left, top, right, bottom } = view.rect;
+  return buses.filter(({ x, y }) => x > left && x < right && y > top && y < bottom);
+}
+
 /** Places live buses on the painted road and drives them on along it between two fixes. */
 export function useDrivenBuses(buses: SceneBusInput[], isActive: boolean): DrivenBus[] {
+  const driving = useOnScreen() && isActive;
   const last = useRef(new Map<string, { at: Located; metres: number | null }>());
   const [driven, setDriven] = useState<DrivenBus[]>([]);
 
@@ -69,7 +79,7 @@ export function useDrivenBuses(buses: SceneBusInput[], isActive: boolean): Drive
     drive(0);
   }, [buses]);
   useEffect(() => {
-    if (!isActive) return;
+    if (!driving) return;
     let then = Date.now();
     const timer = setInterval(() => {
       const now = Date.now();
@@ -78,7 +88,7 @@ export function useDrivenBuses(buses: SceneBusInput[], isActive: boolean): Drive
       then = now;
     }, DRIVE_MS);
     return () => clearInterval(timer);
-  }, [isActive]);
+  }, [driving]);
 
   return driven;
 }

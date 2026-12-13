@@ -11,6 +11,7 @@ import TimetableScreen from '@/app/timetable';
 import { useAppColors } from '@/hooks/use-app-colors';
 import { useI18n } from '@/hooks/use-i18n';
 import { MapFocusProvider } from '@/hooks/use-map-focus';
+import { OnScreenContext } from '@/hooks/use-on-screen';
 import { TabNavProvider, type TabRoute } from '@/hooks/use-tab-nav';
 import { scheduleIdleTask } from '@/utils/idle-task';
 
@@ -20,10 +21,11 @@ const ICONS = ['bus', 'map', 'clock', 'gearshape'] as const;
 // These are the same UIKit tab primitives used by Expo NativeTabs. Keeping the
 // controlled host here preserves the existing screen state and map-focus bridge.
 export default function AppTabs({
-  deferInactiveTabs = false,
+  covered = false,
 }: {
   backEnabled?: boolean;
-  deferInactiveTabs?: boolean;
+  /** The start screen is over the tabs: only the first one gets ready, and nothing on it moves. */
+  covered?: boolean;
   onRequestDirectionPicker?: () => void;
 }) {
   const colors = useAppColors();
@@ -37,7 +39,7 @@ export default function AppTabs({
   const [navStateRequest, setNavStateRequest] = useState({ selectedScreenKey: 'index', baseProvenance: 0 });
 
   useEffect(() => {
-    if (deferInactiveTabs) return;
+    if (covered) return;
     const tasks: ReturnType<typeof scheduleIdleTask>[] = [];
     const timers = ROUTES.slice(1).map((route, index) => setTimeout(() => {
       tasks.push(scheduleIdleTask(() => {
@@ -48,7 +50,7 @@ export default function AppTabs({
       timers.forEach(clearTimeout);
       tasks.forEach(task => task.cancel());
     };
-  }, [deferInactiveTabs]);
+  }, [covered]);
 
   useEffect(() => {
     if (activeRoute === 'explore') return;
@@ -125,12 +127,14 @@ export default function AppTabs({
             >
               <SafeAreaProvider>
                 <SafeAreaView edges={['left', 'right']} testID={`native-screen-${route}`} collapsable={false} style={[styles.screen, { backgroundColor: colors.bg }]}>
+                  <OnScreenContext value={activeRoute === route && !covered}>
                   {mountedRoutes.has(route) ? (
                     route === 'index' ? <HomeScreen isActive={activeRoute === route} /> :
                     route === 'explore' ? <ExploreScreen isActive={activeRoute === route} suspendNativeMap={mapSuspended} /> :
                     route === 'timetable' ? <TimetableScreen isActive={activeRoute === route} /> :
                     <SettingsScreen isActive={activeRoute === route} />
                   ) : null}
+                  </OnScreenContext>
                 </SafeAreaView>
               </SafeAreaProvider>
             </Tabs.Screen>

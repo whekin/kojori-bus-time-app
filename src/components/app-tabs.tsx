@@ -26,6 +26,7 @@ import { useAppColors } from "@/hooks/use-app-colors";
 import { useI18n } from "@/hooks/use-i18n";
 import { layoutClassFor, ScreenSizeProvider, TabChromeProvider } from "@/hooks/use-layout";
 import { MapFocusProvider } from "@/hooks/use-map-focus";
+import { OnScreenContext } from "@/hooks/use-on-screen";
 import { useReducedMotion } from "@/hooks/use-reduced-motion";
 import { TabNavProvider, type TabRoute } from "@/hooks/use-tab-nav";
 import { scheduleIdleTask } from "@/utils/idle-task";
@@ -195,11 +196,12 @@ function TabButton({
 
 export default function AppTabs({
   backEnabled = true,
-  deferInactiveTabs = false,
+  covered = false,
   onRequestDirectionPicker,
 }: {
   backEnabled?: boolean;
-  deferInactiveTabs?: boolean;
+  /** The start screen is over the tabs: only the first one gets ready, and nothing on it moves. */
+  covered?: boolean;
   onRequestDirectionPicker?: () => void;
 }) {
   const C = useAppColors();
@@ -242,7 +244,7 @@ export default function AppTabs({
   }, []);
 
   const mountSwipeNeighbors = useCallback((index: number) => {
-    if (deferInactiveTabs) return;
+    if (covered) return;
 
     setMountedIndexes((prev) => {
       let next: Set<number> | null = null;
@@ -254,10 +256,10 @@ export default function AppTabs({
 
       return next ?? prev;
     });
-  }, [deferInactiveTabs]);
+  }, [covered]);
 
   useEffect(() => {
-    if (deferInactiveTabs) return;
+    if (covered) return;
 
     const timeouts: ReturnType<typeof setTimeout>[] = [];
     const idleTasks: ReturnType<typeof scheduleIdleTask>[] = [];
@@ -274,7 +276,7 @@ export default function AppTabs({
       for (const timeout of timeouts) clearTimeout(timeout);
       for (const idleTask of idleTasks) idleTask.cancel();
     };
-  }, [deferInactiveTabs, mountTab]);
+  }, [covered, mountTab]);
 
   if (mapAlwaysShown && !mountedIndexes.has(1)) mountTab(1);
 
@@ -451,16 +453,20 @@ export default function AppTabs({
     >
       <View key="index" style={styles.page}>
         {mountedIndexes.has(0) ? (
-          <MemoHomeScreen isActive={activeIndex === 0} />
+          <OnScreenContext value={activeIndex === 0 && !covered}>
+            <MemoHomeScreen isActive={activeIndex === 0} />
+          </OnScreenContext>
         ) : null}
       </View>
       <View key="explore" style={styles.page}>
         {mountedIndexes.has(1) ? (
-          <MemoExploreScreen
-            isActive={activeIndex === 1}
-            suspendNativeMap={mapSuspended}
-            onStopFocusChange={setExploreStopFocused}
-          />
+          <OnScreenContext value={activeIndex === 1 && !covered}>
+            <MemoExploreScreen
+              isActive={activeIndex === 1}
+              suspendNativeMap={mapSuspended}
+              onStopFocusChange={setExploreStopFocused}
+            />
+          </OnScreenContext>
         ) : null}
       </View>
       <View key="timetable" style={styles.page}>
@@ -509,7 +515,9 @@ export default function AppTabs({
         pointerEvents={shown ? "auto" : "none"}
         importantForAccessibility={shown ? "auto" : "no-hide-descendants"}>
         <View style={[styles.paneInner, frame.size && { maxWidth: frame.size.width }]}>
-          <ScreenSizeProvider value={frame.size}>{railScreen(route)}</ScreenSizeProvider>
+          <ScreenSizeProvider value={frame.size}>
+            <OnScreenContext value={shown && !covered}>{railScreen(route)}</OnScreenContext>
+          </ScreenSizeProvider>
         </View>
       </View>
     );

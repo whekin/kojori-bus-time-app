@@ -40,6 +40,7 @@ A slanted picture of Tbilisi and the hills around it, as far as TTC has stops (M
 - Landmarks are enlarged but stay where they really are.
 - Nothing about a route is baked except which tiles ship in the app. A changed TTC route needs no new bake; a new stop away from all others does, to look sharp.
 - Never use `world` from `world.json` inside a worklet: the whole object, with its 300 KB of heights, would be copied to the UI thread. Take the numbers out first.
+- With nobody touching it and no bus rolling in view, the picture must not draw at all. Only buses in view are there (`busesInView`), and `useOnScreen` stops the bus driver and the live dot while another tab or the start screen covers them. `sceneRoutes` needs its `useMemo`: React Compiler gives up on it because hooks run in between, and it searches the whole road for every stop. Check: `dumpsys gfxinfo` counts next to no frames in 10 idle seconds.
 - Android gives an app GPU memory for about 12 screens of pixels (175 MB on a 1280×2856 phone), and a tile takes 2.4 MB of it however empty it is. One megabyte too many and everything is uploaded again on every frame: 150 ms instead of 17. So draw only tiles near the view, lie `front` tiles only over lines, crop an SVG to what it draws, and after adding a layer check `adb shell dumpsys gfxinfo com.whekin.kojoribus` (its `Texture` lines) while pinching.
 - Tiles overlap by two pixels on each side.
 - In the web app only the two coarsest levels are precached; `scripts/service-worker.js` keeps the others once seen, downloaded ones up to a limit.
