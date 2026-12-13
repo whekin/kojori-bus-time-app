@@ -9,17 +9,45 @@ THREE.ColorManagement.enabled = false;
 const SS = 2; let r, size = '';
 const draw = (b, w, h) => { const c = new OffscreenCanvas(w, h), g = c.getContext('2d'); g.imageSmoothingQuality = 'high'; r.setClearColor(0, 0); r.clear(); r.render(b.scene, b.camera); g.drawImage(r.domElement, 0, 0, w, h); return c; };
 const png = async c => { const b = new Uint8Array(await (await c.convertToBlob({ type: 'image/png' })).arrayBuffer()); let s = ''; for (let i = 0; i < b.length; i += 32768) s += String.fromCharCode(...b.subarray(i, i + 32768)); return btoa(s); };
+/** Draws how high the ground is above the sea instead of colours, roughened so that snow ends in patches and not along a ruler. */
+const HIGH = { from: 300, span: 1200 };
+const altitude = new THREE.ShaderMaterial({
+  side: THREE.DoubleSide,
+  vertexShader: `varying vec3 at; void main() { vec4 p = vec4(position, 1.); #ifdef USE_INSTANCING\n p = instanceMatrix * p;\n #endif\n p = modelMatrix * p; at = p.xyz; gl_Position = projectionMatrix * viewMatrix * p; }`.replace('#ifdef', '\n#ifdef'),
+  fragmentShader: `varying vec3 at;
+    float spot(vec2 p) { vec3 q = fract(vec3(p.xyx) * .1031); q += dot(q, q.yzx + 33.33); return fract((q.x + q.y) * q.z); }
+    float soft(vec2 p) { vec2 i = floor(p), f = fract(p); f = f * f * (3. - 2. * f); return mix(mix(spot(i), spot(i + vec2(1., 0.)), f.x), mix(spot(i + vec2(0., 1.)), spot(i + vec2(1., 1.)), f.x), f.y) - .5; }
+    void main() { vec2 p = at.xz + 40000.; float h = at.y / ${LIFT.toFixed(4)} + ${BASE.toFixed(1)} + soft(p / 170.) * 70. + soft(p / 43.) * 44. + soft(p / 13.) * 22.; gl_FragColor = vec4(vec3((h - ${HIGH.from.toFixed(1)}) / ${HIGH.span.toFixed(1)}), 1.); }`,
+});
 /** One rectangle of the world at px pixels a metre: the picture, and the handmade places alone (they lie above the route line). */
-const render = async (chunk, look, px) => {
+const render = async (chunk, look, px, heights) => {
   const w = Math.round((chunk.x1 - chunk.x0) * px), h = Math.round((chunk.v1 - chunk.v0) * px), b = await build(chunk, look);
   if (!r) { r = new THREE.WebGLRenderer({ antialias: true, alpha: true, preserveDrawingBuffer: true }); r.outputColorSpace = THREE.LinearSRGBColorSpace; r.toneMapping = THREE.NoToneMapping; r.shadowMap.enabled = true; r.shadowMap.type = THREE.PCFShadowMap; }
   if (size !== w + 'x' + h) { r.setSize(w * SS, h * SS, false); size = w + 'x' + h; }
   r.shadowMap.autoUpdate = true; const full = draw(b, w, h), tris = r.info.render.triangles; r.shadowMap.autoUpdate = false;
   b.scene.traverse(o => { if ((o.isMesh || o.isSprite) && !o.userData.front) o.visible = false; }); const front = draw(b, w, h);
-  const trees = b.trees;
-  b.scene.traverse(o => { o.geometry?.dispose(); for (const m of [o.material ?? []].flat()) { m.map?.dispose(); m.emissiveMap?.dispose(); m.dispose(); } o.shadow?.map?.dispose(); o.dispose?.(); }); return { full, front, tris, trees };
+  const trees = b.trees; let high;
+  if (heights) { b.scene.traverse(o => { if (o.isMesh || o.isSprite) o.visible = !o.isSprite && !o.material.transparent; }); b.scene.overrideMaterial = altitude; high = draw(b, w, h); b.scene.overrideMaterial = null; }
+  b.scene.traverse(o => { o.geometry?.dispose(); for (const m of [o.material ?? []].flat()) { m.map?.dispose(); m.emissiveMap?.dispose(); m.dispose(); } o.shadow?.map?.dispose(); o.dispose?.(); }); return { full, front, high, tris, trees };
 };
-window.shot = async (chunk, look, px) => { const t = performance.now(), o = await render(chunk, look, px); return { ...o, full: await png(o.full), front: await png(o.front), ms: Math.round(performance.now() - t) }; };
+/** How much snow lies on each pixel when it starts at `line` metres: from 0 to 1 over some ninety metres. */
+const snowAlong = (high, line) => {
+  const d = high.getContext('2d').getImageData(0, 0, high.width, high.height).data, share = new Float32Array(d.length / 4); let low = 1, top = 0;
+  for (let i = 0; i < share.length; i++) { if (!d[i * 4 + 3]) continue; const t = Math.min(Math.max((HIGH.from + d[i * 4] / 255 * HIGH.span - line) / 90 + .5, 0), 1), v = t * t * (3 - 2 * t); share[i] = v; if (v < low) low = v; if (v > top) top = v; }
+  return { share, all: low > .99, none: top < .01 };
+};
+/** Two pictures of the same place, one snowed in and one bare, put together by that share. */
+const blend = (snow, bare, share) => {
+  const [c, g] = canvas(snow.width, snow.height), a = snow.getContext('2d').getImageData(0, 0, c.width, c.height), b = bare.getContext('2d').getImageData(0, 0, c.width, c.height).data, d = a.data;
+  for (let i = 0; i < share.length; i++) { const k = i * 4, p = d[k + 3] * share[i], q = b[k + 3] * (1 - share[i]), o = p + q; if (o) for (let j = 0; j < 3; j++) d[k + j] = (d[k + j] * p + b[k + j] * q) / o; d[k + 3] = o; }
+  g.putImageData(a, 0, 0); return c;
+};
+/** `look` may name a snow line: `winter@800`. */
+window.shot = async (chunk, name, px) => {
+  const t = performance.now(), [look, line] = name.split('@'), o = await render(chunk, look, px, !!line);
+  if (line) { const bare = await render(chunk, `${look}bare`, px), { share } = snowAlong(o.high, +line); o.full = blend(o.full, bare.full, share); o.front = blend(o.front, bare.front, share); delete o.high; }
+  return { ...o, full: await png(o.full), front: await png(o.front), ms: Math.round(performance.now() - t) };
+};
 const canvas = (w, h) => { const c = new OffscreenCanvas(w, h), g = c.getContext('2d'); g.imageSmoothingQuality = 'high'; return [c, g]; };
 
 /** Map points as picture points, followed over the hills. */
@@ -29,34 +57,44 @@ window.routes = async () => (await load()).routes;
 /**
  * Bakes one look as tiles. `art` is the picture; `front` holds the handmade places alone, for the app to lay over the route lines it draws.
  * `keep` lists the tiles of the two sharpest levels that are worth having.
+ * With snow `lines` the look is baked as sets: `all` under snow, `bare` without it and, for each line, only the tiles it runs through.
+ * What lies wholly above or below a line is the same picture in `all` or `bare`; the answer lists the tiles above each line.
  */
-window.bake = async (look, world, keep) => {
+window.bake = async (look, world, keep, lines) => {
   const { x0, v0, width, height, tile, bleed, levels } = world, wanted = new Set(keep), top = levels.length - 1, C = tile / levels[top - 1], PAD = bleed / levels[top - 1];
-  const save = (layer, level, x, y, c) => png(c).then(b => window.saveTile(look, layer, level, x, y, b));
+  const names = lines ? ['full', 'front', 'bare', 'bareFront', 'high'] : ['full', 'front'], above = Object.fromEntries((lines ?? []).map(line => [line, []]));
+  const save = (set, layer, level, x, y, c) => png(c).then(b => window.saveTile(set, layer, level, x, y, b));
   /** Tiles where something stands in front of the line are few, so only those are kept. */
   const seen = (c, g) => { const d = g.getImageData(0, 0, c.width, c.height).data; let n = 0; for (let i = 3; i < d.length; i += 16) if (d[i] > 40) n++; return n > 24; };
   const put = async (level, x, y, draw) => {
     const px = levels[level], w = Math.min(tile, width * px - x * tile) + bleed * 2, h = Math.min(tile, height * px - y * tile) + bleed * 2;
-    for (const [name, layer] of [['full', 'art'], ['front', 'front']]) {
-      const [c, g] = canvas(w, h); draw(g, name);
-      if (name === 'front' && !seen(c, g)) continue;
-      if (name === 'front') { await save(layer, level, x, y, c); continue; }
+    const t = {}; for (const n of names) { const [c, g] = canvas(w, h); draw(g, n); t[n] = c; }
+    const keepSet = async (set, full, front) => {
+      if (seen(front, front.getContext('2d'))) await save(set, 'front', level, x, y, front);
       // repeat the outermost pixels under the bleed, so a tile at the end of the world never fades out
-      const [f, fg] = canvas(w, h); fg.drawImage(c, bleed, bleed, w - bleed * 2, h - bleed * 2, 0, 0, w, h); fg.drawImage(c, 0, 0); await save(layer, level, x, y, f);
+      const [f, fg] = canvas(w, h); fg.drawImage(full, bleed, bleed, w - bleed * 2, h - bleed * 2, 0, 0, w, h); fg.drawImage(full, 0, 0); await save(set, 'art', level, x, y, f);
+    };
+    if (!lines) return keepSet(look, t.full, t.front);
+    await keepSet(`${look}-all`, t.full, t.front); await keepSet(`${look}-bare`, t.bare, t.bareFront);
+    for (const line of lines) {
+      const { share, all, none } = snowAlong(t.high, line);
+      if (all) above[line].push(`${level}_${x}_${y}`); else if (!none) await keepSet(`${look}-${line}`, blend(t.full, t.bare, share), blend(t.front, t.bareFront, share));
     }
   };
   // The two sharpest levels are cut straight from each rendered piece; the rest shrinks from one canvas of the whole world.
-  const small = levels.slice(0, top - 1).map(px => ({ full: canvas(width * px, height * px), front: canvas(width * px, height * px) }));
+  const small = levels.slice(0, top - 1).map(px => Object.fromEntries(names.map(n => [n, canvas(width * px, height * px)])));
   const across = width / C, down = height / C;
   for (let cy = 0; cy < down; cy++) for (let cx = 0; cx < across; cx++) {
-    const b = await render({ x0: x0 + cx * C - PAD, x1: x0 + (cx + 1) * C + PAD, v0: v0 + cy * C - PAD, v1: v0 + (cy + 1) * C + PAD }, look, 1), last = small.length - 1, q = levels[last];
-    for (const n of ['full', 'front']) small[last][n][1].drawImage(b[n], PAD, PAD, C, C, cx * C * q, cy * C * q, C * q, C * q);
+    const chunk = { x0: x0 + cx * C - PAD, x1: x0 + (cx + 1) * C + PAD, v0: v0 + cy * C - PAD, v1: v0 + (cy + 1) * C + PAD }, b = await render(chunk, look, 1, !!lines), last = small.length - 1, q = levels[last];
+    if (lines) { const o = await render(chunk, `${look}bare`, 1); b.bare = o.full; b.bareFront = o.front; }
+    for (const n of names) small[last][n][1].drawImage(b[n], PAD, PAD, C, C, cx * C * q, cy * C * q, C * q, C * q);
     if (wanted.has(`${top - 1}_${cx}_${cy}`)) await put(top - 1, cx, cy, (g, n) => g.drawImage(b[n], 0, 0, tile + bleed * 2, tile + bleed * 2));
     for (let j = 0; j < 2; j++) for (let i = 0; i < 2; i++) if (wanted.has(`${top}_${cx * 2 + i}_${cy * 2 + j}`)) await put(top, cx * 2 + i, cy * 2 + j, (g, n) => g.drawImage(b[n], bleed - PAD - i * tile, bleed - PAD - j * tile));
     window.progress((cy * across + cx + 1) / (across * down));
   }
-  for (let l = small.length - 2; l >= 0; l--) for (const n of ['full', 'front']) { const s = small[l + 1][n][0], d = small[l][n]; d[1].drawImage(s, 0, 0, d[0].width, d[0].height); }
+  for (let l = small.length - 2; l >= 0; l--) for (const n of names) { const s = small[l + 1][n][0], d = small[l][n]; d[1].drawImage(s, 0, 0, d[0].width, d[0].height); }
   for (let l = small.length - 1; l >= 0; l--) for (let y = 0; y * tile < height * levels[l]; y++) for (let x = 0; x * tile < width * levels[l]; x++) await put(l, x, y, (g, n) => g.drawImage(small[l][n][0], bleed - x * tile, bleed - y * tile));
+  return above;
 };
 window.world = async () => { const { dem } = await load(); return { PITCH, BASE, LIFT, eggs: Object.values(landmarks.AT).map(([x, y]) => [x, -(y * Math.sin(PITCH) + (dem(x, y) - BASE) * LIFT * Math.cos(PITCH))]) }; };
 /** Ground heights on a grid, for anything the app places by itself. */

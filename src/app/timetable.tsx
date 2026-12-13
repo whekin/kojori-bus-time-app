@@ -24,7 +24,7 @@ import {
 } from "@/components/timetable-rows";
 import { alpha, Fonts, type AppColors } from "@/constants/theme";
 import { useBottomTabInset, useMapBeside } from "@/hooks/use-layout";
-import { useAppColors, useResolvedAppThemeMode } from "@/hooks/use-app-colors";
+import { useAppColors } from "@/hooks/use-app-colors";
 import { useClosestTripStop } from "@/hooks/use-closest-stop";
 import { useI18n } from "@/hooks/use-i18n";
 import { formatDate } from "@/i18n/dates";
@@ -44,7 +44,8 @@ import {
   tripStops,
 } from "@/transit/model";
 import { RouteTag, routeColor, tripAccent } from "@/transit/ui";
-import { SCENE_INK, sceneLookFor } from "@/scene/scene-look";
+import { SCENE_INK } from "@/scene/scene-look";
+import { useSceneLook } from "@/scene/use-scene-look";
 import { tripInScene } from "@/scene/scene-trip";
 import { StopStill } from "@/scene/stop-still";
 import { useTripUi } from "@/transit/trip-ui";
@@ -255,7 +256,7 @@ export default function TimetableScreen({
   const [pickerOpen, setPickerOpen] = useState(false);
   const [showEarlier, setShowEarlier] = useState(false);
   const now = useMinuteClock(isActive);
-  const look = sceneLookFor(useResolvedAppThemeMode());
+  const look = useSceneLook();
   const mapBeside = useMapBeside();
 
   const stops = (trip ? tripStops(trip) : []).map((stop) => ({

@@ -9,7 +9,7 @@ const client = resolve('dist/client');
 const site = resolve('dist/site');
 // Map tiles that are not in the app. They are too many for the image, so they come from a volume (docs/pwa-deployment.md).
 const map = resolve(process.env.MAP_DIR ?? 'scripts/miniature/out/map');
-const MAP_TILE = /^\/map(\/[a-z]+-[0-9a-f]{10}\/(?:art|front)\/\d_\d+_\d+\.avif)$/;
+const MAP_TILE = /^\/map(\/[a-z0-9-]+-[0-9a-f]{10}\/(?:art|front)\/\d_\d+_\d+\.avif)$/;
 const handler = createRequestHandler({ build: resolve('dist/server') });
 
 // Where the app lived before it moved under BASE; old links and bookmarks.

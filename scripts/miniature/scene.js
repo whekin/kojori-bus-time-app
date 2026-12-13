@@ -17,30 +17,64 @@ export const PITCH = 42 * Math.PI / 180, BASE = 420, LIFT = 1.4, LM = 1.5;
 /** 0 in the city, 1 in the hills: houses, roads and trees grow a little where the rider zooms out further. */
 export const rural = (x, y) => (1 - smooth(...HILLS.east, x)) * (1 - smooth(...HILLS.north, y));
 
-// Every colour in the picture. Day, evening and New Year share one model.
+// Every colour in the picture. All looks share one model; `snow` is the colour of snow on trees and roofs, `party` adds the New Year lights. `tint` dims what is handmade to fit the light.
 export const LOOKS = {
   day: {
-    sky: ['#8fd0dc', '#ffe3b8'], haze: '#ffe2b4', far: ['#e2b98f', '#c99a78'], sun: '#fff0cf', sunI: 2.35, amb: '#d3cdf0', ground2: '#ffe0b0', ambI: 1.75,
+    tint: '#ffffff', sky: ['#8fd0dc', '#ffe3b8'], haze: '#ffe2b4', far: ['#e2b98f', '#c99a78'], sun: '#fff0cf', sunI: 2.35, amb: '#d3cdf0', ground2: '#ffe0b0', ambI: 1.75,
     town: '#f3d7a6', grass: '#b9c96a', meadow: '#c9cf72', park: '#93b957', wood: '#7ea552', farm: '#d8c477', rock: '#d7b88c', paved: '#f8e6c3', water: '#3fa7ad', waterHi: '#8fd6cf', bare: '#d9c08a',
     main: '#fff8e4', side: '#fdebc4', path: '#eed9a4', edge: '#cfa267', rail: '#b58a63',
     walls: ['#ffe2ae', '#fbd08e', '#fff0d2', '#f7b980', '#f2a274', '#ffe9c4', '#e9cfae', '#b9ccb4'], roofs: ['#e07a4e', '#d9663f', '#ea8c58', '#cf6a48', '#e39a62', '#bf6248', '#dd7248'], odd: ['#6aa39a', '#93a7ab', '#a9755a'], flat: ['#fdeac8', '#f6dcb4', '#eedcc4', '#f3c9a0'],
     pine: ['#2f7a59', '#3a8a5c', '#479760', '#286c52'], leaf: ['#74ab4d', '#8fbd52', '#5f9c4e', '#a9c653', '#e0b245'], trunk: '#7a4a2c', win: '#9c7a72', winLit: 0,
   },
   evening: {
-    sky: ['#1b2c55', '#e88f74'], haze: '#6d5a86', far: ['#4d4a7c', '#37406f'], sun: '#ffa070', sunI: 1.9, amb: '#8a97e0', ground2: '#6a5a9a', ambI: 2.35,
+    tint: '#b7a3c4', sky: ['#1b2c55', '#e88f74'], haze: '#6d5a86', far: ['#4d4a7c', '#37406f'], sun: '#ffa070', sunI: 1.9, amb: '#8a97e0', ground2: '#6a5a9a', ambI: 2.35,
     town: '#8f7a8c', grass: '#4c6a6a', meadow: '#56726a', park: '#3f6560', wood: '#33595a', farm: '#6f7470', rock: '#75687e', paved: '#a08a94', water: '#2b5f86', waterHi: '#f0a27f', bare: '#75707a',
     main: '#f7d6a6', side: '#c5a48f', path: '#8f8288', edge: '#4d4465', rail: '#5a4e6b',
     walls: ['#b89aa0', '#a88a98', '#c2a6a6', '#a67f88', '#977289', '#b5a0a8', '#8f8aa0', '#7c8c9a'], roofs: ['#8f4650', '#84404e', '#9c5252', '#7a3f50', '#95585a', '#6d3a4c', '#8a4a52'], odd: ['#3a5c74', '#50607c', '#5c4458'], flat: ['#8d8096', '#80768e', '#777088'],
     pine: ['#173f4a', '#1e4a50', '#255352', '#133644'], leaf: ['#3a5e54', '#466a54', '#30554f', '#587058', '#7c6a50'], trunk: '#4a3440', win: '#3a3350', winLit: .7,
   },
-  winter: {
-    sky: ['#24406f', '#f3b09a'], haze: '#b9b5d6', far: ['#a9acd0', '#8791bd'], sun: '#ffdcc0', sunI: 1.95, amb: '#b9c8f2', ground2: '#d6d2f0', ambI: 2.2,
-    town: '#dfe4ee', grass: '#eef3f8', meadow: '#f3f6fa', park: '#e4edf4', wood: '#d3e0ea', farm: '#eaeff5', rock: '#b9bccd', paved: '#d5d9e6', water: '#4f8fb4', waterHi: '#bfe0ec', bare: '#dcdfe8',
-    main: '#c9b8b4', side: '#dcd5d8', path: '#e2e2ea', edge: '#9a9bb8', rail: '#8d88a4',
-    walls: ['#e9c7a0', '#dba981', '#f0d9ba', '#cf9478', '#c17f6c', '#e6d0b4', '#c3b7b4', '#9db0b6'], roofs: ['#f4f8fc', '#eaf1f8', '#f8fbfe', '#e4edf6', '#f0f5fa'], odd: ['#e2ebf4', '#dfe8f2', '#ecf2f8'], flat: ['#eef3f9', '#e6edf5', '#f2f6fb'],
-    pine: ['#2f7468', '#3a8274', '#4a9080', '#276860'], leaf: ['#8f8c92', '#a39c9c', '#837f8a', '#aca5a2', '#97908f'], trunk: '#6a5654', win: '#4a4560', winLit: .7, snow: true,
+};
+
+// Winter comes twice, at dusk and by night, and each has ground with and without snow: the picture is put together
+// from the two along the snow line (`snowAlong` in index.html), so they may differ in colour only, never in light or shape.
+const WINTER = {
+  dusk: {
+    tint: '#efeaf6', sky: ['#24406f', '#f3b09a'], haze: '#b9b5d6', far: ['#a9acd0', '#8791bd'], sun: '#ffe2c8', sunI: 1.72, amb: '#b9cbf4', ground2: '#d6d2f0', ambI: 1.98,
+    water: '#4f8fb4', waterHi: '#bfe0ec', edge: '#9a9bb8', rail: '#8d88a4', party: true, winLit: .7, win: '#4a4560',
+    walls: ['#e9c7a0', '#dba981', '#f0d9ba', '#cf9478', '#c17f6c', '#e6d0b4', '#c3b7b4', '#9db0b6'], trunk: '#6a5654',
+  },
+  night: {
+    tint: '#aea9c4', sky: ['#141d3f', '#5a5c96'], haze: '#4a5288', far: ['#4d558a', '#39427a'], sun: '#c9d2f4', sunI: 1.4, amb: '#9aa2d2', ground2: '#7a749c', ambI: 2.05,
+    water: '#2a4f80', waterHi: '#8fa6d0', edge: '#4d5080', rail: '#57587c', party: true, winLit: .74, win: '#33335c',
+    walls: ['#b89e9f', '#a98b93', '#c2aaa9', '#a57e84', '#967486', '#b3a2aa', '#918ea6', '#7f8ea0'], trunk: '#453f5c',
   },
 };
+Object.assign(LOOKS, {
+  winterbare: {
+    ...WINTER.dusk, town: '#bda273', grass: '#a59a64', meadow: '#ab985f', park: '#a3a874', wood: '#978c68', farm: '#bda677', rock: '#b8a48e', paved: '#dccbb0', bare: '#c2a97e',
+    main: '#f6e9d8', side: '#ecdcc6', path: '#d8c8aa', edge: '#a8927f',
+    roofs: ['#cf7a58', '#c66c4c', '#d88a62', '#bd6850', '#d09468'], odd: ['#6d9690', '#8c9ca4', '#a07464'], flat: ['#e6d8c6', '#dccbb6', '#e2d3c2'],
+    pine: ['#2f7468', '#3a8274', '#4a9080', '#276860'], leaf: ['#9a8474', '#a8917c', '#8b786c', '#b09a82', '#a07f68'],
+  },
+  winter: {
+    ...WINTER.dusk, town: '#dfe4ee', grass: '#eef3f8', meadow: '#f3f6fa', park: '#e4edf4', wood: '#d3e0ea', farm: '#eaeff5', rock: '#b9bccd', paved: '#d5d9e6', bare: '#dcdfe8',
+    main: '#c9b8b4', side: '#dcd5d8', path: '#e2e2ea',
+    roofs: ['#f4f8fc', '#eaf1f8', '#f8fbfe', '#e4edf6', '#f0f5fa'], odd: ['#e2ebf4', '#dfe8f2', '#ecf2f8'], flat: ['#eef3f9', '#e6edf5', '#f2f6fb'],
+    pine: ['#2f7468', '#3a8274', '#4a9080', '#276860'], leaf: ['#8f8c92', '#a39c9c', '#837f8a', '#aca5a2', '#97908f'], snow: '#f4f8fd',
+  },
+  winternightbare: {
+    ...WINTER.night, town: '#75696c', grass: '#68685f', meadow: '#6f6c60', park: '#5c6a66', wood: '#57605f', farm: '#787472', rock: '#706a7e', paved: '#938a98', bare: '#7a7478',
+    main: '#f0cfa2', side: '#b9a294', path: '#87808a',
+    roofs: ['#8a4f55', '#834953', '#965b57', '#7a4556', '#8f6060'], odd: ['#47637a', '#566580', '#5f4c60'], flat: ['#8b8396', '#80798e', '#85809a'],
+    pine: ['#1f4f58', '#265a5e', '#2d6262', '#1b4652'], leaf: ['#5f5862', '#6a626a', '#57515c', '#726a70', '#655a62'],
+  },
+  winternight: {
+    ...WINTER.night, town: '#8a8fa8', grass: '#9fa6c0', meadow: '#a8aec6', park: '#949cb8', wood: '#8089a8', farm: '#9ca3bc', rock: '#787b98', paved: '#9195ae', bare: '#8e93ac',
+    main: '#e8c79c', side: '#b5a5ae', path: '#979bb2',
+    roofs: ['#bcc3da', '#b2bad4', '#c2c9de', '#aab3cf', '#b7bed7'], odd: ['#adb6d0', '#b4bcd5', '#a8b1cc'], flat: ['#b2b9d2', '#a9b1cc', '#babfd7'],
+    pine: ['#1f4f58', '#265a5e', '#2d6262', '#1b4652'], leaf: ['#62677f', '#6d7288', '#5b6078', '#777c90', '#666b80'], snow: '#bec6de',
+  },
+});
 
 async function loadDem() {
   const { x0: X0, x1: X1, y0: Y0, y1: Y1 } = DEM, W = (X1 - X0 + 1) * 256, H = (Y1 - Y0 + 1) * 256;
@@ -233,17 +267,20 @@ export async function build(chunk, lookName = 'day') {
   const cone = (r, h, y, seg = 6) => { const c = new T.ConeGeometry(r, h, seg).toNonIndexed(); c.translate(0, y + h / 2, 0); return c; };
   const join = list => { const p = []; for (const x of list) p.push(...x.attributes.position.array); const o = new T.BufferGeometry(); o.setAttribute('position', new T.Float32BufferAttribute(p, 3)); o.computeVertexNormals(); return o; };
   const pineG = join([cone(3.6, 7, 1.4), cone(2.9, 6.2, 5), cone(2, 5.6, 8.8)]), blob = (r, x, y, z) => { const i = new T.IcosahedronGeometry(r, 1); i.scale(1, .92, 1); i.translate(x, y, z); return i.index ? i.toNonIndexed() : i; };
+  // Snow on every tier, a little proud of the green so that the edge of it shows under.
+  const pineCap = join([cone(2.35, 4, 4.62), cone(2.0, 3.8, 7.62), cone(1.5, 3.9, 10.72)]);
   const leafG = join([blob(3.5, 0, 5.4, 0), blob(2.4, 1.7, 7.2, .5), blob(2.2, -1.6, 6.6, -.4)]);
   const leafy = (x, y) => rand() < rural(x, y) ? (Math.sin(x / 190) + Math.sin(y / 140 + 2) + rand() * 2.2) > 2.1 : rand() < .74, seed = t => rng(Math.imul(Math.round(t[0] * 10), 73856093) ^ Math.imul(Math.round(t[1] * 10), 19349663));
-  const groups = { pine: [], leaf: [] }; for (const t of trees) { rand = seed(t); const own = leafy(t[0], t[1]), odd = rand(); groups[(t[3] > 200 ? odd < .06 : t[3] > 100 ? odd < .88 : own) ? 'leaf' : 'pine'].push(t); }
+  const snow = C(look.snow ?? '#fff'), groups = { pine: [], leaf: [] }; for (const t of trees) { rand = seed(t); const own = leafy(t[0], t[1]), odd = rand(); groups[(t[3] > 200 ? odd < .06 : t[3] > 100 ? odd < .88 : own) ? 'leaf' : 'pine'].push(t); }
   for (const name of ['pine', 'leaf']) {
     const list = groups[name], mat = new T.MeshLambertMaterial({ flatShading: name === 'pine' }), im = new T.InstancedMesh(name === 'pine' ? pineG : leafG, mat, list.length), M = new T.Matrix4(), q = new T.Quaternion(), up = new T.Vector3(0, 1, 0);
-    list.forEach((t, i) => { const [x, y, k] = t; rand = seed(t); rand(); const f = k * lerp(1.35, 1.65, rural(x, y)) * (.72 + rand() * .55), col = C(pick(look[name])).multiplyScalar(.93 + rand() * .14); if (look.snow) col.lerp(C('#f4f8fd'), name === 'pine' ? .3 + rand() * .25 : .45); q.setFromAxisAngle(up, rand() * 6); M.compose(new T.Vector3(x, ground(x, y) - .4, -y), q, new T.Vector3(f, f * (.9 + rand() * .3), f)); im.setMatrixAt(i, M); im.setColorAt(i, col); });
+    list.forEach((t, i) => { const [x, y, k] = t; rand = seed(t); rand(); const f = k * lerp(1.35, 1.65, rural(x, y)) * (.72 + rand() * .55), col = C(pick(look[name])).multiplyScalar(.93 + rand() * .14); if (look.snow) col.lerp(snow, name === 'pine' ? .06 + rand() * .12 : .45); q.setFromAxisAngle(up, rand() * 6); M.compose(new T.Vector3(x, ground(x, y) - .4, -y), q, new T.Vector3(f, f * (.9 + rand() * .3), f)); im.setMatrixAt(i, M); im.setColorAt(i, col); });
     im.castShadow = im.receiveShadow = true; scene.add(im);
+    if (look.snow && name === 'pine') { const cap = new T.InstancedMesh(pineCap, new T.MeshLambertMaterial({ flatShading: true, color: snow }), list.length); cap.instanceMatrix = im.instanceMatrix; cap.receiveShadow = true; scene.add(cap); }
   }
 
   // --- handmade places
-  landmarks.add({ scene, look, ground, H, LM, rural, hits, C, V, Soup, solid, data, lookName });
+  landmarks.add({ scene, look, ground, H, LM, rural, hits, C, V, Soup, solid, data });
 
   // --- light
   scene.add(new T.HemisphereLight(C(look.amb), C(look.ground2), look.ambI));

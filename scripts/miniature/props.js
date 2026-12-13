@@ -9,6 +9,7 @@ const PAINT = {
   day: { tint: '#ffffff', glass: '#27404a', glass2: '#4d7482', shade: .34, shadow: '#4a3a5c' },
   evening: { tint: '#b7a3c4', glass: '#ffca78', glass2: '#ffe0a6', shade: .5, shadow: '#120c26' },
   winter: { tint: '#f4effa', glass: '#ffd48c', glass2: '#ffe7ba', shade: .3, shadow: '#3c4a7c' },
+  winternight: { tint: '#b3b2d8', glass: '#ffca78', glass2: '#ffe0a6', shade: .45, shadow: '#141a3c' },
 };
 
 /** Coloured faces, flat-shaded. `glow` faces ignore the light. */
@@ -52,7 +53,7 @@ class Model {
 
 /** Isuzu Novociti Life in Tbilisi green, a little plumper than life so it reads at thumb size. Drives towards +x. */
 function bus(look) {
-  const m = new Model(), P = PAINT[look], lit = look !== 'day', snow = look === 'winter', t = C(P.tint).lerp(C('#ffffff'), .75), col = s => C(s).multiply(t);
+  const m = new Model(), P = PAINT[look], lit = look !== 'day', snow = LOOKS[look].snow, t = C(P.tint).lerp(C('#ffffff'), .75), col = s => C(s).multiply(t);
   const green = col('#4fc05a'), deep = col('#38a24a'), roof = snow ? C('#f6f9fe') : col('#6fd473'), black = col('#1d2a30'), tyre = col('#2a2c33'), hub = col('#c9ccd2'), glass = C(P.glass), hi = C(P.glass2), amber = C('#ffb43c'), white = C('#fff7df');
   const L = 8.6, W = 3.1, hw = W / 2;
   m.slab(L, W - .12, .5, .42, .8, col('#27343a'), { cap: false });
@@ -82,7 +83,7 @@ function bus(look) {
 
 /** The blue Ford Transit that runs the 400s and 500s, as plump as the bus beside it. Drives towards +x. */
 function minibus(look) {
-  const m = new Model(), P = PAINT[look], lit = look !== 'day', snow = look === 'winter', t = C(P.tint).lerp(C('#ffffff'), .75), col = s => C(s).multiply(t);
+  const m = new Model(), P = PAINT[look], lit = look !== 'day', snow = LOOKS[look].snow, t = C(P.tint).lerp(C('#ffffff'), .75), col = s => C(s).multiply(t);
   const blue = col('#2f74b5'), bonnet = col('#4287c6'), roof = snow ? C('#f6f9fe') : col('#5a9bd4'), dark = col('#3c444d'), black = col('#1d2a30'), tyre = col('#2a2c33'), hub = col('#d3d7dc'), glass = C(P.glass), hi = C(P.glass2), white = C('#fff7df');
   const screen = lit ? C('#ffd890') : C('#6fa0ae'), hw = y => 1.36 - Math.max(0, y - 1.9) * .13;
   m.hull([
@@ -124,7 +125,7 @@ function sign(look, mode, plate, ink, k, pad) {
   return m;
 }
 
-const VERMILION = { day: '#ee4f2e', evening: '#ff6a45', winter: '#e8452f' }, PINE = { day: '#0d6a5b', evening: '#1f8a7e', winter: '#1f5f7c' };
+const VERMILION = { day: '#ee4f2e', evening: '#ff6a45', winter: '#e8452f', winternight: '#ff6a45' }, PINE = { day: '#0d6a5b', evening: '#1f8a7e', winter: '#0d6a5b', winternight: '#1f8a7e' };
 const MAKE = {
   bus, minibus,
   here: (l, mode) => sign(l, mode, VERMILION[l], PAPER, 1.75, VERMILION[l]), look: (l, mode) => sign(l, mode, PAPER, VERMILION[l], 1.75, VERMILION[l]),
@@ -144,7 +145,7 @@ export function propScene(kind, look, turn, { w, h, anchor }) {
   // Where the headlights of what drives are, in metres from its middle.
   const lights = { bus: 4.2, minibus: 3.4 }[kind];
   if (lights) flat(lights * 2.6, 5.4, glowTexture(), P.shadow, .45);
-  if (lights && look !== 'day') flat(6.2, 5, beamTexture(), '#ffe3a0', look === 'evening' ? .75 : .5, lights + 3.1, 0, body);
+  if (lights && look !== 'day') flat(6.2, 5, beamTexture(), '#ffe3a0', look === 'winter' ? .5 : .75, lights + 3.1, 0, body);
   const s = Math.sin(PITCH), c = Math.cos(PITCH), camera = new THREE.OrthographicCamera(-w / 2, w / 2, h * anchor, -h * (1 - anchor), 1, 400); camera.position.set(0, s * 100, c * 100); camera.lookAt(0, 0, 0); camera.updateMatrixWorld();
   return { scene, camera };
 }

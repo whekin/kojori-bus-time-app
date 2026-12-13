@@ -9,8 +9,8 @@ A slanted picture of Tbilisi and the hills around it, as far as TTC has stops (M
   - `extent.js` says how much ground is downloaded, modelled and pictured. Change it there only, then fetch, prep and bake again.
   - `scene.js` builds terrain, roads, houses, trees and light for one rectangle. `landmarks.js` holds the handmade places.
   - `bun still.ts name:look:x:v:width[:px per m][:aspect]` renders a picture into `out/` to judge artwork. `bun where.ts x,y` converts map metres to picture coordinates.
-  - `bun bake.ts [day,evening,winter] [--data-only]` writes tiles to `assets/scene/` (in the app) and `out/map/<look>-<hash>/` (to download), `src/scene/world.json` and `src/scene/tiles.generated.ts`. About ten minutes per look.
-  - `props.js` models the live things (bus, minibus and signs); `bun props.ts [day,evening,winter] [--preview]` renders them into sprite sheets and paints the clouds around the picture (`--clouds-only`): `assets/scene/props/` and `src/scene/props.generated.ts`. Seconds per look, no map bake needed.
+  - `bun bake.ts [day,evening,winter,winternight] [--data-only]` writes tiles to `assets/scene/` (in the app) and `out/map/<set>-<hash>/` (to download), `src/scene/world.json` and `src/scene/tiles.generated.ts`. About ten minutes for `day` or `evening`, most of an hour for a winter. Metro's web server breaks while it runs: restart it after.
+  - `props.js` models the live things (bus, minibus and signs); `bun props.ts [day,evening,winter,winternight] [--preview]` renders them into sprite sheets and paints the clouds around the picture (`--clouds-only`): `assets/scene/props/` and `src/scene/props.generated.ts`. Seconds per look, no map bake needed.
 - `src/scene/` — the app side.
   - `projection.ts` places coordinates, stops and buses on the picture and lays route lines over the hills. `tiles.ts` picks tiles and knows where each one is.
   - `route-lines.tsx` draws the lines as SVG, cut into the same tiles as the picture (`line-shapes.ts`), so they cost nothing while the map moves.
@@ -27,6 +27,14 @@ A slanted picture of Tbilisi and the hills around it, as far as TTC has stops (M
 - The hash is of the pictures, so a new bake is a new folder. **Upload it before releasing the app that names it, and keep the folders of every version still in use** — how: [pwa-deployment.md](../pwa-deployment.md).
 - Until a tile arrives, or without a connection, the softer one below it shows.
 - `art` is the picture. `front` holds handmade places alone, to lie over the route lines; only tiles with something in them exist.
+
+## Winter and the snow line
+
+- `winter` and `winternight` are the day and the evening under snow, with New Year lights. `season.ts` says when they show: the setting "Winter on the map", by itself 15 December to 31 January.
+- Snow in the hills often stops above Tbilisi, so it starts at a height the rider sets (Settings → Appearance, 800 m by default: Shindisi and up). Eight heights are baked (`SNOW_LINES` in `bake.ts`), plus snow everywhere and nowhere.
+- A winter look has sets of tiles instead of one: `winter-all` (snow everywhere), `winter-bare` (none) and `winter-<height>`, which holds only the tiles that line runs through. `SNOWED_IN` lists the tiles wholly above each line; `setFor` in `tiles.ts` picks the set. One winter with all its heights is about 200 MB, six times a plain look.
+- The app ships only the three coarsest winter levels for `SNOW_INSIDE` (800 m). All other winter tiles are downloaded, along 380 and 316 too.
+- `bun still.ts name:winter@800:…` renders a picture with a snow line.
 
 ## Rules
 

@@ -8,7 +8,7 @@ import { TripHeader } from '@/components/trip-header';
 import { TtcStatusButton } from '@/components/ttc-status-button';
 import { getStopCuration } from '@/constants/curated-stops';
 import { alpha, type AppColors } from '@/constants/theme';
-import { useAppColors, useResolvedAppThemeMode } from '@/hooks/use-app-colors';
+import { useAppColors } from '@/hooks/use-app-colors';
 import { useClosestTripStop } from '@/hooks/use-closest-stop';
 import { useI18n } from '@/hooks/use-i18n';
 import { useScreenSize } from '@/hooks/use-layout';
@@ -19,7 +19,8 @@ import { createThemedStyles } from '@/utils/themed-styles';
 
 import { toScene, type ScenePoint } from './projection';
 import { SceneBus } from './scene-bus';
-import { SCENE_INK, sceneLookFor } from './scene-look';
+import { SCENE_INK } from './scene-look';
+import { useSceneLook } from './use-scene-look';
 import { SceneMap, SceneMarker, type SceneMapHandle } from './scene-map';
 import { RiderDot } from './scene-pins';
 import { depth, ORDINARY_RANK, SceneSigns, signAt, type SceneSign } from './scene-signs';
@@ -45,7 +46,7 @@ export function StopScene({ trip, height, topInset, isActive }: {
 }) {
   const colors = useAppColors();
   const styles = getStyles(colors);
-  const look = sceneLookFor(useResolvedAppThemeMode());
+  const look = useSceneLook();
   const ink = SCENE_INK[look];
   const { t, resolvedLanguage, localizedStopName } = useI18n();
   const { width } = useScreenSize();

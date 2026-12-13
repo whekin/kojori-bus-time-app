@@ -37,6 +37,7 @@ import { CLOUD_RIM, PROP_IMAGES } from './props.generated';
 import { lineInTile, linkInTile, tileBox } from './line-shapes';
 import { RouteLines } from './route-lines';
 import { SCENE_INK } from './scene-look';
+import { useSnowLine } from './use-scene-look';
 import type { SceneRoute } from './scene-trip';
 import {
   bakedLook,
@@ -50,11 +51,13 @@ import {
   tilePixels,
   tilesFor,
   tileSource,
+  tileStandIn,
   tileSpan,
   TOP_LEVEL,
   type SceneLayer,
   type SceneLook,
   type SceneRect,
+  type SnowLine,
   type TileRef,
 } from './tiles';
 
@@ -613,7 +616,8 @@ function Tiles({ look, routes, view, underlay = true, levels }: {
   levels?: number[];
 }) {
   const baked = bakedLook(look);
-  const has = (key: string) => tileSource(baked, 'art', key) != null;
+  const snowLine = useSnowLine();
+  const has = (key: string) => tileSource(baked, 'art', key, snowLine) != null;
   // The whole world at its coarsest always lies underneath, so a fast fling
   // shows a soft picture instead of holes.
   const tiles = new Map(underlay ? tilesFor(WHOLE_WORLD, 0, has).map(tile => [tile.key, tile]) : []);
@@ -621,13 +625,13 @@ function Tiles({ look, routes, view, underlay = true, levels }: {
     for (const tile of tilesFor(view!.rect, level, has)) tiles.set(tile.key, tile);
   }
   // Handmade places rise in front of the lines that pass behind them, so they are needed only where one does.
-  const raised = view ? tilesFor(view.rect, view.level, has).filter(tile => tileSource(baked, 'front', tile.key) != null
+  const raised = view ? tilesFor(view.rect, view.level, has).filter(tile => tileSource(baked, 'front', tile.key, snowLine) != null
     && routes.some(({ road, link }) => (road && lineInTile(road, tile.level, tileBox(tile)).length) || linkInTile(link, tile.level, tileBox(tile)))) : [];
   return (
     <>
-      <TileLevels look={baked} layer="art" tiles={[...tiles.values()]} />
+      <TileLevels look={baked} snowLine={snowLine} layer="art" tiles={[...tiles.values()]} />
       {view && routes.length ? <RouteLines look={look} routes={routes} level={view.level} rect={view.rect} /> : null}
-      {raised.length ? <TileLevels look={baked} layer="front" tiles={raised} /> : null}
+      {raised.length ? <TileLevels look={baked} snowLine={snowLine} layer="front" tiles={raised} /> : null}
       {/* The picture ends in clouds, not in a straight edge. */}
       {!view || nearEdge(view.rect) ? (
         <Image
@@ -644,11 +648,11 @@ function Tiles({ look, routes, view, underlay = true, levels }: {
 }
 
 /** Tiles of one layer, the sharper levels over the coarser ones. */
-function TileLevels({ look, layer, tiles }: { look: SceneLook; layer: SceneLayer; tiles: TileRef[] }) {
+function TileLevels({ look, snowLine, layer, tiles }: { look: SceneLook; snowLine: SnowLine; layer: SceneLayer; tiles: TileRef[] }) {
   return LEVELS.map((pixels, level) => (
     <View key={level} style={[styles.world, { transform: [{ scale: LEVELS[TOP_LEVEL]! / pixels }] }]}>
       {tiles.filter(tile => tile.level === level).map(tile => (
-        <Tile key={`${look}/${tile.key}`} look={look} layer={layer} tile={tile} />
+        <Tile key={`${look}/${tile.key}`} look={look} snowLine={snowLine} layer={layer} tile={tile} />
       ))}
     </View>
   ));
@@ -658,7 +662,7 @@ function TileLevels({ look, layer, tiles }: { look: SceneLook; layer: SceneLayer
 const RETRY_MS = 4_000;
 const LONGEST_RETRY_MS = 120_000;
 
-const Tile = React.memo(function Tile({ look, layer, tile }: { look: SceneLook; layer: SceneLayer; tile: TileRef }) {
+const Tile = React.memo(function Tile({ look, snowLine, layer, tile }: { look: SceneLook; snowLine: SnowLine; layer: SceneLayer; tile: TileRef }) {
   const [attempt, setAttempt] = useState({ count: 0, failed: false });
   useEffect(() => {
     if (!attempt.failed) return;
@@ -666,7 +670,7 @@ const Tile = React.memo(function Tile({ look, layer, tile }: { look: SceneLook; 
     const timer = setTimeout(() => setAttempt({ count: attempt.count + 1, failed: false }), wait);
     return () => clearTimeout(timer);
   }, [attempt]);
-  const source = tileSource(look, layer, tile.key);
+  const source = tileSource(look, layer, tile.key, snowLine);
   if (source == null) return null;
   const { width, height } = tilePixels(tile);
   const online = typeof source === 'object';
@@ -674,6 +678,8 @@ const Tile = React.memo(function Tile({ look, layer, tile }: { look: SceneLook; 
     <Image
       key={attempt.count}
       source={source}
+      placeholder={online ? tileStandIn(look, layer, tile.key) : undefined}
+      placeholderContentFit="fill"
       accessible={false}
       alt=""
       cachePolicy={online ? 'memory-disk' : 'memory'}

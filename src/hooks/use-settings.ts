@@ -13,6 +13,8 @@ import {
   DEFAULT_TBILISI_FAVORITES,
 } from '@/services/ttc';
 import type { AppLanguage } from '@/i18n/languages';
+import { DEFAULT_SNOW_LINE, DEFAULT_WINTER_MAP, isSnowLine, isWinterMap, type WinterMap } from '@/scene/season';
+import type { SnowLine } from '@/scene/tiles';
 
 const STORAGE_KEY = '@kojori_settings_v2';
 export const DEFAULT_TBILISI_STOP_ID = '1:2994';
@@ -51,6 +53,10 @@ export interface Settings {
   colorSource: AppColorSource;
   /** Light, dark, or follow system */
   themeMode: AppThemeMode;
+  /** When the illustrated map is in winter */
+  winterMap: WinterMap;
+  /** How high the snow starts on the winter map, in metres above the sea */
+  snowLine: SnowLine;
   /** Reveal hidden debug controls in Settings */
   debugOptionsUnlocked: boolean;
   /** Show deterministic demo states on Departures and Map for UI testing */
@@ -75,6 +81,8 @@ const DEFAULTS: Settings = {
   sharedDirection: 'toKojori',
   colorSource: DEFAULT_APP_COLOR_SOURCE,
   themeMode: DEFAULT_APP_THEME_MODE,
+  winterMap: DEFAULT_WINTER_MAP,
+  snowLine: DEFAULT_SNOW_LINE,
   debugOptionsUnlocked: false,
   cancelledBusDemo: false,
   ttcHealthDemo: 'off',
@@ -135,7 +143,9 @@ export function SettingsProvider({ children }: { children: React.ReactNode }) {
         } = parsed;
         const launchBehavior = migrateLaunchBehavior(parsed);
         const colorSource = isAppColorSource(rest.colorSource) ? rest.colorSource : DEFAULT_APP_COLOR_SOURCE;
-        setSettings({ ...DEFAULTS, ...(rest as Partial<Settings>), launchBehavior, colorSource });
+        const winterMap = isWinterMap(rest.winterMap) ? rest.winterMap : DEFAULT_WINTER_MAP;
+        const snowLine = isSnowLine(rest.snowLine) ? rest.snowLine : DEFAULT_SNOW_LINE;
+        setSettings({ ...DEFAULTS, ...(rest as Partial<Settings>), launchBehavior, colorSource, winterMap, snowLine });
       })
       .catch(() => { })
       .finally(() => setIsLoaded(true));

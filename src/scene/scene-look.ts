@@ -29,9 +29,14 @@ export const SCENE_INK: Record<SceneLook, {
     lines: ['#6FDDB8', '#FF8F70', '#8FC3FF', '#DCAAF2'], onlyLine: '#FFCF7D', casing: '#2A2547',
   },
   winter: {
-    sky: '#6F90C6', ink: '#1D3557', rider: '#2F7DE1', label: '#1D3557', halo: '#FFFFFF',
-    tags: ['#1F5F7C', '#B8432A', '#2F7A57', '#74458F'],
-    lines: ['#1F5F7C', '#C2452F', '#2F7A57', '#7F4F9B'], onlyLine: '#1F5F7C', casing: '#FFFFFF',
+    sky: '#C3D6EE', ink: '#143F38', rider: '#2F7DE1', label: '#17373F', halo: '#FFFFFF',
+    tags: ['#0D5C50', '#B8432A', '#2B628F', '#74458F'],
+    lines: ['#0D6A5B', '#C2452F', '#2E6C9E', '#7F4F9B'], onlyLine: '#0D6A5B', casing: '#FFFFFF',
+  },
+  winternight: {
+    sky: '#232E5A', ink: '#F4F0E8', rider: '#6FB1FF', label: '#FFF6E6', halo: '#141B3C',
+    tags: ['#1B7D74', '#B8432A', '#2F6FA6', '#8355A3'],
+    lines: ['#6FDDB8', '#FF8F70', '#8FC3FF', '#DCAAF2'], onlyLine: '#FFCF7D', casing: '#262A55',
   },
 };
 
@@ -41,6 +46,7 @@ export function lineColor(look: SceneLook, accent: number, alone: boolean) {
   return alone && !accent ? onlyLine : lines[accent]!;
 }
 
-export function sceneLookFor(mode: AppResolvedThemeMode): SceneLook {
+export function sceneLookFor(mode: AppResolvedThemeMode, winter = false): SceneLook {
+  if (winter) return mode === 'dark' ? 'winternight' : 'winter';
   return mode === 'dark' ? 'evening' : 'day';
 }

@@ -33,6 +33,7 @@ import { useTabNav } from '@/hooks/use-tab-nav';
 import { combineData, useTripRoutes, useTripVehicles } from '@/hooks/use-trip-map';
 import { useWatchedPosition } from '@/map';
 import { SCENE_INK, sceneLookFor } from '@/scene/scene-look';
+import { useWinterMap } from '@/scene/use-scene-look';
 import { tripInScene } from '@/scene/scene-trip';
 import { TripScene } from '@/scene/trip-scene';
 import { findStop, type ArrivalTime, type StopInfo } from '@/services/ttc';
@@ -153,6 +154,7 @@ export default function ExploreScreen({
   }));
   const colors = isActive ? liveColors : inactiveThemeSnapshot.colors;
   const resolvedThemeMode = isActive ? liveResolvedThemeMode : inactiveThemeSnapshot.resolvedThemeMode;
+  const sceneInk = SCENE_INK[sceneLookFor(resolvedThemeMode, useWinterMap())];
   const { t, ttcLocale, localizedStopName } = useI18n();
   const reduceMotion = useReducedMotion();
   const styles = useMemo(() => createStyles(colors), [colors]);
@@ -880,8 +882,8 @@ export default function ExploreScreen({
       ) : null}
 
       <TripHeader
-        sky={mapKind === 'scene' ? SCENE_INK[sceneLookFor(resolvedThemeMode)].sky : colors.bg}
-        ink={mapKind === 'scene' ? SCENE_INK[sceneLookFor(resolvedThemeMode)].ink : colors.text}
+        sky={mapKind === 'scene' ? sceneInk.sky : colors.bg}
+        ink={mapKind === 'scene' ? sceneInk.ink : colors.text}
         top={insets.top}
         actions={<TtcStatusButton large />}>
         {mapRoutes.map(route => {

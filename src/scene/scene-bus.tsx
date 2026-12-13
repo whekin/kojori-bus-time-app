@@ -13,7 +13,7 @@ import Animated, {
 
 import { useReducedMotion } from '@/hooks/use-reduced-motion';
 
-import { PROP_IMAGES, PROP_SHEETS } from './props.generated';
+import { PROP_SHEETS } from './props.generated';
 import { standOn, type Road } from './road';
 import { MarkerStand, markerSize, markerStyle, type SceneCamera } from './scene-map';
 import { Fade } from './scene-pins';
@@ -21,6 +21,7 @@ import { depth } from './scene-signs';
 import { NUMBER_SPOTS, type NumberSpot } from './spread';
 import type { SceneLook } from './tiles';
 import { DRIVE_MS, type DrivenBus } from './use-driven-buses';
+import { usePropImage } from './use-scene-look';
 
 /** The minibus has a sheet of its own, cut the same way. */
 const SHEET = PROP_SHEETS.bus;
@@ -70,6 +71,7 @@ export function SceneBus({ camera, look, bus, color, number = 'under', label, on
 }) {
   const reduceMotion = useReducedMotion();
   const kind = bus.minibus ? 'minibus' : 'bus';
+  const image = usePropImage(look, kind);
   const axle = AXLE_DP[kind];
   const road = roadOnScreen(bus.road);
   const onRoad = bus.road != null && bus.metres != null;
@@ -121,7 +123,7 @@ export function SceneBus({ camera, look, bus, color, number = 'under', label, on
           <View style={styles.sprite}>
             <Animated.View style={turn}>
               <Image
-                source={PROP_IMAGES[`${look}-${kind}`] ?? PROP_IMAGES[`day-${kind}`]}
+                source={image}
                 accessible={false}
                 alt=""
                 // One decoded sheet in memory serves every bus.

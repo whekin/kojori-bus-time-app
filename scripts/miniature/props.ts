@@ -1,11 +1,11 @@
-// Sprite sheets of live things: bun props.ts [day,evening,winter] [--preview] [--clouds-only]
+// Sprite sheets of live things: bun props.ts [day,evening,winter,winternight] [--preview] [--clouds-only]
 //   assets/scene/props/<look>-<sheet>.webp, frames in reading order; src/scene/props.generated.ts says how they are cut
 import sharp from 'sharp';
 import { WORLD } from './extent.js';
 import { stage } from './stage';
 
 const cloudsOnly = Bun.argv.includes('--clouds-only');
-const looks = (Bun.argv.slice(2).find(a => !a.startsWith('--')) ?? 'day,evening').split(','), preview = Bun.argv.includes('--preview');
+const looks = (Bun.argv.slice(2).find(a => !a.startsWith('--')) ?? 'day,evening,winter,winternight').split(','), preview = Bun.argv.includes('--preview');
 const DP = 5, DENSITY = 3; // dp a metre, pixels a dp
 const TURNS = 64;
 /** A row of each sign sheet for every way to travel, in the order of SIGN_ROWS in src/scene/scene-pins.tsx. */
@@ -20,7 +20,7 @@ const SHEETS = {
 };
 /** The picture ends in a bank of clouds that thins out into the sky around it: src/scene/scene-look.ts has the sky. */
 const CLOUDS: Record<string, { lit: string; shade: string }> = {
-  day: { lit: '#FDFEFB', shade: '#C3E2E8' }, evening: { lit: '#5B5E93', shade: '#2B3159' }, winter: { lit: '#E9F0FB', shade: '#A9BFE2' },
+  day: { lit: '#FDFEFB', shade: '#C3E2E8' }, evening: { lit: '#5B5E93', shade: '#2B3159' }, winter: { lit: '#F4F8FD', shade: '#B9CCEA' }, winternight: { lit: '#6F7DB8', shade: '#2C3867' },
 };
 /** How far the clouds reach past the picture, in metres. */
 const CLOUD_RIM = 1800;

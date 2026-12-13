@@ -1,4 +1,4 @@
-// Bakes the illustrated world: bun bake.ts [day,evening,winter] [--data-only]
+// Bakes the illustrated world: bun bake.ts [day,evening,winter,winternight] [--data-only]
 //   assets/scene/<look>/<layer>/<level>_<x>_<y>.avif             tiles that ship inside the app
 //   out/map/<look>-<version>/<layer>/<level>_<x>_<y>.avif        all the others; the app downloads them (see docs/agents/scene.md)
 //   src/scene/world.json                                         projection and heights
@@ -10,7 +10,15 @@ import { GROUND, HILLS, ORIGIN, WORLD } from './extent.js';
 import { stage } from './stage';
 
 const app = `${import.meta.dir}/../..`, assets = `${app}/assets/scene`, online = `${import.meta.dir}/out/map`;
-const LOOKS = ['day', 'evening', 'winter'];
+const LOOKS = ['day', 'evening', 'winter', 'winternight'];
+/**
+ * Winter is baked for each of these snow lines, in metres above the sea: `<look>-all` is under snow everywhere, `<look>-bare`
+ * nowhere, and `<look>-<line>` holds only the tiles where the line itself passes. The rider picks one in Settings.
+ */
+const SNOW_LINES = [500, 600, 700, 800, 900, 1000, 1100, 1200];
+/** The line whose coarse tiles ship in the app. Everything sharper is downloaded, as winter lasts only so long. */
+const SNOW_INSIDE = 800;
+const snowy = (look: string) => look.startsWith('winter');
 const looks = (Bun.argv[2] && !Bun.argv[2].startsWith('--') ? Bun.argv[2] : LOOKS.join()).split(',');
 const dataOnly = Bun.argv.includes('--data-only');
 // The last level is sharp enough for a phone at walking zoom. The two sharpest exist only where a rider has a reason to look.
@@ -68,11 +76,11 @@ if (!dataOnly) {
   let bytes: Record<string, number> = {}, count = 0, told = 0;
   const jobs = new Set<Promise<void>>();
   await s.expose('progress', (part: number) => { if (part - told >= 0.1) { told = part; console.log(`  ${Math.round(part * 100)} %`); } });
-  await s.expose('saveTile', async (look: string, layer: string, level: number, x: number, y: number, b64: string) => {
-    const art = layer === 'art', key = `${level}_${x}_${y}`, inside = shipped(key);
+  await s.expose('saveTile', async (set: string, layer: string, level: number, x: number, y: number, b64: string) => {
+    const art = layer === 'art', key = `${level}_${x}_${y}`, inside = !snowy(set) && shipped(key);
     const job = sharp(Buffer.from(b64, 'base64')).avif({ quality: art ? 50 : 60, effort: 5, chromaSubsampling: art ? '4:2:0' : '4:4:4' }).toBuffer().then(async picture => {
       const group = `${inside ? 'app' : 'online'}/${layer}/${level}`; bytes[group] = (bytes[group] ?? 0) + picture.length; count++;
-      await Bun.write(`${inside ? `${assets}/${look}` : `${online}/${look}`}/${layer}/${key}.avif`, picture);
+      await Bun.write(`${inside ? assets : online}/${set}/${layer}/${key}.avif`, picture);
     }).finally(() => { jobs.delete(job); });
     jobs.add(job);
     // Waiting here slows the page down to the speed of the encoder, so pictures never pile up in memory.
@@ -82,23 +90,36 @@ if (!dataOnly) {
     bytes = {}; count = 0; told = 0; const t = performance.now();
     await rm(`${assets}/${look}`, { recursive: true, force: true }); await mkdir(online, { recursive: true });
     for (const old of await readdir(online)) if (old === look || old.startsWith(`${look}-`)) await rm(`${online}/${old}`, { recursive: true });
-    await s.call('bake', look, world, [...worth]); await Promise.all(jobs);
-    const hash = createHash('sha256');
-    for (const file of [...new Bun.Glob('**/*.avif').scanSync(`${online}/${look}`)].sort()) hash.update(file).update(await Bun.file(`${online}/${look}/${file}`).bytes());
-    await rename(`${online}/${look}`, `${online}/${look}-${hash.digest('hex').slice(0, 10)}`);
+    for (const old of await readdir(online)) if (old === `${look}.json`) await rm(`${online}/${old}`);
+    const above = await s.call('bake', look, world, [...worth], snowy(look) ? SNOW_LINES : undefined) as Record<string, string[]>; await Promise.all(jobs);
+    if (snowy(look)) {
+      const high = new Set(above[SNOW_INSIDE]), has = (path: string) => Bun.file(path).exists();
+      for (const file of new Bun.Glob('art/[0-2]_*.avif').scanSync(`${online}/${look}-all`)) for (const layer of ['art', 'front']) {
+        const key = name(file.slice(4)), line = await has(`${online}/${look}-${SNOW_INSIDE}/art/${key}.avif`);
+        const from = `${online}/${look}-${line ? SNOW_INSIDE : high.has(key) ? 'all' : 'bare'}/${layer}/${key}.avif`;
+        if (await has(from)) await Bun.write(`${assets}/${look}/${layer}/${key}.avif`, Bun.file(from));
+      }
+      await Bun.write(`${online}/${look}.json`, JSON.stringify(above));
+    }
+    for (const set of snowy(look) ? ['all', 'bare', ...SNOW_LINES].map(line => `${look}-${line}`) : [look]) {
+      const hash = createHash('sha256');
+      for (const file of [...new Bun.Glob('**/*.avif').scanSync(`${online}/${set}`)].sort()) hash.update(file).update(await Bun.file(`${online}/${set}/${file}`).bytes());
+      await rename(`${online}/${set}`, `${online}/${set}-${hash.digest('hex').slice(0, 10)}`);
+    }
     const total = (part: string) => `${(Object.entries(bytes).filter(([k]) => k.startsWith(part)).reduce((sum, [, v]) => sum + v, 0) / 1e6).toFixed(1)} MB`;
     console.log(look, count, 'tiles,', total('app'), 'in the app,', total('online'), 'to download,', `${Math.round((performance.now() - t) / 1000)} s`, Object.fromEntries(Object.entries(bytes).map(([k, v]) => [k, Math.round(v / 1000)])));
   }
 }
 await s.close();
 
-const table: string[] = [], listing: string[] = [];
+const table: string[] = [], listing: string[] = [], snow: string[] = [];
 /** One bit for each tile of a level, row by row, packed into base64. */
 const bits = (keys: Set<string>, level: number) => {
   const { cols, rows } = grid(level), packed = new Uint8Array(Math.ceil(cols * rows / 8));
   for (let i = 0; i < cols * rows; i++) if (keys.has(`${level}_${i % cols}_${Math.floor(i / cols)}`)) packed[i >> 3]! |= 1 << (i & 7);
   return Buffer.from(packed).toString('base64');
 };
+const byLevel = (keys: Set<string>) => [...new Set([...keys].map(key => +key.split('_')[0]!))].sort().map(level => ` ${level}: '${bits(keys, level)}'`).join(',');
 const folders = async (path: string) => (await readdir(path).catch(() => [])).filter(f => !f.startsWith('.')).sort();
 for (const look of (await folders(assets)).filter(n => LOOKS.includes(n))) {
   table.push(`  ${look}: {`);
@@ -109,11 +130,15 @@ for (const look of (await folders(assets)).filter(n => LOOKS.includes(n))) {
   }
   table.push('  },');
 }
-for (const folder of await folders(online)) {
-  listing.push(`  ${folder.split('-')[0]}: {\n    folder: '${folder}',`);
+for (const look of LOOKS.filter(snowy)) {
+  const above = await Bun.file(`${online}/${look}.json`).json().catch(() => null) as Record<string, string[]> | null;
+  if (above) snow.push(`  ${look}: {`, ...SNOW_LINES.map(line => `    ${line}: {${byLevel(new Set(above[line]))} },`), '  },');
+}
+for (const folder of (await folders(online)).filter(f => !f.endsWith('.json'))) {
+  listing.push(`  '${folder.replace(/-[0-9a-f]{10}$/, '')}': {\n    folder: '${folder}',`);
   for (const layer of await folders(`${online}/${folder}`)) {
     const keys = new Set((await folders(`${online}/${folder}/${layer}`)).map(name));
-    listing.push(`    ${layer}: {${[...new Set([...keys].map(key => +key.split('_')[0]!))].sort().map(level => ` ${level}: '${bits(keys, level)}'`).join(',')} },`);
+    listing.push(`    ${layer}: {${byLevel(keys)} },`);
   }
   listing.push('  },');
 }
@@ -124,9 +149,16 @@ type Layers<T> = { art: T; front?: T };
 export const TILES: Partial<Record<string, Layers<Record<string, number>>>> = {
 ${table.join('\n')}
 };
-/** Tiles to download: where they are, and for each level one bit per tile, row by row. */
+/** Tiles to download, by look (winter: by look and snow line): where they are, and for each level one bit per tile, row by row. */
 export const ONLINE: Partial<Record<string, Layers<Record<number, string>> & { folder: string }>> = {
 ${listing.join('\n')}
+};
+/** Heights above the sea where the snow can start, in metres, and the one drawn into the winter tiles inside the app. */
+export const SNOW_LINES = [${SNOW_LINES.join(', ')}] as const;
+export const SNOW_INSIDE = ${SNOW_INSIDE};
+/** The tiles that lie wholly above each snow line, so they are the same as under snow everywhere. */
+export const SNOWED_IN: Partial<Record<string, Partial<Record<number, Record<number, string>>>>> = {
+${snow.join('\n')}
 };
 `);
 process.exit(0);

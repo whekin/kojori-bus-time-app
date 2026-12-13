@@ -2,14 +2,26 @@
 import { describe, expect, it, mock } from 'bun:test';
 
 // One bit a tile, row by row. Level 4 has 24 columns, so the second row starts at bit 24.
-const listed = new Uint8Array(48);
-listed[0] = 0b10;
-listed[3] = 0b1;
+const list = (...tiles) => {
+  const bits = new Uint8Array(48);
+  for (const [column, row] of tiles) bits[(row * 24 + column) >> 3] |= 1 << ((row * 24 + column) & 7);
+  return { 4: Buffer.from(bits).toString('base64') };
+};
+const set = (folder, ...tiles) => ({ folder, art: list(...tiles) });
 mock.module('./tiles.generated', () => ({
-  TILES: { day: { art: { '2_0_0': 7 } } },
-  ONLINE: { day: { folder: 'day-abc', art: { 4: Buffer.from(listed).toString('base64') } } },
+  TILES: { day: { art: { '2_0_0': 7 } }, winter: { art: { '2_0_0': 8 } } },
+  ONLINE: {
+    day: set('day-abc', [1, 0], [0, 1]),
+    // The snow line crosses the first tile; the second lies above it and the third below.
+    'winter-800': set('winter-800-abc', [0, 0]),
+    'winter-all': set('winter-all-abc', [0, 0], [1, 0], [2, 0]),
+    'winter-bare': set('winter-bare-abc', [0, 0], [1, 0], [2, 0]),
+  },
+  SNOW_LINES: [700, 800],
+  SNOW_INSIDE: 800,
+  SNOWED_IN: { winter: { 800: list([1, 0]) } },
 }));
-const { bakedLook, levelFor, levelsUnder, tilesFor, tilePixels, tileSource, tileSpan } = await import('./tiles');
+const { bakedLook, levelFor, levelsUnder, NO_SNOW, SNOW_EVERYWHERE, tilesFor, tilePixels, tileSource, tileSpan } = await import('./tiles');
 
 describe('scene tiles', () => {
   it('picks sharper tiles as the rider zooms in', () => {
@@ -55,7 +67,20 @@ describe('scene tiles', () => {
     expect(levelsUnder(0)).toEqual([0]);
   });
 
-  it('shows the day while another look is not baked', () => {
-    expect(bakedLook('winter')).toBe('day');
+  it('puts the snow above its line and leaves the ground below bare', () => {
+    const folder = (column, line) => tileSource('winter', 'art', `4_${column}_0`, line).uri.split('/').at(-3);
+    expect([0, 1, 2].map(column => folder(column, 800))).toEqual(['winter-800-abc', 'winter-all-abc', 'winter-bare-abc']);
+    expect(folder(2, SNOW_EVERYWHERE)).toBe('winter-all-abc');
+    expect(folder(1, NO_SNOW)).toBe('winter-bare-abc');
+  });
+
+  it('uses the winter in the app only for the snow line it was made with', () => {
+    expect(tileSource('winter', 'art', '2_0_0', 800)).toBe(8);
+    expect(tileSource('winter', 'art', '2_0_0', NO_SNOW)).toBeUndefined();
+  });
+
+  it('shows another look while one is not baked', () => {
+    expect(bakedLook('winter')).toBe('winter');
+    expect(bakedLook('winternight')).toBe('day');
   });
 });

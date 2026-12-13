@@ -25,6 +25,7 @@ import { BAKED_AT } from '@/assets/ttc-baked';
 import { ScrollableBottomSheet } from '@/components/scrollable-bottom-sheet';
 import { SettingsSwitch } from '@/components/settings-switch';
 import { SettingsTripsCard, useTripCountLabel } from '@/components/settings-trips';
+import { SnowLineSlider } from '@/components/snow-line-slider';
 import {
   alpha,
   Fonts,
@@ -1044,6 +1045,11 @@ export default function SettingsScreen({ isActive = true, onSubmenuChange }: {
     { value: 'gzaap', label: 'Gzaap', caption: t('settingsColorsGzaapNote') },
     { value: 'device', label: t('settingsColorsDevice'), caption: t('settingsColorsDeviceNote') },
   ];
+  const winterMapOptions = [
+    { value: 'auto' as const, label: t('settingsWinterAuto'), caption: t('settingsWinterAutoNote') },
+    { value: 'on' as const, label: t('settingsWinterOn'), caption: t('settingsWinterOnNote') },
+    { value: 'off' as const, label: t('settingsWinterOff'), caption: t('settingsWinterOffNote') },
+  ];
   const launchBehaviorOptions = [
     { value: 'ask' as const, label: copy('settingsLaunchChooser'), caption: copy('settingsLaunchChooserNote') },
     { value: 'smart' as const, label: copy('settingsLaunchNearest'), caption: copy('settingsLaunchNearestNote') },
@@ -1279,6 +1285,27 @@ export default function SettingsScreen({ isActive = true, onSubmenuChange }: {
               })}
             </Text>
           </View>
+        </View>
+
+        <View style={styles.sectionMeta}>
+          <Text style={styles.sectionHeader}>{t('settingsWinter')}</Text>
+          <Text style={styles.sectionNote}>{t('settingsWinterNote')}</Text>
+        </View>
+        <View style={styles.card}>
+          <View style={styles.themeModeRow}>
+            {winterMapOptions.map(option => (
+              <ThemeModeCard
+                key={option.value}
+                option={option}
+                selected={settings.winterMap === option.value}
+                colors={colors}
+                onSelect={winterMap => update({ winterMap })}
+              />
+            ))}
+          </View>
+          {settings.winterMap !== 'off' ? (
+            <SnowLineSlider value={settings.snowLine} onChange={snowLine => update({ snowLine })} />
+          ) : null}
         </View>
 
         <View
@@ -1751,6 +1778,16 @@ export default function SettingsScreen({ isActive = true, onSubmenuChange }: {
             onPress={() => Linking.openURL(resolvedLanguage === 'en' ? LEGAL_URLS.website : `${LEGAL_URLS.website.replace(/\/$/, '')}/${resolvedLanguage}/`)}>
             <Text style={[styles.infoLabel, { color: colors.text }]}>{t('settingsWebsite')}</Text>
             <Text style={[styles.infoValue, { color: colors.textFaint }]}>gzaap.whekin.dev ↗</Text>
+          </Pressable>
+          <View style={styles.itemDivider} />
+          {/* Streets and places from OpenStreetMap, heights of the hills from SRTM. */}
+          <Pressable
+            accessibilityRole="link"
+            accessibilityLabel={t('settingsMapData')}
+            style={styles.infoRow}
+            onPress={() => Linking.openURL('https://www.openstreetmap.org/copyright')}>
+            <Text style={[styles.infoLabel, { color: colors.text }]}>{t('settingsMapData')}</Text>
+            <Text style={[styles.infoValue, { color: colors.textFaint }]}>© OpenStreetMap, USGS ↗</Text>
           </Pressable>
         </View>
 

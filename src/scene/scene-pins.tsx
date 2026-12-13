@@ -8,9 +8,10 @@ import { useReducedMotion } from '@/hooks/use-reduced-motion';
 
 import type { NamedPlace } from './places';
 import { kerbside } from './projection';
-import { PROP_IMAGES, PROP_SHEETS } from './props.generated';
+import { PROP_SHEETS } from './props.generated';
 import { SCENE_INK } from './scene-look';
 import type { SceneLook } from './tiles';
+import { usePropImage } from './use-scene-look';
 
 type Sheet = keyof typeof PROP_SHEETS;
 /** `here` is where the rider boards, `look` a stop being considered. */
@@ -36,7 +37,7 @@ export function Sprite({ look, sheet, frame, dx = 0, dy = 0 }: {
   dy?: number;
 }) {
   const { width, height, anchor, columns, frames } = PROP_SHEETS[sheet];
-  const source = PROP_IMAGES[`${look}-${sheet}`] ?? PROP_IMAGES[`day-${sheet}`];
+  const source = usePropImage(look, sheet);
   return (
     <View style={[styles.sprite, { width, height, left: dx - width / 2, top: dy - height * anchor }]}>
       <Image

@@ -2,9 +2,9 @@ import React, { useEffect, useState } from 'react';
 import { StyleSheet, View } from 'react-native';
 import Animated, { Easing, useAnimatedStyle, useSharedValue, withTiming } from 'react-native-reanimated';
 
-import { useResolvedAppThemeMode } from '@/hooks/use-app-colors';
 import { useReducedMotion } from '@/hooks/use-reduced-motion';
-import { SCENE_INK, lineColor, sceneLookFor } from '@/scene/scene-look';
+import { SCENE_INK, lineColor } from '@/scene/scene-look';
+import { useSceneLook } from '@/scene/use-scene-look';
 import { signSprite, Sprite } from '@/scene/scene-pins';
 import { isMinibus, tripRouteAccentIndex, type Favorite, type TransitRoute } from '@/transit/model';
 import { ROAD_STOPS, roadPosition } from '@/transit/rider-departure';
@@ -23,7 +23,7 @@ const ROAD_HEIGHT = 8;
  * line, driving up to the same sign. Decoration; the card says it all in words.
  */
 export function ApproachRoad({ stopsAway, route, trip }: { stopsAway: number; route: TransitRoute; trip: Favorite }) {
-  const look = sceneLookFor(useResolvedAppThemeMode());
+  const look = useSceneLook();
   const reduceMotion = useReducedMotion();
   const [width, setWidth] = useState(0);
   const alone = new Set(trip.boardings.map(({ route: { id } }) => id)).size === 1;

@@ -14,6 +14,7 @@ import { PLACES } from './places';
 import { toScene, type ScenePoint } from './projection';
 import { SceneBus } from './scene-bus';
 import { SCENE_INK, sceneLookFor } from './scene-look';
+import { useWinterMap } from './use-scene-look';
 import { SceneMap, SceneMarker, type SceneCamera, type SceneMapHandle, type SceneView } from './scene-map';
 import { PlaceName, RiderDot } from './scene-pins';
 import { depth, ORDINARY_RANK, SceneSigns, signAt, TAP_REACH_DP, type SceneSign } from './scene-signs';
@@ -36,7 +37,7 @@ export function TripScene({
   onReady, onPressStop, onPressVehicle, onPressMap,
 }: TripMapProps) {
   const styles = getStyles(colors);
-  const look = sceneLookFor(themeMode);
+  const look = sceneLookFor(themeMode, useWinterMap());
   const ink = SCENE_INK[look];
   const { width } = useScreenSize();
   const scene = useRef<SceneMapHandle>(null);

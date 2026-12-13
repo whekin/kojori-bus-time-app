@@ -1,7 +1,8 @@
-import { ONLINE, TILES } from './tiles.generated';
+import { ONLINE, SNOWED_IN, SNOW_INSIDE, TILES } from './tiles.generated';
 import world from './world.json';
 
-export type SceneLook = 'day' | 'evening' | 'winter';
+/** The two winters have ground with and without snow; see `SnowLine`. */
+export type SceneLook = 'day' | 'evening' | 'winter' | 'winternight';
 /** The picture, and the places that stand in front of a route line drawn over it. */
 export type SceneLayer = 'art' | 'front';
 export type TileRef = { key: string; level: number; column: number; row: number };
@@ -56,32 +57,58 @@ export function tilesFor(rect: SceneRect, level: number, has: (key: string) => b
   return [...found.values()].sort((a, b) => a.level - b.level);
 }
 
-/** Evening and New Year artwork may not be baked yet; the day picture stands in. */
+/** Artwork that is not baked yet has another standing in. */
 export function bakedLook(look: SceneLook): SceneLook {
-  return TILES[look] ? look : 'day';
+  if (TILES[look]) return look;
+  return look === 'winternight' && TILES.evening ? 'evening' : 'day';
+}
+
+/** How high the snow starts in winter, in metres above the sea: one of the baked `SNOW_LINES`, or one of these. */
+export type SnowLine = number;
+export const SNOW_EVERYWHERE = 0;
+export const NO_SNOW = 9999;
+
+/**
+ * Which set of downloaded tiles has this one. A winter tile that a snow line runs through was baked for that
+ * line; any other lies wholly in the snow or wholly below it, whatever the line.
+ */
+function setFor(look: SceneLook, key: string, snowLine: SnowLine) {
+  if (look !== 'winter' && look !== 'winternight') return look;
+  if (snowLine === SNOW_EVERYWHERE) return `${look}-all`;
+  if (snowLine === NO_SNOW) return `${look}-bare`;
+  const cut = `${look}-${snowLine}`;
+  if (isListed(`${cut}/art`, ONLINE[cut]?.art, key)) return cut;
+  return isListed(`${cut}/above`, SNOWED_IN[look]?.[snowLine], key) ? `${look}-all` : `${look}-bare`;
 }
 
 const listings = new Map<string, Uint8Array>();
-/** Whether a tile is among those to download: one bit for each, row by row. */
-function isOnline(look: SceneLook, layer: SceneLayer, key: string) {
+/** Looks a tile up in a list with one bit for each, row by row. `id` names the list. */
+function isListed(id: string, levels: Record<number, string> | undefined, key: string) {
   const [level, column, row] = key.split('_').map(Number) as [number, number, number];
-  const packed = ONLINE[look]?.[layer]?.[level];
+  const packed = levels?.[level];
   if (!packed) return false;
-  const id = `${look}/${layer}/${level}`;
-  let listing = listings.get(id);
+  let listing = listings.get(`${id}/${level}`);
   if (!listing) {
     listing = Uint8Array.from(atob(packed), char => char.charCodeAt(0));
-    listings.set(id, listing);
+    listings.set(`${id}/${level}`, listing);
   }
   const at = row * Math.ceil(world.width / tileSpan(level)) + column;
   return ((listing[at >> 3] ?? 0) & (1 << (at & 7))) !== 0;
 }
 
 /** A picture inside the app, or the address of one to download. */
-export function tileSource(look: SceneLook, layer: SceneLayer, key: string): number | { uri: string } | undefined {
+export function tileSource(look: SceneLook, layer: SceneLayer, key: string, snowLine: SnowLine = SNOW_INSIDE): number | { uri: string } | undefined {
   const inside = TILES[look]?.[layer]?.[key];
-  if (inside != null) return inside;
-  return isOnline(look, layer, key) ? { uri: `${MAP_URL}/${ONLINE[look]!.folder}/${layer}/${key}.avif` } : undefined;
+  const set = setFor(look, key, snowLine);
+  // Winter tiles inside the app show one snow line. With another, they only stand in until the right ones are here.
+  if (inside != null && (set === look || snowLine === SNOW_INSIDE)) return inside;
+  const folder = ONLINE[set];
+  return folder && isListed(`${set}/${layer}`, folder[layer], key) ? { uri: `${MAP_URL}/${folder.folder}/${layer}/${key}.avif` } : undefined;
+}
+
+/** What the app has of a tile that it is downloading, to show meanwhile. */
+export function tileStandIn(look: SceneLook, layer: SceneLayer, key: string) {
+  return TILES[look]?.[layer]?.[key];
 }
 
 /**

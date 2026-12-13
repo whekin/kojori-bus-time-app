@@ -2,7 +2,6 @@ import React from 'react';
 import { View } from 'react-native';
 
 import { hasCoordinates } from '@/components/map-trip';
-import { useResolvedAppThemeMode } from '@/hooks/use-app-colors';
 import { useScreenSize } from '@/hooks/use-layout';
 import { useTripRoutes } from '@/hooks/use-trip-map';
 import { activeBoardings, tripStopId, tripStops, type Favorite } from '@/transit/model';
@@ -10,8 +9,9 @@ import { activeBoardings, tripStopId, tripStops, type Favorite } from '@/transit
 import { toScene } from './projection';
 import { SceneStill, StillPin } from './scene-map';
 import { StopPlace } from './scene-pins';
-import { SCENE_INK, sceneLookFor } from './scene-look';
+import { SCENE_INK } from './scene-look';
 import { sceneRoutes, tripInScene } from './scene-trip';
+import { useSceneLook } from './use-scene-look';
 import { usualScale } from './usual-scale';
 
 /** The sign's foot stands this far above whatever covers the bottom of the still, in dp. */
@@ -27,7 +27,7 @@ export function StopStill({ trip, height, covered = 0 }: {
   /** How much of the bottom something lies over, in dp. */
   covered?: number;
 }) {
-  const look = sceneLookFor(useResolvedAppThemeMode());
+  const look = useSceneLook();
   const { width } = useScreenSize();
   const inScene = tripInScene(trip);
   const routes = sceneRoutes(trip, useTripRoutes(trip, inScene));
