@@ -55,6 +55,8 @@
 
 ### Fixed
 - Android widgets: the trip's switch wears the trip's colour, the same as its card in the app, instead of always the first colour, the widget picker preview shows the new colours, and the text changes with the phone's day or night theme at once instead of a minute later.
+- In Georgian, dates (the Timetable's calendar and date chip, "Updated …" in Settings, the day over tomorrow's buses) are written in Georgian on the web and on phones that lack Georgian date names, instead of falling back to English.
+- At the first stop of a route, a bus that has already left is no longer shown as "due … · not confirmed": once TTC shows it driving away down the route, the departure counts as gone.
 - A live bus that TTC ties to no timetable trip is called "not in the timetable" instead of looking exactly on time.
 - The countdown on the next-bus card no longer gets cut off in Russian ("Через 3 ми…"), and long Georgian and Russian phrases fit beside it.
 - On the web on a Mac, Russian names set in the rounded typeface no longer come out with wide gaps between letters.

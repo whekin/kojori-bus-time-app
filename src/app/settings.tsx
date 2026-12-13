@@ -33,6 +33,7 @@ import {
 } from '@/constants/theme';
 import { useAppColors, useDevicePalettesOrNull, useResolvedAppThemeMode } from '@/hooks/use-app-colors';
 import { useI18n, type TranslationKey } from '@/hooks/use-i18n';
+import { formatDate } from '@/i18n/dates';
 import { useBottomTabInset, useScreenSize } from '@/hooks/use-layout';
 import { useLocation, type LocationErrorCode } from '@/hooks/use-location';
 import { useSettings, type LaunchBehavior, type TtcHealthDemo } from '@/hooks/use-settings';
@@ -164,13 +165,9 @@ function formatTtl(ms: number) {
   return `${days} d`;
 }
 
-function languageDateLocale(language: 'en' | 'ka' | 'ru') {
-  return language === 'ru' ? 'ru-RU' : language === 'ka' ? 'ka-GE' : 'en-GB';
-}
-
 function formatLastSync(timestamp: number | null, t: ReturnType<typeof useI18n>['t'], language: 'en' | 'ka' | 'ru') {
   if (!timestamp) return t('settingsNotYet');
-  return new Date(timestamp).toLocaleString(languageDateLocale(language), {
+  return formatDate(new Date(timestamp), language, {
     day: '2-digit',
     month: 'short',
     hour: '2-digit',
@@ -217,7 +214,7 @@ function formatDatasetSyncStatus(
 }
 
 function formatBakedAt(timestamp: string, language: 'en' | 'ka' | 'ru') {
-  return new Date(timestamp).toLocaleString(languageDateLocale(language), {
+  return formatDate(new Date(timestamp), language, {
     day: '2-digit',
     month: 'short',
     year: 'numeric',
@@ -229,7 +226,7 @@ function formatBakedAt(timestamp: string, language: 'en' | 'ka' | 'ru') {
 function formatBakedCoverageEnd(serviceDate: string | null, language: 'en' | 'ka' | 'ru') {
   if (!serviceDate) return '—';
   const [year, month, day] = serviceDate.split('-').map(Number);
-  return new Date(year, month - 1, day).toLocaleDateString(languageDateLocale(language), {
+  return formatDate(new Date(year, month - 1, day), language, {
     day: '2-digit',
     month: 'short',
     year: 'numeric',

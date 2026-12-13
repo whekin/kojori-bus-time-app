@@ -4,6 +4,7 @@ import type { SchedulePeriod } from "@/services/ttc";
 import {
   approachingVehicle,
   startsAtBoarding,
+  departedFromStart,
   tripStartEpochMs,
   vehicleWaitingAtStart,
   boardingKey,
@@ -312,6 +313,35 @@ describe("TTC calendars and live data", () => {
     expect(vehicleWaitingAtStart(middle, [period], [atStart], now)).toBeNull();
     // Without the stop's coordinates there is no telling.
     expect(vehicleWaitingAtStart({ ...start, stop: { id: "1:0", label: "A" } }, [period], [atStart], now)).toBeNull();
+  });
+  it("sees the bus of a first-stop departure leave", () => {
+    // Stops 0..4, five minutes apart by the timetable.
+    const period: SchedulePeriod = {
+      ...weekday,
+      stops: [0, 1, 2, 3, 4].map((i) => ({
+        id: `1:${i}`,
+        name: `S${i}`,
+        position: i + 1,
+        arrivalTimes: `11:${String(i * 5).padStart(2, "0")}`,
+      })),
+    };
+    const start = { ...boarding, stop: { id: "1:0", label: "S0" } };
+    const middle = { ...boarding, stop: { id: "1:2", label: "S2" } };
+    const ms = (hm: string) => Date.parse(`2026-10-29T${hm}:00+04:00`);
+    const slot = ms("11:35");
+    // At 11:52 the 11:35 bus, on time, has driven ~17 min: past S3, heading to S4.
+    const left = [{ vehicleId: "bus", nextStopId: "1:4" }];
+    expect(departedFromStart(start, [period], left, slot, ms("11:52"))).toBe(true);
+    // Running late, it is nearer the terminal and still counts.
+    expect(departedFromStart(start, [period], [{ vehicleId: "bus", nextStopId: "1:2" }], slot, ms("11:52"))).toBe(true);
+    // Too far on for this departure: that is an earlier bus.
+    expect(departedFromStart(start, [period], left, slot, ms("11:40"))).toBe(false);
+    // Still heading to the second stop: it may be standing at the terminal.
+    expect(departedFromStart(start, [period], [{ vehicleId: "bus", nextStopId: "1:1" }], slot, ms("11:52"))).toBe(false);
+    // Nothing seen, before the departure, or not at a first stop: no word.
+    expect(departedFromStart(start, [period], [], slot, ms("11:52"))).toBe(false);
+    expect(departedFromStart(start, [period], left, slot, ms("11:30"))).toBe(false);
+    expect(departedFromStart(middle, [period], left, slot, ms("11:52"))).toBe(false);
   });
   it("finds when a departure's trip leaves the first stop", () => {
     const stops = (times: string[]) =>

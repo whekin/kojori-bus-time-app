@@ -211,6 +211,40 @@ export function tripStartEpochMs(
   return null;
 }
 
+/** A bus may leave its first stop this many minutes early and still be the departure's. */
+const EARLY_START_MIN = 5;
+
+/**
+ * At the first stop of a pattern, whether the bus behind a departure has
+ * left: TTC shows a vehicle of this pattern past the terminal, no further
+ * along than a bus that left at the departure's time could have driven by
+ * the timetable. A bus that left late is nearer and still counts; one from
+ * an earlier departure is further on. Elsewhere on a pattern a bus driving
+ * past says nothing about one boarding there, so this is false.
+ */
+export function departedFromStart(
+  boarding: Boarding,
+  periods: SchedulePeriod[],
+  positions: Pick<VehiclePosition, "vehicleId" | "nextStopId">[],
+  scheduledEpochMs: number,
+  now: number,
+): boolean {
+  if (now < scheduledEpochMs || !startsAtBoarding(boarding, periods, now)) return false;
+  const { period } = periodForDate(periods, transitDate(now));
+  const resolve = (id: string) =>
+    requiresVehicleEvidence(boarding) && id === "1:2994" ? "1:3932" : id;
+  const indexOf = (id: string) =>
+    period!.stops.findIndex((stop) => resolve(stop.id) === resolve(id));
+  const elapsed = (now - scheduledEpochMs) / 60_000;
+  return positions.some((position) => {
+    const next = position.vehicleId ? indexOf(position.nextStopId) : -1;
+    // Heading to the second stop or beyond: it has left the first one.
+    if (next < 2) return false;
+    const driven = plannedDrive(period!.stops, 0, next - 1);
+    return driven != null && driven <= elapsed + EARLY_START_MIN;
+  });
+}
+
 /** Close enough to the first stop to be standing at it rather than driving past. */
 const WAITING_RADIUS_M = 150;
 

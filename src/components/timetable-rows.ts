@@ -79,7 +79,3 @@ export function boardingRoutes(boardings: Boarding[]) {
     .map((b) => b.route)
     .filter((route, i, all) => all.findIndex((r) => r.id === route.id) === i);
 }
-
-export function dateLocale(language: string) {
-  return language === "ka" ? "ka-GE" : language === "ru" ? "ru-RU" : "en-GB";
-}

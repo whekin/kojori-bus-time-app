@@ -1,6 +1,7 @@
 import { useEffectiveTtcHealth } from '@/hooks/use-effective-ttc-health';
 import { useI18n } from '@/hooks/use-i18n';
 import type { TtcHealthStatus } from '@/hooks/use-ttc-health';
+import { formatDate } from '@/i18n/dates';
 import type { ResolvedLanguage } from '@/i18n/languages';
 import { transitTime } from '@/transit/model';
 
@@ -16,13 +17,9 @@ export interface TtcStatusCopy {
   isSevere: boolean;
 }
 
-function dateLocale(language: ResolvedLanguage) {
-  return language === 'ru' ? 'ru-RU' : language === 'ka' ? 'ka-GE' : 'en-GB';
-}
-
 function formatServiceDay(serviceDate: string, language: ResolvedLanguage) {
   const [year, month, day] = serviceDate.split('-').map(Number);
-  return new Date(year, month - 1, day).toLocaleDateString(dateLocale(language), {
+  return formatDate(new Date(year, month - 1, day), language, {
     day: '2-digit',
     month: 'short',
   });

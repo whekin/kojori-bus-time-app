@@ -21,6 +21,7 @@ import {
   activeBoardings,
   approachingVehicles,
   startsAtBoarding,
+  departedFromStart,
   tripStartEpochMs,
   vehicleWaitingAtStart,
   boardingKey,
@@ -257,9 +258,22 @@ export function useFavoriteDepartures(
   // rememberSlots returns the same object when nothing changed, so the update
   // during render settles after one pass.
   const memory = rememberSlots(storedMemory, passedKeys, cardNow, matched);
-  if (memory !== storedMemory) setMemory(memory);
   const estimated = withLastLive(matched, memory, cardNow);
-  const { catchable: rows, overdue } = settleRows(estimated, memory, cardNow);
+  const settled = settleRows(estimated, memory, cardNow);
+  const rows = settled.catchable;
+  // At a route's first stop the bus that left is on the map: a departure whose
+  // bus TTC shows driving away is gone, not "not confirmed". Remembered, so a
+  // later gap in the feed does not bring the notice back.
+  const departedKeys = settled.overdue
+    .filter((row) => {
+      const query = positionsFor(row.boarding);
+      const fresh = query?.data && !query.isError && now - query.dataUpdatedAt <= 90_000 ? query.data : null;
+      return fresh != null && departedFromStart(row.boarding, scheduleFor(row.boarding), fresh, row.scheduledEpochMs, cardNow);
+    })
+    .map((row) => row.key);
+  const overdue = settled.overdue.filter((row) => !departedKeys.includes(row.key));
+  const nextMemory = departedKeys.length ? rememberSlots(memory, departedKeys, cardNow) : memory;
+  if (nextMemory !== storedMemory) setMemory(nextMemory);
   const missingStops = boardings.filter((boarding) => {
     const schedule =
       schedules[

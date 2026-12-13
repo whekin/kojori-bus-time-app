@@ -2,7 +2,7 @@ import MaterialCommunityIcons from "@expo/vector-icons/MaterialCommunityIcons";
 import React, { useState } from "react";
 import { Modal, Pressable, StyleSheet, Text, View } from "react-native";
 
-import { dateLocale } from "@/components/timetable-rows";
+import { formatDate } from "@/i18n/dates";
 import { alpha, Fonts, type AppColors } from "@/constants/theme";
 import { useAppColors } from "@/hooks/use-app-colors";
 import { useI18n } from "@/hooks/use-i18n";
@@ -33,12 +33,11 @@ export function TransitDatePicker({
   const copy = useTransitCopy();
   const { resolvedLanguage } = useI18n();
   const [month, setMonth] = useState(value.slice(0, 7));
-  const locale = dateLocale(resolvedLanguage);
   const [year, number] = month.split("-").map(Number);
   const firstDay = new Date(Date.UTC(year, number - 1, 1));
   const offset = (firstDay.getUTCDay() + 6) % 7;
   const days = new Date(Date.UTC(year, number, 0)).getUTCDate();
-  const monthName = firstDay.toLocaleDateString(locale, {
+  const monthName = formatDate(firstDay, resolvedLanguage, {
     month: "long",
     year: "numeric",
     timeZone: "UTC",
@@ -101,7 +100,7 @@ export function TransitDatePicker({
           <View style={styles.weekRow}>
             {Array.from({ length: 7 }, (_, i) => (
               <Text key={i} style={styles.weekday}>
-                {new Date(Date.UTC(2026, 0, 5 + i)).toLocaleDateString(locale, {
+                {formatDate(new Date(Date.UTC(2026, 0, 5 + i)), resolvedLanguage, {
                   weekday: "short",
                   timeZone: "UTC",
                 })}
@@ -120,9 +119,7 @@ export function TransitDatePicker({
                     <Pressable
                       accessibilityRole="button"
                       accessibilityState={{ selected }}
-                      accessibilityLabel={new Date(
-                        `${date}T12:00:00Z`,
-                      ).toLocaleDateString(locale, {
+                      accessibilityLabel={formatDate(new Date(`${date}T12:00:00Z`), resolvedLanguage, {
                         weekday: "long",
                         day: "numeric",
                         month: "long",

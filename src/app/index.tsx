@@ -25,6 +25,7 @@ import { useClosestTripStop } from "@/hooks/use-closest-stop";
 import { useI18n } from "@/hooks/use-i18n";
 import { useStopNames } from "@/hooks/use-stop-names";
 import { capitalize } from "@/i18n/capitalize";
+import { formatDate } from "@/i18n/dates";
 import { tripInScene } from "@/scene/scene-trip";
 import { SHEET_OVERLAP, StopScene } from "@/scene/stop-scene";
 import { createThemedStyles } from "@/utils/themed-styles";
@@ -45,12 +46,6 @@ import { tripAccent } from "@/transit/ui";
 
 const CONTENT_SIDE = 16;
 
-function languageDateLocale(language: "en" | "ka" | "ru") {
-  if (language === "ka") return "ka-GE";
-  if (language === "ru") return "ru-RU";
-  return "en-GB";
-}
-
 /** Calendar days between now and a departure, in Tbilisi time. */
 function calendarDaysAhead(epochMs: number, now: number) {
   return Math.round(
@@ -67,10 +62,11 @@ function formatServiceDay(
   const days = calendarDaysAhead(epochMs, now);
   if (days === 0) return t("widgetToday");
   if (days === 1) return t("widgetTomorrow");
-  return new Date(`${transitDate(epochMs)}T12:00:00`).toLocaleDateString(
-    languageDateLocale(language),
-    { weekday: "short", month: "short", day: "numeric" },
-  );
+  return formatDate(new Date(`${transitDate(epochMs)}T12:00:00`), language, {
+    weekday: "short",
+    month: "short",
+    day: "numeric",
+  });
 }
 
 function firstBusTitle(

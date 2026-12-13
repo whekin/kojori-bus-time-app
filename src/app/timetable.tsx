@@ -16,7 +16,6 @@ import { TripHeader } from "@/components/trip-header";
 import { TtcStatusButton } from "@/components/ttc-status-button";
 import {
   boardingRoutes,
-  dateLocale,
   dayConfirmation,
   groupByHour,
   timetableRows,
@@ -28,6 +27,7 @@ import { useBottomTabInset, useMapBeside } from "@/hooks/use-layout";
 import { useAppColors, useResolvedAppThemeMode } from "@/hooks/use-app-colors";
 import { useClosestTripStop } from "@/hooks/use-closest-stop";
 import { useI18n } from "@/hooks/use-i18n";
+import { formatDate } from "@/i18n/dates";
 import { useStopNames } from "@/hooks/use-stop-names";
 import { useTransitCopy } from "@/transit/copy";
 import { scheduleQuery } from "@/transit/data";
@@ -303,7 +303,6 @@ export default function TimetableScreen({
   const today = transitDate(now);
   const tomorrow = shiftTransitDate(today, 1);
   const date = pickedDate ?? today;
-  const locale = dateLocale(resolvedLanguage);
   const customDate = date !== today && date !== tomorrow;
 
   const rows = timetableRows(boardings, periods, date, filter);
@@ -420,7 +419,7 @@ export default function TimetableScreen({
                 icon="calendar-month-outline"
                 label={
                   customDate
-                    ? new Date(`${date}T12:00:00Z`).toLocaleDateString(locale, {
+                    ? formatDate(new Date(`${date}T12:00:00Z`), resolvedLanguage, {
                         weekday: "short",
                         day: "numeric",
                         month: "short",
@@ -430,7 +429,7 @@ export default function TimetableScreen({
                 }
                 accessibilityLabel={
                   customDate
-                    ? new Date(`${date}T12:00:00Z`).toLocaleDateString(locale, {
+                    ? formatDate(new Date(`${date}T12:00:00Z`), resolvedLanguage, {
                         weekday: "long",
                         day: "numeric",
                         month: "long",
