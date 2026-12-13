@@ -9,13 +9,13 @@ application and database do not need changes.
 ## Application settings
 
 - Repository: `whekin/kojori-bus-time-app`
-- Deployment branch: `codex/pwa`
+- Deployment branch: `main`
 - Build pack: Dockerfile, repository root, `/Dockerfile`
 - Internal port: `8081`; do not publish a host port
 - Domain: `https://gzaap.whekin.dev`
 - Health check: `GET /app/`, expected status `200`
 - Enable proxy compression and HTTPS
-- Deploy manually; no automatic webhook or deployment credentials are needed
+- A push to `main` deploys
 
 The image builds the Expo client and server together, generates the versioned
 service worker, and serves both from Bun as a non-root user. Local environment
@@ -23,6 +23,25 @@ files and native build artifacts are excluded from the build context. No map
 provider key is needed: every platform draws OpenFreeMap tiles with MapLibre.
 Experimental backend feature
 flags stay at their defaults.
+
+## Map tiles
+
+The sharp tiles of the illustrated map are not in the repository or the image.
+`scripts/miniature/bake.ts` writes them to `scripts/miniature/out/map/<look>-<hash>/`;
+both the web app and the phone apps load them from `https://gzaap.whekin.dev/map/`.
+
+- The application has a persistent volume (`…-gzaap-map`) at `/map` and `MAP_DIR=/map`.
+- Copy new folders into the volume before deploying or releasing a version that
+  names them (`src/scene/tiles.generated.ts`). Add folders, never change one: they
+  are served as immutable.
+  To copy: `COPYFILE_DISABLE=1 tar --no-xattrs -C scripts/miniature/out/map -c <folders> | ssh <host> "docker run --rm -i -v <volume>:/map alpine tar -x -C /map"`,
+  then compare checksums.
+- Keep the folders of every app version still in use. Without them that version
+  falls back to the softer tiles it ships with.
+- Check after a copy: `GET /map/<folder>/art/<a tile>.avif` returns `200` with
+  `Cache-Control: public, max-age=31536000, immutable`.
+
+## Other settings
 
 The optional `TTC_API_KEY` runtime variable overrides the existing TTC key in
 the same-origin `/ttc` endpoint. No database credentials are needed.
