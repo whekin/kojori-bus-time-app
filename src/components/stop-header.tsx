@@ -4,6 +4,7 @@ import { Linking, Pressable, StyleSheet, Text, View } from 'react-native';
 import Animated, { useAnimatedStyle, type SharedValue } from 'react-native-reanimated';
 
 import { RenameStop } from '@/components/rename-stop';
+import { UnderCover } from '@/components/under-cover';
 import type { AppColors } from '@/constants/theme';
 import { useAppColors } from '@/hooks/use-app-colors';
 import { useI18n } from '@/hooks/use-i18n';
@@ -24,7 +25,7 @@ export function StopHeader({ trip, stop, patternStops, onNameHeight, onHeight, b
   /** Of the name and what can be done with the stop together. */
   onHeight?: (height: number) => void;
   /** What takes the place of the line under the name as the sheet is lowered, and how far that has gone: 0 to 1. */
-  brief?: { shown: SharedValue<number>; line: React.ReactNode; /** Set while only this line is left. */ open?: () => void };
+  brief?: { shown: SharedValue<number>; line: React.ReactNode; /** Set while this line is what is left to read. */ open?: () => void };
 }) {
   const colors = useAppColors();
   const styles = getStyles(colors);
@@ -73,13 +74,10 @@ export function StopHeader({ trip, stop, patternStops, onNameHeight, onHeight, b
       </View>
       {looking ? (
         // Lowered, the sheet ends right under the name: whatever is below would stick out from behind the tabs.
-        <Animated.View
-          style={noteStyle}
-          pointerEvents={lowered ? 'none' : 'auto'}
-          aria-hidden={lowered}
-          importantForAccessibility={lowered ? 'no-hide-descendants' : 'auto'}
-          accessibilityElementsHidden={lowered}>
-          <LookingActions trip={trip} stop={stop} patternStops={patternStops} name={name}>{walk}</LookingActions>
+        <Animated.View style={noteStyle}>
+          <UnderCover covered={lowered} style={null}>
+            <LookingActions trip={trip} stop={stop} patternStops={patternStops} name={name}>{walk}</LookingActions>
+          </UnderCover>
         </Animated.View>
       ) : null}
       {renaming ? <RenameStop stop={{ id: shown.id, label: official }} onClose={() => setRenaming(false)} /> : null}

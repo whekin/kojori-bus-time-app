@@ -7,12 +7,14 @@ export type MapFocus = {
   tripId: string;
   /** Null for the stop the rider boards at. */
   stop: StopInfo | null;
+  /** Where the trip was boarded when `stop` was pointed at. Once that changes, the rider has moved on from `stop`. */
+  insteadOf?: string;
   requestedAt: number;
 };
 
 type MapFocusContextValue = {
   focus: MapFocus | null;
-  lookAt: (tripId: string, stop: StopInfo | null) => void;
+  lookAt: (tripId: string, stop: StopInfo | null, insteadOf?: string) => void;
   clearFocus: () => void;
 };
 
@@ -25,7 +27,7 @@ export function MapFocusProvider({ children }: { children: React.ReactNode }) {
     <MapFocusContext.Provider
       value={{
         focus,
-        lookAt: (tripId, stop) => setFocus({ tripId, stop, requestedAt: Date.now() }),
+        lookAt: (tripId, stop, insteadOf) => setFocus({ tripId, stop, insteadOf, requestedAt: Date.now() }),
         clearFocus: () => setFocus(null),
       }}>
       {children}

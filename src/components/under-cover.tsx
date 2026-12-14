@@ -1,8 +1,12 @@
 import React, { useEffect, useRef } from 'react';
-import { Platform, StyleSheet, View } from 'react-native';
+import { Platform, StyleSheet, View, type StyleProp, type ViewStyle } from 'react-native';
 
-/** Screens that lie under another one: still there, but out of reach of screen readers and the keyboard. */
-export function UnderCover({ covered, children }: { covered: boolean; children: React.ReactNode }) {
+/** What lies under something else, or is faded away: still there, but out of reach of fingers, screen readers and the keyboard. */
+export function UnderCover({ covered, style = styles.fill, children }: {
+  covered: boolean;
+  style?: StyleProp<ViewStyle>;
+  children: React.ReactNode;
+}) {
   const frame = useRef<React.ComponentRef<typeof View>>(null);
   useEffect(() => {
     if (Platform.OS === 'web') (frame.current as unknown as HTMLElement).inert = covered;
@@ -10,7 +14,8 @@ export function UnderCover({ covered, children }: { covered: boolean; children: 
   return (
     <View
       ref={frame}
-      style={styles.fill}
+      style={style}
+      pointerEvents={covered ? 'none' : 'auto'}
       accessibilityElementsHidden={covered}
       importantForAccessibility={covered ? 'no-hide-descendants' : 'auto'}>
       {children}

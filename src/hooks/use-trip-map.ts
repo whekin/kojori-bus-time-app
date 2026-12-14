@@ -30,12 +30,16 @@ function combineVehicles(results: {
   data: VehiclePosition[] | undefined;
   isError: boolean;
   isFetching: boolean;
+  fetchStatus: string;
   status: string;
 }[]) {
   return {
+    /** Whether TTC has said which buses are out there. Nothing came, or it is too old, when the last request failed or waits for a network. */
+    known: results.map(({ data, isError, fetchStatus }) => data !== undefined && !isError && fetchStatus !== 'paused'),
     vehicles: results.map(result => (result.isError ? NO_VEHICLES : (result.data ?? NO_VEHICLES))),
     isFetching: results.some(result => result.isFetching),
-    settled: results.every(result => result.status !== 'pending'),
+    // Without a network a request waits with no answer in sight: that is settled too.
+    settled: results.every(({ status, fetchStatus }) => status !== 'pending' || fetchStatus === 'paused'),
   };
 }
 
@@ -77,7 +81,7 @@ export function useTripVehicles(
 ) {
   const { settings } = useSettings();
   const queryClient = useQueryClient();
-  const { vehicles: live, isFetching, settled } = useQueries({
+  const { vehicles: live, known, isFetching, settled } = useQueries({
     queries: routes.map(({ boarding }) => positionsQuery(boarding, isActive, refreshMs)),
     combine: combineVehicles,
   });
@@ -103,6 +107,8 @@ export function useTripVehicles(
 
   return {
     vehicles,
+    /** In the order of `routes`. */
+    known,
     isFetching,
     settled,
     refresh() {

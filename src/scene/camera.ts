@@ -80,6 +80,24 @@ export function cameraFitting(
   return cameraHolding(middle, view, padding.left + across / 2, padding.top + down / 2, scale);
 }
 
+/** The camera moved just enough for a place to have this much room around it, at the same zoom. The top comes first. */
+export function cameraGivingRoom(
+  now: Camera,
+  view: Viewport,
+  place: { x: number; y: number },
+  room: { top: number; right: number; bottom: number; left: number },
+): Camera {
+  'worklet';
+  const across = view.width / 2 + (place.x - now.x) * now.scale;
+  const down = view.height * view.focus + (place.y - now.y) * now.scale;
+  return cameraHolding(
+    place, view,
+    Math.max(Math.min(across, view.width - room.right), room.left),
+    Math.max(Math.min(down, view.height - room.bottom), room.top),
+    now.scale,
+  );
+}
+
 export type Flight = {
   from: Camera;
   to: Camera;

@@ -1,6 +1,15 @@
 import * as Location from 'expo-location';
 
-export type RiderPlace = { latitude: number; longitude: number; timestamp: number };
+export type RiderPlace = {
+  latitude: number;
+  longitude: number;
+  timestamp: number;
+  /** Metres the phone may be off by. */
+  accuracy: number;
+};
+
+/** For a phone that does not say how sure it is. */
+const UNSAID_ACCURACY = 200;
 
 /** A place the phone found this recently, and this surely, is as good as a new one. */
 const FRESH = { maxAge: 60_000, requiredAccuracy: 150 };
@@ -20,6 +29,7 @@ function toPlace(found: Location.LocationObject | null): RiderPlace | null {
     latitude: found.coords.latitude,
     longitude: found.coords.longitude,
     timestamp: found.timestamp || Date.now(),
+    accuracy: found.coords.accuracy ?? UNSAID_ACCURACY,
   };
 }
 
@@ -35,14 +45,25 @@ export async function findPlace(waitMs = FIND_WAIT_MS) {
     ?? rememberedPlace();
 }
 
-/** Whether the rider has let the app know the place. Never asks. */
-export async function mayKnowPlace() {
-  const permission = await Location.getForegroundPermissionsAsync().catch(() => null);
-  return permission?.status === 'granted';
-}
-
-/** The place for a hint on a screen that is already open: at once or within `waitMs`, and never with a question. */
-export async function placeForHint(waitMs: number) {
-  if (!await mayKnowPlace()) return null;
-  return within(waitMs, rememberedPlace().then(place => place ?? findPlace(waitMs)));
+/**
+ * The place for a hint on a screen that is already open: first what the phone remembers, then a new one, each as
+ * soon as it is there. After `waitMs` it tells nothing more, and it never asks the rider for a permission.
+ */
+export async function placeForHint(waitMs: number, tell: (place: RiderPlace) => void) {
+  const until = Date.now() + waitMs;
+  const soon = <T>(answer: Promise<T>) => within(Math.max(until - Date.now(), 0), answer);
+  const permission = await soon(Location.getForegroundPermissionsAsync());
+  if (permission?.status !== 'granted') return;
+  let told = false;
+  await Promise.all([
+    soon(Location.getLastKnownPositionAsync(OLDER)).then(found => {
+      const place = toPlace(found);
+      if (place && !told) tell(place);
+    }),
+    soon(Location.getCurrentPositionAsync({ accuracy: Location.Accuracy.Balanced })).then(found => {
+      const place = toPlace(found);
+      told = place != null;
+      if (place) tell(place);
+    }),
+  ]);
 }

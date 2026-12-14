@@ -4,17 +4,20 @@ import { Platform, Pressable, StyleSheet, Text, View } from 'react-native';
 import Animated, {
   interpolate,
   ReduceMotion,
+  useAnimatedReaction,
   useAnimatedStyle,
   useDerivedValue,
   useSharedValue,
 } from 'react-native-reanimated';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
+import { scheduleOnRN } from 'react-native-worklets';
 
 import { DepartureBoard } from '@/components/departure-board';
 import { LiveDot } from '@/components/live-dot';
 import { StopHeader } from '@/components/stop-header';
 import { HEADER_HEIGHT } from '@/components/trip-header';
 import { TripMapPane } from '@/components/trip-map-pane';
+import { UnderCover } from '@/components/under-cover';
 import type { AppColors } from '@/constants/theme';
 import { useAppColors } from '@/hooks/use-app-colors';
 import { useBackStep } from '@/hooks/use-back-step';
@@ -107,6 +110,8 @@ function MapAndSheet({ trip, isActive, suspendMap, now, size: { width, height } 
   const list = useRef<BottomSheetScrollViewMethods>(null);
   const area = useRef<React.ComponentRef<typeof View>>(null);
   const [stand, setStand] = useState(USUAL);
+  /** More than half of what the sheet says has faded, whether or not it has come to rest. */
+  const [faded, setFaded] = useState(false);
   const [nameHeight, setNameHeight] = useState(52);
   const [headHeight, setHeadHeight] = useState(52);
   const [timeHeight, setTimeHeight] = useState(0);
@@ -129,6 +134,16 @@ function MapAndSheet({ trip, isActive, suspendMap, now, size: { width, height } 
   ));
   const edge = useSharedValue(height - usual);
   const lowering = useDerivedValue(() => interpolate(edge.get(), [height - (usual + least) / 2, height - least - 6], [0, 1], 'clamp'));
+  useAnimatedReaction(() => lowering.get() > 0.5, (now, before) => {
+    if (now !== before) scheduleOnRN(setFaded, now);
+  });
+  // The sheet keeps quiet when a finger lets go of it exactly where it can stand: pulled down to the stop, it ends there.
+  useAnimatedReaction(
+    () => [least, usual, most].findIndex(up => Math.abs(height - up - edge.get()) < 1),
+    (now, before) => {
+      if (now !== before && now >= 0) scheduleOnRN(setStand, now);
+    },
+  );
   const body = useAnimatedStyle(() => ({ opacity: 1 - lowering.get() }));
 
   const moveTo = (next: number) => sheet.current?.snapToIndex(next);
@@ -185,7 +200,7 @@ function MapAndSheet({ trip, isActive, suspendMap, now, size: { width, height } 
         patternStops={patternStops}
         onNameHeight={setNameHeight}
         onHeight={setHeadHeight}
-        brief={{ shown: lowering, line: <BriefBus board={board} trip={boardTrip} />, open: lowered ? () => moveTo(USUAL) : undefined }}
+        brief={{ shown: lowering, line: <BriefBus board={board} trip={boardTrip} />, open: faded ? () => moveTo(USUAL) : undefined }}
       />
     </>
   );
@@ -216,23 +231,21 @@ function MapAndSheet({ trip, isActive, suspendMap, now, size: { width, height } 
           accessible={false}
           accessibilityRole={null}
           accessibilityLabel={null}>
-          <Animated.View
-            style={[styles.fill, body]}
-            pointerEvents={lowered ? 'none' : 'auto'}
-            aria-hidden={lowered}
-            importantForAccessibility={lowered ? 'no-hide-descendants' : 'auto'}>
-            <BottomSheetScrollView
-              ref={list}
-              showsVerticalScrollIndicator={false}
-              contentContainerStyle={{ paddingTop: listTop, paddingBottom: insets.bottom + tabInset + 24 }}>
-              <DepartureBoard
-                board={board}
-                trip={boardTrip}
-                passing={looking != null}
-                timeFirst={looking != null || low}
-                onTimeHeight={setTimeHeight}
-              />
-            </BottomSheetScrollView>
+          <Animated.View style={[styles.fill, body]}>
+            <UnderCover covered={faded}>
+              <BottomSheetScrollView
+                ref={list}
+                showsVerticalScrollIndicator={false}
+                contentContainerStyle={{ paddingTop: listTop, paddingBottom: insets.bottom + tabInset + 24 }}>
+                <DepartureBoard
+                  board={board}
+                  trip={boardTrip}
+                  passing={looking != null}
+                  timeFirst={looking != null || low}
+                  onTimeHeight={setTimeHeight}
+                />
+              </BottomSheetScrollView>
+            </UnderCover>
           </Animated.View>
         </BottomSheet>
         </SheetTopContext>

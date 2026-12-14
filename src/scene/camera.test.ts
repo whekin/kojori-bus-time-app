@@ -2,7 +2,7 @@
 import { describe, expect, it } from 'bun:test';
 
 import {
-  cameraFitting, cameraHolding, clampCamera, containScale, coverScale, flightAt, flightOver, flightTime, flingAt, flingTime, planFlight, releaseVelocity, worldAt,
+  cameraFitting, cameraGivingRoom, cameraHolding, clampCamera, containScale, coverScale, flightAt, flightOver, flightTime, flingAt, flingTime, planFlight, releaseVelocity, worldAt,
 } from './camera';
 
 const world = { width: 15360, height: 9216 };
@@ -66,6 +66,29 @@ describe('keeping the camera on the picture', () => {
     expect(far.x).toBeCloseTo(14400);
     expect(far.y).toBeGreaterThan(7000);
     expect(cameraFitting({ left: 10, top: 10, right: 11, bottom: 11 }, tall, padding, 0.4).scale).toBe(0.4);
+  });
+});
+
+describe('giving a place room', () => {
+  const now = { x: 5000, y: 5000, scale: 0.3 };
+  const room = { top: 250, right: 90, bottom: 400, left: 30 };
+  const seen = (camera, { x, y }) => [195 + (x - camera.x) * camera.scale, 422 + (y - camera.y) * camera.scale];
+
+  it('leaves the camera alone when there is enough', () => {
+    expect(cameraGivingRoom(now, tall, { x: 5000, y: 5000 }, room)).toEqual(now);
+  });
+
+  it('moves no further than needed, and keeps the zoom', () => {
+    const bus = { x: 5400, y: 4300 };
+    const moved = cameraGivingRoom(now, tall, bus, room);
+    expect(moved.scale).toBe(now.scale);
+    expect(seen(moved, bus)[0]).toBeCloseTo(300);
+    expect(seen(moved, bus)[1]).toBeCloseTo(250);
+  });
+
+  it('keeps the room over the place when there is not enough for both', () => {
+    const [, down] = seen(cameraGivingRoom(now, tall, now, { ...room, top: 500, bottom: 500 }), now);
+    expect(down).toBeCloseTo(500);
   });
 });
 

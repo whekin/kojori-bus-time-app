@@ -44,6 +44,7 @@ import {
   tripRoutes,
   tripStopId,
   tripStops,
+  twinTrip,
   type Boarding,
   type Favorite,
   type TransitPattern,
@@ -306,7 +307,10 @@ export function TripEditor({
   }
 
   function commit() {
-    const trip = { ...draft, title: draft.title.trim() };
+    const title = draft.title.trim();
+    // The same trip twice in the list would be a puzzle: the one that is there comes up, boarded and called as asked here.
+    const twin = existing ? undefined : twinTrip(draft, state.favorites);
+    const trip = twin ? { ...twin, title: title || twin.title, stopId: tripStopId(draft) } : { ...draft, title };
     save(trip);
     select(trip.id);
     for (const boarding of tripPatterns(trip)) {
@@ -314,7 +318,7 @@ export function TripEditor({
       void client.prefetchQuery(geometryQuery(boarding));
     }
     const hasReverse = Boolean(reverseTrip(trip, state.favorites));
-    if (existing || options.reverseOf || hasReverse) onClose(true);
+    if (existing || twin || options.reverseOf || hasReverse) onClose(true);
     else setStep('done');
   }
 
@@ -323,6 +327,22 @@ export function TripEditor({
     if (!confirmDelete) return setConfirmDelete(true);
     remove(existing.id);
     onClose(false);
+  }
+
+  /** The way to trips that have these buses already: a second stop fits in there. */
+  function alreadyIn(these: (boarding: Boarding) => boolean) {
+    if (draft.boardings.length) return null;
+    return state.favorites.filter(trip => trip.boardings.some(these)).map(trip => (
+      <Pressable
+        key={trip.id}
+        accessibilityRole="button"
+        onPress={() => onRestart({ id: trip.id })}
+        testID={`open-trip-${trip.id}`}
+        style={({ pressed }) => [styles.existing, pressed && styles.pressed]}>
+        <Text style={styles.existingText}>{copy('tripExisting', { trip: tripTitle(trip) })}</Text>
+        <MaterialCommunityIcons name="chevron-right" size={20} color={colors.textDim} />
+      </Pressable>
+    ));
   }
 
   // ── Rendering ─────────────────────────────────────────────────────────────
@@ -396,32 +416,22 @@ export function TripEditor({
             <ErrorRow message={copy('unavailable')} onRetry={() => details.refetch()} />
           ) : (
             details.data.patterns.map(pattern => (
-              <DirectionCard
-                key={pattern.patternSuffix}
-                trip={withPreview(draft, [{ route, pattern }])}
-                route={route}
-                pattern={pattern}
-                taken={draft.boardings.some(
-                  b => patternKey(b) === patternKey({ route, pattern }),
-                )}
-                onPress={() => void pickPattern(pattern)}
-              />
+              <View key={pattern.patternSuffix} style={styles.direction}>
+                <DirectionCard
+                  trip={withPreview(draft, [{ route, pattern }])}
+                  route={route}
+                  pattern={pattern}
+                  taken={draft.boardings.some(
+                    b => patternKey(b) === patternKey({ route, pattern }),
+                  )}
+                  onPress={() => void pickPattern(pattern)}
+                />
+                {alreadyIn(b => patternKey(b) === patternKey({ route, pattern }))}
+              </View>
             ))
           )}
-          {/* The same buses twice in the list of trips would be a puzzle, and a second stop fits in the first one. */}
-          {draft.boardings.length ? null : state.favorites
-            .filter(trip => trip.boardings.some(b => b.route.id === route.id))
-            .map(trip => (
-              <Pressable
-                key={trip.id}
-                accessibilityRole="button"
-                onPress={() => onRestart({ id: trip.id })}
-                testID={`open-trip-${trip.id}`}
-                style={({ pressed }) => [styles.existing, pressed && styles.pressed]}>
-                <Text style={styles.existingText}>{copy('tripExisting', { trip: tripTitle(trip) })}</Text>
-                <MaterialCommunityIcons name="chevron-right" size={20} color={colors.textDim} />
-              </Pressable>
-            ))}
+          {alreadyIn(b => b.route.id === route.id
+            && !details.data?.patterns.some(pattern => patternKey({ route, pattern }) === patternKey(b)))}
         </ScrollView>
       ) : null}
 
@@ -1289,6 +1299,7 @@ function createStyles(C: AppColors) {
     rowSub: { color: C.textDim, fontSize: 13, lineHeight: 18, flexShrink: 1 },
     nums: { fontVariant: ['tabular-nums'] },
     routeLine: { flexDirection: 'row', alignItems: 'center', gap: 10, marginBottom: 4 },
+    direction: { gap: 8 },
     directionCard: {
       minHeight: 116,
       borderRadius: 24,

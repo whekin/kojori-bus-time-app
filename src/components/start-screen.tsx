@@ -36,7 +36,7 @@ import {
   type Favorite,
   type TransitRoute,
 } from '@/transit/model';
-import { nearCard, tripTowards } from '@/transit/start-hints';
+import { boardsNear, nearCard, parseTurn, tripTowards, type Turn } from '@/transit/start-hints';
 import { useTripUi } from '@/transit/trip-ui';
 import { riderCountdown, riderPhase, type EstimatedDeparture } from '@/transit/our-times';
 import { RouteTag, tripAccent, useFavoriteTitle } from '@/transit/ui';
@@ -48,30 +48,49 @@ const STILL_HEIGHT = 150;
 /** How far the card's sheet climbs over the picture, so its corners can be round. */
 const SHEET_OVERLAP = 20;
 
-/** Cards may turn or change places this long after the screen opens. Later the rider's finger is on its way. */
+/** Cards may turn or change places this long after the screen opens, and only until it is touched. */
 const HINT_WITHIN_MS = 2_500;
 /** The way the rider turned a card to is theirs for this long, wherever they are. */
 const TURNED_BY_HAND_MS = 60 * 60_000;
-/** By a card's storage key, until the app is closed. */
-const turnedByHand = new Map<string, { id: string; at: number }>();
+/** By a card's storage key: what was read once need not be waited for when the screen opens again. */
+const turnedByHand = new Map<string, Turn | null>();
 
 function rememberTurn(storageKey: string, id: string) {
   const turn = { id, at: Date.now() };
   turnedByHand.set(storageKey, turn);
-  void AsyncStorage.setItem(storageKey, id).catch(() => {});
+  void AsyncStorage.setItem(storageKey, JSON.stringify(turn)).catch(() => {});
   return turn;
 }
 
-/** Where the rider is as the screen opens, or the app comes back to it. Null without a permission: it never asks. */
+async function readTurn(storageKey: string) {
+  const turn = parseTurn(await AsyncStorage.getItem(storageKey).catch(() => null));
+  // A finger may have been quicker than the storage.
+  if (!turnedByHand.has(storageKey)) turnedByHand.set(storageKey, turn);
+  return turnedByHand.get(storageKey) ?? null;
+}
+
+/** Where the rider is, and when the screen took that into account. */
+type PlaceHint = { place: RiderPlace; at: number };
+
+/**
+ * Where the rider is as the screen opens, or the app comes back to it. Null without a permission: it never asks.
+ * `hold` keeps everything where it is from now on, as the rider's finger has come down.
+ */
 function usePlaceHint() {
-  const [hint, setHint] = useState<{ place: RiderPlace; at: number } | null>(null);
+  const [hint, setHint] = useState<PlaceHint | null>(null);
+  const asked = useRef(0);
   useEffect(() => {
-    let asked = 0;
     function ask() {
-      asked += 1;
-      const mine = asked;
-      void placeForHint(HINT_WITHIN_MS).then(place => {
-        if (mine === asked && place) setHint({ place, at: Date.now() });
+      asked.current += 1;
+      const mine = asked.current;
+      let told = false;
+      void placeForHint(HINT_WITHIN_MS, place => {
+        if (mine !== asked.current) return;
+        told = true;
+        setHint({ place, at: Date.now() });
+      }).then(() => {
+        // With nothing new, what was known is older by now, and may say nothing any more.
+        if (mine === asked.current && !told) setHint(known => known && { ...known, at: Date.now() });
       });
     }
     ask();
@@ -79,11 +98,11 @@ function usePlaceHint() {
       if (state === 'active') ask();
     });
     return () => {
-      asked = -1;
+      asked.current = -1;
       subscription.remove();
     };
   }, []);
-  return hint;
+  return { hint, hold: () => { asked.current += 1; } };
 }
 
 /** A departure as a trip card lists it. */
@@ -225,14 +244,14 @@ function CardSchedule({
 }
 
 function TripCard({
-  trips, now, hint, near, onPick,
+  trips, now, hint, nearest, onPick,
 }: {
   trips: Favorite[];
   now: number;
   /** Where the rider is, if known, and since when. */
-  hint: { place: RiderPlace; at: number } | null;
-  /** Of all the cards this one boards next to the rider. */
-  near: boolean;
+  hint: PlaceHint | null;
+  /** No other card boards as near to the rider. */
+  nearest: boolean;
   onPick: (trip: Favorite) => void;
 }) {
   const colors = useAppColors();
@@ -242,22 +261,24 @@ function TripCard({
   const stopNames = useStopNames();
   const tripTitle = useFavoriteTitle();
   const storageKey = '@trip_card_direction:' + trips.map(trip => trip.id).sort().join('|');
-  const [remembered, setRemembered] = useState<string | null>(null);
+  /** Undefined until it is read. */
   const [turned, setTurned] = useState(() => turnedByHand.get(storageKey));
   const [pressed, setPressed] = useState(false);
   const [flip] = useState(() => new Animated.Value(1));
   useEffect(() => {
     let disposed = false;
-    void AsyncStorage.getItem(storageKey).then(id => {
-      if (!disposed && id) setRemembered(id);
-    }).catch(() => {});
+    void readTurn(storageKey).then(turn => {
+      if (!disposed) setTurned(turn);
+    });
     return () => { disposed = true; };
   }, [storageKey]);
   // First what the rider has just said, then where they are, then what they said long ago.
   const said = turned && (hint?.at ?? now) - turned.at < TURNED_BY_HAND_MS ? turned.id : null;
-  const chosen = said ?? tripTowards(trips, hint?.place ?? null)?.id ?? remembered;
+  const towards = hint && turned !== undefined ? tripTowards(trips, hint.place, hint.at) : null;
+  const chosen = said ?? towards?.id ?? turned?.id;
   const trip = trips.find(item => item.id === chosen) ?? trips[0];
   const other = trips.find(item => item.id !== trip.id);
+  const near = nearest && hint != null && boardsNear(trip, hint.place, hint.at);
   const inScene = tripInScene(trip);
   const data = useFavoriteDepartures(trip, true, now, { places: false });
   const departures = data.rows.slice(0, 2)
@@ -388,8 +409,8 @@ export function StartScreen({ onDone }: { onDone: () => void }) {
     group.forEach(item => used.add(item.id));
     groups.push(group);
   }
-  const hint = usePlaceHint();
-  const near = nearCard(groups, hint?.place ?? null);
+  const { hint, hold } = usePlaceHint();
+  const near = hint && nearCard(groups, hint.place, hint.at);
 
   useEffect(() => {
     let intervalId: ReturnType<typeof setInterval> | undefined;
@@ -419,7 +440,13 @@ export function StartScreen({ onDone }: { onDone: () => void }) {
   const kojoriAccent = colors.route380;
 
   return (
-    <View style={[styles.root, { paddingTop: insets.top + 10 }]}>
+    <View
+      style={[styles.root, { paddingTop: insets.top + 10 }]}
+      // Only listens: the touch goes on to what is under the finger.
+      onStartShouldSetResponderCapture={() => {
+        hold();
+        return false;
+      }}>
       <ScrollView
         contentContainerStyle={[styles.scroll, { paddingBottom: insets.bottom + 24 }]}
         showsVerticalScrollIndicator={false}>
@@ -443,7 +470,7 @@ export function StartScreen({ onDone }: { onDone: () => void }) {
 
         <View style={styles.cards}>
           {(near ? [near, ...groups.filter(trips => trips !== near)] : groups).map(trips => (
-            <TripCard key={trips[0].id} trips={trips} now={now} hint={hint} near={trips === near} onPick={handlePick} />
+            <TripCard key={trips[0].id} trips={trips} now={now} hint={hint} nearest={trips === near || groups.length === 1} onPick={handlePick} />
           ))}
           <Pressable
             testID="start-add-trip"

@@ -7,6 +7,7 @@ import { useI18n } from '@/hooks/use-i18n';
 import { useScreenSize } from '@/hooks/use-layout';
 import { tripStopId } from '@/transit/model';
 
+import { calloutRoom } from './callout-stand';
 import { PLACES, type NamedPlace } from './places';
 import { toScene, type ScenePoint } from './projection';
 import { SceneBus } from './scene-bus';
@@ -67,12 +68,17 @@ export function TripScene({
     },
   }));
 
+  function pressBus(bus: { key: string } & ScenePoint) {
+    if (bus.key !== openVehicleKey) scene.current?.giveRoom(bus, calloutRoom(insets));
+    onPressVehicle(bus.key);
+  }
+
   function handleTap(point: ScenePoint, metresPerDp: number, view: SceneView | null) {
     const bus = buses
-      .map(({ key, x, y }) => ({ key, away: Math.hypot(x - point.x, y - point.y) }))
+      .map(({ key, x, y }) => ({ key, x, y, away: Math.hypot(x - point.x, y - point.y) }))
       .sort((a, b) => a.away - b.away)[0];
     if (bus && bus.away < Math.max(TAP_REACH_DP * metresPerDp * 0.8, BUS_TRAIL_M)) {
-      onPressVehicle(bus.key);
+      pressBus(bus);
       return;
     }
     // Only what is seen can be meant: zoomed out, most signs wait, and a small one hides behind a bus.
@@ -129,7 +135,7 @@ export function TripScene({
                     color={color}
                     number={numbers.get(bus.key)}
                     label={`${title}. ${subtitle}`}
-                    onPress={() => onPressVehicle(bus.key)}
+                    onPress={() => pressBus(bus)}
                     open={{ focus, ...insets }}
                     callout={openVehicleKey === bus.key
                       ? <VehicleCallout route={{ mode, shortName: line }} accent={color} title={title} subtitle={subtitle} />

@@ -36,26 +36,30 @@ export function DepartureBoard({ board, trip, passing = false, timeFirst = passi
     card.current = { ...card.current, ...part };
     if (card.current.answer) onTimeHeight?.(Math.ceil(card.current.top + card.current.answer));
   }
+  const doubts = !timeFirst && board.overdue.length > 0;
   return (
     <>
-      <View style={styles.now}>
+      {/* Its height tells where the card starts: on the web a move alone is not reported. */}
+      <View
+        style={[styles.now, (board.stopsChanged || doubts) && styles.before]}
+        onLayout={({ nativeEvent }) => measured({ top: nativeEvent.layout.height })}>
         {board.stopsChanged ? <Banner message={copy('stopsChanged')} /> : null}
-        {timeFirst ? null : <OverdueNotice deps={board.overdue} />}
-        <View onLayout={({ nativeEvent }) => measured({ top: nativeEvent.layout.y })}>
-          <NextBusCard
-            key={`${trip.id}:${tripStopId(trip)}`}
-            dep={next}
-            trip={trip}
-            isLoading={board.loading}
-            news={board.news}
-            approach={board.approach}
-            passed={board.passed}
-            start={board.start}
-            unseen={board.unseen}
-            onRetry={board.unknown ? refreshTtcStatus : undefined}
-            onAnswer={answer => measured({ answer })}
-          />
-        </View>
+        {doubts ? <OverdueNotice deps={board.overdue} /> : null}
+      </View>
+      <View style={styles.now}>
+        <NextBusCard
+          key={`${trip.id}:${tripStopId(trip)}`}
+          dep={next}
+          trip={trip}
+          isLoading={board.loading}
+          news={board.news}
+          approach={board.approach}
+          passed={board.passed}
+          start={board.start}
+          unseen={board.unseen}
+          onRetry={board.unknown ? refreshTtcStatus : undefined}
+          onAnswer={answer => measured({ answer })}
+        />
         {timeFirst ? <OverdueNotice deps={board.overdue} /> : null}
         {missing ? (
           <Banner message={t(missing === 'all' ? 'homeScheduleLoadFailed' : 'timetableRoutesFailed')}>
@@ -87,6 +91,7 @@ const SIDE = 16;
 
 const getStyles = createThemedStyles((C: AppColors) => StyleSheet.create({
   now: { paddingHorizontal: SIDE, gap: 12 },
+  before: { paddingBottom: 12 },
   later: { paddingHorizontal: SIDE + 6 },
   banner: {
     flexDirection: 'row', alignItems: 'center', gap: 12,

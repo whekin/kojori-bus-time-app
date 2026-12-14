@@ -18,6 +18,7 @@ import { useReducedMotion } from '@/hooks/use-reduced-motion';
 
 import {
   cameraFitting,
+  cameraGivingRoom,
   cameraHolding,
   clampCamera,
   containScale,
@@ -124,6 +125,8 @@ export type SceneMapHandle = {
   flyTo: (target: ScenePoint, options?: { reset?: boolean }) => void;
   /** Brings all the points into view, no closer than the usual zoom there. */
   fit: (points: ScenePoint[], padding: Padding) => void;
+  /** Moves no more than it takes for the place to have this much room around it. */
+  giveRoom: (place: ScenePoint, room: Padding) => void;
 };
 
 type SceneMapProps = {
@@ -353,6 +356,11 @@ export function SceneMap({
     'worklet';
     fly(cameraFitting(rect, viewport(), padding, scaleAt({ x: (rect.left + rect.right) / 2, y: (rect.top + rect.bottom) / 2 })));
   }
+  function giveRoom(place: ScenePoint, room: Padding) {
+    'worklet';
+    const to = cameraGivingRoom(camera(), viewport(), place, room);
+    if (Math.hypot(to.x - x.get(), to.y - y.get()) * to.scale > 1) fly(to);
+  }
   useImperativeHandle(ref, () => ({
     flyTo(target, { reset = false } = {}) {
       scheduleOnUI(goTo, { x: target.x, y: target.y }, reset);
@@ -365,6 +373,9 @@ export function SceneMap({
         right: Math.max(...points.map(point => point.x)),
         bottom: Math.max(...points.map(point => point.y)),
       }, padding);
+    },
+    giveRoom(place, room) {
+      scheduleOnUI(giveRoom, { x: place.x, y: place.y }, room);
     },
   }));
 

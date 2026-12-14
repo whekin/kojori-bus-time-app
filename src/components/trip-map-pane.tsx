@@ -54,6 +54,8 @@ const MESSAGE_MS = 4000;
 const ADVICE_MS = 9000;
 /** Live buses are asked for this often while they are on screen. */
 const REFRESH_MS = 5_000;
+/** A trip that has come up waits this long at most for its buses. */
+const OPEN_WITHOUT_BUSES_MS = 1_500;
 /** The map opens with the next bus in view when it is at most this far from the rider's stop. */
 const NEARBY_BUS_MINUTES = 5;
 const KOJORI_CENTER_STOP_ID = '1:3078';
@@ -140,7 +142,7 @@ export function TripMapPane({ trip, isActive, suspended = false, cover }: {
   const mapReady = readyMap === mapKind && !gone;
 
   const routes = useTripRoutes(trip, isActive);
-  const { vehicles, settled } = useTripVehicles(trip, routes, isActive, { refreshMs: REFRESH_MS, demoNow });
+  const { vehicles, known, settled } = useTripVehicles(trip, routes, isActive, { refreshMs: REFRESH_MS, demoNow });
   const { boarding, looking, shown, previous, next, requestedAt, look, lookBack } = useStopInHand(trip, routes.map(({ stops }) => stops));
   const [hasUserLocation, setHasUserLocation] = useState(false);
   const userPosition = useWatchedPosition(isActive && hasUserLocation);
@@ -228,8 +230,8 @@ export function TripMapPane({ trip, isActive, suspended = false, cover }: {
       opened.current = null;
       return;
     }
-    if (!isActive || !settled) return;
-    const timer = setTimeout(open, 250);
+    if (!isActive) return;
+    const timer = setTimeout(open, settled ? 250 : OPEN_WITHOUT_BUSES_MS);
     return () => clearTimeout(timer);
   }, [isActive, mapReady, settled, trip.id]);
 
@@ -305,7 +307,9 @@ export function TripMapPane({ trip, isActive, suspended = false, cover }: {
     const places = vehicles.filter(vehicle => vehicle.route.key === route.key).map(({ fix }) => fix.rawCoordinate);
     setStrayed(true);
     setOpenVehicleKey(null);
-    if (!places.length) setMessage({ text: t('mapNoRouteVehicles', { bus: route.boarding.route.shortName }) });
+    if (!places.length) {
+      setMessage({ text: t(known[routes.indexOf(route)] ? 'mapNoRouteVehicles' : 'mapRouteVehiclesUnknown', { bus: route.boarding.route.shortName }) });
+    }
     cover?.lower();
     mapRef.current?.showAll(places.length ? places : route.points, cover ? openInsets(true) : undefined);
   }
@@ -358,14 +362,14 @@ export function TripMapPane({ trip, isActive, suspended = false, cover }: {
   }));
 
   if (gone) return <View style={styles.screen} />;
-  const tags = routes.map(route => {
+  const tags = routes.map((route, index) => {
     const line = route.boarding.route;
     const count = vehicles.filter(vehicle => vehicle.route.key === route.key).length;
     return (
       <Pressable
         key={route.key}
         accessibilityRole="button"
-        accessibilityLabel={t('mapRouteVehiclesCount', { bus: line.shortName, count })}
+        accessibilityLabel={t(count || known[index] ? 'mapRouteVehiclesCount' : 'mapRouteVehiclesUnknown', { bus: line.shortName, count })}
         accessibilityHint={t('mapCenterRouteVehicles', { bus: line.shortName })}
         hitSlop={TAG_REACH}
         onPress={() => showRoute(route)}
@@ -499,8 +503,9 @@ const getStyles = createThemedStyles((C: AppColors) => {
   return StyleSheet.create({
     screen: { flex: 1, backgroundColor: C.bg, overflow: 'hidden' },
     map: { position: 'absolute', left: 0, right: 0, bottom: 0 },
-    // Stands on the bottom of the screen and is lifted to the edge of the sheet.
-    overSheet: { position: 'absolute', left: 0, right: 0, bottom: 0, height: 0 },
+    // Stands on the bottom of the screen and is lifted to the edge of the sheet. As tall as what it holds:
+    // TalkBack finds nothing in a box without a height.
+    overSheet: { position: 'absolute', left: 0, right: 0, bottom: 0, height: 200 },
     credit: {
       position: 'absolute', left: 12, bottom: 10,
       paddingHorizontal: 7, paddingVertical: 2, borderRadius: 8, backgroundColor: alpha(C.surface, 'B8'),

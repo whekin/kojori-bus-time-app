@@ -62,6 +62,16 @@ export function boardingKey(boarding: Boarding) {
   return `${patternKey(boarding)}/${boarding.stop.id}`;
 }
 
+/** Another trip with the same buses from the same stops, whatever either is called and wherever it is boarded now. */
+export function twinTrip(trip: Favorite, all: Favorite[]) {
+  const keys = new Set(trip.boardings.map(boardingKey));
+  return all.find(({ id, boardings }) =>
+    id !== trip.id &&
+    new Set(boardings.map(boardingKey)).size === keys.size &&
+    boardings.every((boarding) => keys.has(boardingKey(boarding))),
+  );
+}
+
 /** Keep the bridge-stop exception local to the two routes it belongs to. */
 export function lookupStopId(boarding: Boarding) {
   return ["1:R97505", "1:R98445"].includes(boarding.route.id) &&

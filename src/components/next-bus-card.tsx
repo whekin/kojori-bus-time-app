@@ -128,50 +128,51 @@ export function NextBusCard({ dep, trip, isLoading, news, approach, passed, star
 
   return (
     <View style={styles.card} testID="next-bus">
-      {gone}
-      <View style={styles.head}>
-        <RouteTag route={dep.route} trip={trip} large />
-        <View style={styles.headCopy}>
-          <Text style={styles.title} numberOfLines={2}>{news ?? t('homeNextDeparture')}</Text>
-          <View style={styles.statusRow}>
-            {seen ? <LiveDot /> : null}
-            <Text style={[styles.status, seen && { color: colors.live }]} numberOfLines={2}>{statusText}</Text>
+      {/* In a box of their own, whose height says where the times end: on the web a move alone is not reported. */}
+      <View style={styles.upper} onLayout={({ nativeEvent }) => onAnswer?.(PADDING + nativeEvent.layout.height)}>
+        {gone}
+        <View style={styles.head}>
+          <RouteTag route={dep.route} trip={trip} large />
+          <View style={styles.headCopy}>
+            <Text style={styles.title} numberOfLines={2}>{news ?? t('homeNextDeparture')}</Text>
+            <View style={styles.statusRow}>
+              {seen ? <LiveDot /> : null}
+              <Text style={[styles.status, seen && { color: colors.live }]} numberOfLines={2}>{statusText}</Text>
+            </View>
           </View>
         </View>
-      </View>
 
-      <View
-        style={[styles.answer, stacked && styles.stacked]}
-        onLayout={({ nativeEvent: { layout } }) => onAnswer?.(layout.y + layout.height)}>
-        <Text
-          accessibilityLabel={dep.live ? spokenCountdown(dep) : clock}
-          style={parts
-            ? [styles.figure, { fontSize: size, lineHeight: Math.round(size * 1.16) }]
-            // A long Georgian word would break in the middle at the usual size.
-            : [styles.anyMinute, /\S{9}/.test(anyMinute) && styles.longWord, stacked && styles.wholeRow]}
-          maxFontSizeMultiplier={1.2}>
-          {parts?.map(([figure, unit], index) => (
-            <React.Fragment key={index}>
-              {index ? ' ' : ''}
-              {figure}
-              {unit ? <Text style={styles.unit}>{` ${unit}`}</Text> : null}
-            </React.Fragment>
-          )) ?? anyMinute}
-        </Text>
-        {comparable ? (
-          <Pressable
-            accessibilityRole="button"
-            accessibilityLabel={`${spokenProof}. ${t('homeCompareTimes')}`}
-            accessibilityState={{ expanded: compareOpen }}
-            hitSlop={10}
-            onPress={() => setCompared(compareOpen ? null : dep.key)}
-            testID="compare-times"
-            style={({ pressed }) => [styles.beside, stacked && styles.wholeRow, pressed && { opacity: 0.6 }]}>
-            {beside}
-          </Pressable>
-        ) : (
-          <View style={[styles.beside, stacked && styles.wholeRow]} accessible accessibilityLabel={spokenProof}>{beside}</View>
-        )}
+        <View style={[styles.answer, stacked && styles.stacked]}>
+          <Text
+            accessibilityLabel={dep.live ? spokenCountdown(dep) : clock}
+            style={parts
+              ? [styles.figure, { fontSize: size, lineHeight: Math.round(size * 1.16) }]
+              // A long Georgian word would break in the middle at the usual size.
+              : [styles.anyMinute, /\S{9}/.test(anyMinute) && styles.longWord, stacked && styles.wholeRow]}
+            maxFontSizeMultiplier={1.2}>
+            {parts?.map(([figure, unit], index) => (
+              <React.Fragment key={index}>
+                {index ? ' ' : ''}
+                {figure}
+                {unit ? <Text style={styles.unit}>{` ${unit}`}</Text> : null}
+              </React.Fragment>
+            )) ?? anyMinute}
+          </Text>
+          {comparable ? (
+            <Pressable
+              accessibilityRole="button"
+              accessibilityLabel={`${spokenProof}. ${t('homeCompareTimes')}`}
+              accessibilityState={{ expanded: compareOpen }}
+              hitSlop={10}
+              onPress={() => setCompared(compareOpen ? null : dep.key)}
+              testID="compare-times"
+              style={({ pressed }) => [styles.beside, stacked && styles.wholeRow, pressed && { opacity: 0.6 }]}>
+              {beside}
+            </Pressable>
+          ) : (
+            <View style={[styles.beside, stacked && styles.wholeRow]} accessible accessibilityLabel={spokenProof}>{beside}</View>
+          )}
+        </View>
       </View>
 
       {vehicle ? (
@@ -188,11 +189,15 @@ export function NextBusCard({ dep, trip, isLoading, news, approach, passed, star
   );
 }
 
+const PADDING = 16;
+const GAP = 10;
+
 const getStyles = createThemedStyles((C: AppColors) => StyleSheet.create({
   card: {
-    padding: 16, gap: 10, borderRadius: 24,
+    padding: PADDING, gap: GAP, borderRadius: 24,
     backgroundColor: C.surface, borderWidth: 1, borderColor: C.border,
   },
+  upper: { gap: GAP },
   waiting: { minHeight: 110 },
   empty: { color: C.textDim, fontSize: 15, lineHeight: 21, fontWeight: '600', textAlign: 'center' },
   emptyBlock: { alignItems: 'center', gap: 14, paddingVertical: 24 },

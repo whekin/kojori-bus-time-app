@@ -21,6 +21,7 @@ import {
   activeBoardings,
   tripStopId,
   tripStops,
+  twinTrip,
   scheduledDepartures,
   transitDate,
   transitTime,
@@ -79,6 +80,15 @@ describe("arbitrary favorite routes", () => {
       "ambiguous",
     );
     expect(nearbyFavorite([first], 42.7, 45.8).status).toBe("far");
+  });
+  it("knows a trip with the same buses from the same stops, in any order and under any name", () => {
+    const other = { ...boarding, stop: { id: "1:9", label: "Other" } };
+    const saved = { id: "saved", title: "Work", stopId: "1:9", boardings: [boarding, other] };
+    const draft = { id: "draft", title: "", boardings: [other, boarding] };
+    expect(twinTrip(draft, [saved])).toBe(saved);
+    expect(twinTrip({ ...draft, boardings: [other] }, [saved])).toBeUndefined();
+    expect(twinTrip(draft, [{ ...saved, boardings: [boarding] }])).toBeUndefined();
+    expect(twinTrip(saved, [saved])).toBeUndefined();
   });
   for (const count of [0, 1, 2, 12])
     it(`round-trips ${count} favorites without a route-count limit`, () => {

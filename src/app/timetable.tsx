@@ -11,6 +11,7 @@ import {
 } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 
+import { RetryButton } from "@/components/retry-button";
 import { StopSelector } from "@/components/stop-selector";
 import { TripHeader } from "@/components/trip-header";
 import { TtcStatusButton } from "@/components/ttc-status-button";
@@ -27,8 +28,10 @@ import { useBottomTabInset, useMapBeside } from "@/hooks/use-layout";
 import { useAppColors } from "@/hooks/use-app-colors";
 import { useClosestTripStop } from "@/hooks/use-closest-stop";
 import { useI18n } from "@/hooks/use-i18n";
+import { useMapFocus } from "@/hooks/use-map-focus";
 import { formatDate } from "@/i18n/dates";
 import { useStopNames } from "@/hooks/use-stop-names";
+import { useTtcStatusRefresh } from "@/hooks/use-ttc-status-refresh";
 import { useTransitCopy } from "@/transit/copy";
 import { scheduleQuery } from "@/transit/data";
 import { TransitDatePicker } from "@/transit/date-picker";
@@ -300,6 +303,8 @@ export default function TimetableScreen({
   const insets = useSafeAreaInsets();
   const tabInset = useBottomTabInset();
   const { selected: trip, setStop } = useFavorites();
+  const { lookAt } = useMapFocus();
+  const { refreshTtcStatus } = useTtcStatusRefresh();
   const stopNames = useStopNames();
   const [routeFilter, setRouteFilter] = useState<string | null>(null);
   const [pickedDate, setPickedDate] = useState<string | null>(null);
@@ -332,8 +337,6 @@ export default function TimetableScreen({
   patterns.forEach((b, i) => {
     periods[patternKey(b)] = schedules[i]?.data;
   });
-  const isLoading = schedules.some((q) => q.isLoading && !q.data);
-  const isError = schedules.some((q) => q.isError && !q.data);
 
   const boardings = activeBoardings(trip);
   const routes = boardingRoutes(boardings);
@@ -344,11 +347,12 @@ export default function TimetableScreen({
     .filter((b) => !filter || b.route.id === filter)
     .map((b) => schedules[patterns.findIndex((p) => patternKey(p) === patternKey(b))])
     .filter((q) => q && !q.data);
-  const partialStatus = shownSchedules.some((q) => q?.isLoading)
-    ? "loading"
-    : shownSchedules.some((q) => q?.isError)
-      ? "failed"
-      : null;
+  // Without a network a request neither runs nor fails: it waits, and nothing says when it will go out.
+  const missing = !shownSchedules.length
+    ? null
+    : shownSchedules.some((q) => q?.fetchStatus === "fetching")
+      ? "loading"
+      : "failed";
   const accentColor = tripAccent(trip, colors);
 
   const today = transitDate(now);
@@ -392,6 +396,12 @@ export default function TimetableScreen({
     ? t("timetableAllBuses")
     : copy("allModes");
 
+  function boardAt(tripId: string, id: string) {
+    setStop(tripId, id);
+    // The map and the list of buses go to the stop chosen here, whatever was looked at there before.
+    lookAt(tripId, null);
+  }
+
   function selectDate(next: string) {
     setPickedDate(next === today ? null : next);
   }
@@ -424,7 +434,7 @@ export default function TimetableScreen({
                       stops={stops}
                       stopId={stopId}
                       closestStopId={closestStopId}
-                      onSelect={(id) => setStop(trip.id, id)}
+                      onSelect={(id) => boardAt(trip.id, id)}
                     />
                   ) : null}
                 </View>
@@ -436,7 +446,7 @@ export default function TimetableScreen({
                 activeStopId={stopId}
                 accentColor={accentColor}
                 tripId={trip.id}
-                onSelectStop={(id) => setStop(trip.id, id)}
+                onSelectStop={(id) => boardAt(trip.id, id)}
                 closestStopId={closestStopId}
                 userLocation={closest.resolvedLocation}
                 onRequestLocation={closest.requestLocation}
@@ -487,16 +497,16 @@ export default function TimetableScreen({
               />
             </View>
 
-            {partialStatus && hours.length > 0 ? (
+            {missing && hours.length > 0 ? (
               <View style={styles.statusRow}>
                 <MaterialCommunityIcons
-                  name={partialStatus === "loading" ? "progress-clock" : "alert-circle-outline"}
+                  name={missing === "loading" ? "progress-clock" : "alert-circle-outline"}
                   size={13}
                   color={colors.textFaint}
                 />
                 <Text style={styles.statusText} numberOfLines={2}>
                   {t(
-                    partialStatus === "loading"
+                    missing === "loading"
                       ? "timetableRoutesLoading"
                       : "timetableRoutesFailed",
                   )}
@@ -504,7 +514,7 @@ export default function TimetableScreen({
               </View>
             ) : null}
 
-            {confirmation && !(partialStatus && confirmation === "confirmed") ? (
+            {confirmation && !(missing && confirmation === "confirmed") ? (
               <View style={styles.statusRow}>
                 <MaterialCommunityIcons
                   name={
@@ -618,19 +628,20 @@ export default function TimetableScreen({
               </View>
             ))}
           </View>
-        ) : earlierCount > 0 ? null : isLoading ? (
+        ) : earlierCount > 0 ? null : missing === "loading" ? (
           <View style={styles.loadingCenter}>
             <ActivityIndicator color={accentColor} size="large" />
           </View>
         ) : (
           <View style={styles.emptyState}>
             <Text style={styles.emptyText}>
-              {isError
+              {missing
                 ? copy("unavailable")
                 : filter
                   ? t("timetableNoEntries")
                   : copy("noDayTrips")}
             </Text>
+            {missing ? <RetryButton onRetry={refreshTtcStatus} /> : null}
           </View>
         )}
       </ScrollView>
@@ -724,7 +735,7 @@ function createStyles(C: AppColors) {
       justifyContent: "center",
       paddingVertical: 32,
     },
-    emptyState: { paddingVertical: 32, alignItems: "center" },
+    emptyState: { paddingVertical: 32, alignItems: "center", gap: 14 },
     emptyText: { color: C.textDim, fontSize: 15, lineHeight: 21, fontWeight: "600", textAlign: "center" },
 
     listContent: { paddingHorizontal: 20 },

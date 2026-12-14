@@ -10,7 +10,7 @@ export function useStopInHand(trip: Favorite, patternStops: readonly (StopInfo[]
   const saved = tripStops(trip);
   const boarding = saved.find(stop => stop.id === boardingId) ?? saved[0]!;
   const mine = focus?.tripId === trip.id ? focus : null;
-  const looking = mine?.stop && mine.stop.id !== boardingId ? mine.stop : null;
+  const looking = mine?.stop && mine.insteadOf === boardingId && mine.stop.id !== boardingId ? mine.stop : null;
   const shown = looking ?? boarding;
   const line = stopLine(patternStops, shown.id);
   const order = line.findIndex(stop => stop.id === shown.id);
@@ -25,7 +25,7 @@ export function useStopInHand(trip: Favorite, patternStops: readonly (StopInfo[]
     next: order < 0 ? null : line[order + 1] ?? null,
     /** Changes with every request to show a stop, even the same one. */
     requestedAt: mine?.requestedAt ?? 0,
-    look: (stop: StopInfo) => lookAt(trip.id, stop.id === boardingId ? null : plainStop(stop)),
+    look: (stop: StopInfo) => lookAt(trip.id, stop.id === boardingId ? null : plainStop(stop), boardingId),
     lookBack: () => lookAt(trip.id, null),
   };
 }
