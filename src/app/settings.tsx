@@ -36,7 +36,7 @@ import { useAppColors, useDevicePalettesOrNull, useResolvedAppThemeMode } from '
 import { useI18n, type TranslationKey } from '@/hooks/use-i18n';
 import { formatDate } from '@/i18n/dates';
 import { useBottomTabInset, useScreenSize } from '@/hooks/use-layout';
-import { useLocation, type LocationErrorCode } from '@/hooks/use-location';
+import { useLocation } from '@/hooks/use-location';
 import { useSettings, type LaunchBehavior, type TtcHealthDemo } from '@/hooks/use-settings';
 import { useTtcQueryLogSnapshot } from '@/hooks/use-ttc-query-log';
 import { useTtcOfflineStatus } from '@/hooks/use-ttc-offline';
@@ -298,17 +298,6 @@ function formatQueryAge(
 function formatQueryDuration(durationMs: number) {
   if (durationMs < 1000) return `${durationMs} ms`;
   return `${(durationMs / 1000).toFixed(1)} s`;
-}
-
-function formatLocationError(error: LocationErrorCode, t: ReturnType<typeof useI18n>['t']) {
-  switch (error) {
-    case 'timeout':
-      return t('locationErrorTimeout');
-    case 'ambiguous':
-      return t('locationErrorAmbiguous');
-    case 'unavailable':
-      return t('locationErrorUnavailable');
-  }
 }
 
 function getQueryStatusLabel(entry: TtcQueryLogEntry) {
@@ -722,7 +711,7 @@ export default function SettingsScreen({ isActive = true, onSubmenuChange }: {
   const [queryMetricsNow, setQueryMetricsNow] = useState(() => Date.now());
   const {
     permission,
-    locationError,
+    notFound,
     requestLocationAccess,
     isLocating,
   } = useLocation(isActive && settings.launchBehavior === 'smart');
@@ -1081,7 +1070,6 @@ export default function SettingsScreen({ isActive = true, onSubmenuChange }: {
   const lastDataRefreshLabel = t('settingsLastDataRefresh', {
     value: formatLastSync(offlineStatus.lastSyncAt, t, resolvedLanguage),
   });
-  const locationErrorLabel = locationError ? formatLocationError(locationError, t) : null;
   const sectionTitles: Record<SettingsSection, string> = {
     commute: copy('tripsSectionTitle'),
     appearance: t('settingsSectionAppearance'),
@@ -1461,7 +1449,7 @@ export default function SettingsScreen({ isActive = true, onSubmenuChange }: {
           <View style={styles.launchBehaviorFooter}>
             <Text style={styles.launchBehaviorFooterTitle}>{launchBehaviorStatus.title}</Text>
             <Text style={styles.launchBehaviorFooterNote}>
-              {locationErrorLabel ?? launchBehaviorStatus.note}
+              {notFound ? t('locationErrorUnavailable') : launchBehaviorStatus.note}
             </Text>
           </View>
         </View>

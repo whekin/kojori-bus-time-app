@@ -1,6 +1,6 @@
 import { PwaInstallCard } from '@/components/pwa-support';
 import MaterialCommunityIcons from '@expo/vector-icons/MaterialCommunityIcons';
-import React, { useEffect, useRef, useState } from 'react';
+import React, { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import {
   ActivityIndicator,
   Animated,
@@ -16,21 +16,18 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 
 import { BrandMark } from '@/components/brand-mark';
-import { SettingsSwitch } from '@/components/settings-switch';
 import { TtcStatusButton } from '@/components/ttc-status-button';
 import { alpha, Fonts, MaxContentWidth, type AppColors } from '@/constants/theme';
 import { useAppColors } from '@/hooks/use-app-colors';
 import { useI18n } from '@/hooks/use-i18n';
 import { capitalize } from '@/i18n/capitalize';
-import { useLocation } from '@/hooks/use-location';
 import { useReducedMotion } from '@/hooks/use-reduced-motion';
-import { useSettings } from '@/hooks/use-settings';
 import { useStopNames } from '@/hooks/use-stop-names';
+import { placeForHint, type RiderPlace } from '@/services/rider-place';
 import { useTransitCopy } from '@/transit/copy';
 import { useFavorites } from '@/transit/favorites';
 import { useFavoriteDepartures } from '@/transit/hooks';
 import {
-  nearbyFavorite,
   reverseTrip,
   transitDate,
   transitTime,
@@ -39,6 +36,7 @@ import {
   type Favorite,
   type TransitRoute,
 } from '@/transit/model';
+import { nearCard, tripTowards } from '@/transit/start-hints';
 import { useTripUi } from '@/transit/trip-ui';
 import { riderCountdown, riderPhase, type EstimatedDeparture } from '@/transit/our-times';
 import { RouteTag, tripAccent, useFavoriteTitle } from '@/transit/ui';
@@ -49,6 +47,44 @@ import { StopStill } from '@/scene/stop-still';
 const STILL_HEIGHT = 150;
 /** How far the card's sheet climbs over the picture, so its corners can be round. */
 const SHEET_OVERLAP = 20;
+
+/** Cards may turn or change places this long after the screen opens. Later the rider's finger is on its way. */
+const HINT_WITHIN_MS = 2_500;
+/** The way the rider turned a card to is theirs for this long, wherever they are. */
+const TURNED_BY_HAND_MS = 60 * 60_000;
+/** By a card's storage key, until the app is closed. */
+const turnedByHand = new Map<string, { id: string; at: number }>();
+
+function rememberTurn(storageKey: string, id: string) {
+  const turn = { id, at: Date.now() };
+  turnedByHand.set(storageKey, turn);
+  void AsyncStorage.setItem(storageKey, id).catch(() => {});
+  return turn;
+}
+
+/** Where the rider is as the screen opens, or the app comes back to it. Null without a permission: it never asks. */
+function usePlaceHint() {
+  const [hint, setHint] = useState<{ place: RiderPlace; at: number } | null>(null);
+  useEffect(() => {
+    let asked = 0;
+    function ask() {
+      asked += 1;
+      const mine = asked;
+      void placeForHint(HINT_WITHIN_MS).then(place => {
+        if (mine === asked && place) setHint({ place, at: Date.now() });
+      });
+    }
+    ask();
+    const subscription = AppState.addEventListener('change', state => {
+      if (state === 'active') ask();
+    });
+    return () => {
+      asked = -1;
+      subscription.remove();
+    };
+  }, []);
+  return hint;
+}
 
 /** A departure as a trip card lists it. */
 type ServiceDeparture = {
@@ -189,10 +225,14 @@ function CardSchedule({
 }
 
 function TripCard({
-  trips, now, onPick,
+  trips, now, hint, near, onPick,
 }: {
   trips: Favorite[];
   now: number;
+  /** Where the rider is, if known, and since when. */
+  hint: { place: RiderPlace; at: number } | null;
+  /** Of all the cards this one boards next to the rider. */
+  near: boolean;
   onPick: (trip: Favorite) => void;
 }) {
   const colors = useAppColors();
@@ -201,18 +241,21 @@ function TripCard({
   const { t, resolvedLanguage, localizedStopName } = useI18n();
   const stopNames = useStopNames();
   const tripTitle = useFavoriteTitle();
-  const [chosen, setChosen] = useState(trips[0].id);
-  const [pressed, setPressed] = useState(false);
-  const touched = useRef(false);
-  const [flip] = useState(() => new Animated.Value(1));
   const storageKey = '@trip_card_direction:' + trips.map(trip => trip.id).sort().join('|');
+  const [remembered, setRemembered] = useState<string | null>(null);
+  const [turned, setTurned] = useState(() => turnedByHand.get(storageKey));
+  const [pressed, setPressed] = useState(false);
+  const [flip] = useState(() => new Animated.Value(1));
   useEffect(() => {
     let disposed = false;
     void AsyncStorage.getItem(storageKey).then(id => {
-      if (!disposed && !touched.current && id) setChosen(id);
+      if (!disposed && id) setRemembered(id);
     }).catch(() => {});
     return () => { disposed = true; };
   }, [storageKey]);
+  // First what the rider has just said, then where they are, then what they said long ago.
+  const said = turned && (hint?.at ?? now) - turned.at < TURNED_BY_HAND_MS ? turned.id : null;
+  const chosen = said ?? tripTowards(trips, hint?.place ?? null)?.id ?? remembered;
   const trip = trips.find(item => item.id === chosen) ?? trips[0];
   const other = trips.find(item => item.id !== trip.id);
   const inScene = tripInScene(trip);
@@ -231,9 +274,13 @@ function TripCard({
 
   function turnAround() {
     if (!other) return;
-    touched.current = true;
-    setChosen(other.id);
-    void AsyncStorage.setItem(storageKey, other.id).catch(() => {});
+    setTurned(rememberTurn(storageKey, other.id));
+  }
+
+  const drawn = useRef(trip.id);
+  useLayoutEffect(() => {
+    if (drawn.current === trip.id) return;
+    drawn.current = trip.id;
     if (reduceMotion) return;
     flip.setValue(0);
     Animated.timing(flip, {
@@ -242,7 +289,7 @@ function TripCard({
       easing: Easing.out(Easing.cubic),
       useNativeDriver: true,
     }).start();
-  }
+  }, [flip, reduceMotion, trip.id]);
 
   const flipStyle = {
     opacity: flip,
@@ -256,12 +303,12 @@ function TripCard({
       <Pressable
         testID={`start-${trip.id}`}
         accessibilityRole="button"
-        accessibilityLabel={departures.length
+        accessibilityLabel={(near ? `${t('startNearYou')}. ` : '') + (departures.length
           ? t('startGoToWithDepartures', {
             place: title, stop: stopName,
             departures: departures.map(dep => `${dep.route.shortName} ${dep.time}`).join(', '),
           })
-          : t('startGoTo', { place: title })}
+          : t('startGoTo', { place: title }))}
         onPress={() => onPick(trip)}
         onPressIn={() => setPressed(true)}
         onPressOut={() => setPressed(false)}
@@ -276,7 +323,15 @@ function TripCard({
           accessibilityElementsHidden
           importantForAccessibility="no-hide-descendants"
           style={[styles.cardCopy, flipStyle]}>
-          <Text style={styles.cardTo} numberOfLines={1}>{capitalize(t('directionTo'))}</Text>
+          <View style={styles.cardTop}>
+            <Text style={styles.cardTo} numberOfLines={1}>{capitalize(t('directionTo'))}</Text>
+            {near ? (
+              <View style={styles.near}>
+                <MaterialCommunityIcons name="map-marker" size={15} color={colors.primary} />
+                <Text style={styles.nearText} numberOfLines={1} maxFontSizeMultiplier={1.3}>{t('startNearYou')}</Text>
+              </View>
+            ) : null}
+          </View>
           <Text
             style={[styles.cardLabel, resolvedLanguage === 'ka' && styles.cardLabelGeorgian]}
             numberOfLines={1}
@@ -320,17 +375,10 @@ export function StartScreen({ onDone }: { onDone: () => void }) {
   const insets = useSafeAreaInsets();
   const { state, select } = useFavorites();
   const { openEditor } = useTripUi();
-  const { settings, update } = useSettings();
   const { t } = useI18n();
   const copy = useTransitCopy();
   const pickedRef = useRef(false);
   const [now, setNow] = useState(() => Date.now());
-  const smartEnabled = settings.launchBehavior === 'smart';
-  const {
-    isLocating,
-    locationError,
-    requestLocationSelection,
-  } = useLocation(smartEnabled);
   const groups: Favorite[][] = [];
   const used = new Set<string>();
   for (const trip of state.favorites) {
@@ -340,6 +388,8 @@ export function StartScreen({ onDone }: { onDone: () => void }) {
     group.forEach(item => used.add(item.id));
     groups.push(group);
   }
+  const hint = usePlaceHint();
+  const near = nearCard(groups, hint?.place ?? null);
 
   useEffect(() => {
     let intervalId: ReturnType<typeof setInterval> | undefined;
@@ -366,37 +416,6 @@ export function StartScreen({ onDone }: { onDone: () => void }) {
     onDone();
   }
 
-  async function handleEnableSmart() {
-    const result = await requestLocationSelection({ forceFresh: true });
-    if (result.access !== 'granted' || !result.resolvedLocation) return;
-    update({ launchBehavior: 'smart' });
-    const nearby = nearbyFavorite(
-      state.favorites,
-      result.resolvedLocation.latitude,
-      result.resolvedLocation.longitude,
-    );
-    if (nearby.status !== 'available') return;
-    select(nearby.favorite.id);
-    onDone();
-  }
-
-  function handleLocationToggle(value: boolean) {
-    if (value) {
-      void handleEnableSmart();
-      return;
-    }
-
-    update({ launchBehavior: 'ask' });
-  }
-
-  const smartIssue = Boolean(locationError);
-  const locationSubtitle = isLocating
-    ? t('locationDetectingClosest')
-    : locationError
-      ? t('locationChooseDestination')
-      : smartEnabled
-        ? ''
-        : t('locationSkipManual');
   const kojoriAccent = colors.route380;
 
   return (
@@ -423,8 +442,8 @@ export function StartScreen({ onDone }: { onDone: () => void }) {
         </View>
 
         <View style={styles.cards}>
-          {groups.map(trips => (
-            <TripCard key={trips[0].id} trips={trips} now={now} onPick={handlePick} />
+          {(near ? [near, ...groups.filter(trips => trips !== near)] : groups).map(trips => (
+            <TripCard key={trips[0].id} trips={trips} now={now} hint={hint} near={trips === near} onPick={handlePick} />
           ))}
           <Pressable
             testID="start-add-trip"
@@ -441,51 +460,6 @@ export function StartScreen({ onDone }: { onDone: () => void }) {
             <Text style={styles.addText}>{copy('tripAdd')}</Text>
           </Pressable>
         </View>
-
-        {state.favorites.length ? (
-        <View style={styles.locationArea}>
-          <View style={styles.locationRow}>
-            <MaterialCommunityIcons
-              name={smartIssue ? 'crosshairs-off' : smartEnabled ? 'crosshairs-gps' : 'crosshairs'}
-              size={22}
-              color={smartIssue ? colors.warning : colors.textFaint}
-            />
-            <View style={styles.locationCopy}>
-              <Text style={styles.locationTitle}>
-                {smartIssue ? t('locationUnavailable') : smartEnabled ? t('locationSetNextTime') : t('locationUseNextTime')}
-              </Text>
-              {locationSubtitle ? (
-                <Text style={styles.locationSubtitle}>{locationSubtitle}</Text>
-              ) : null}
-            </View>
-            {isLocating ? (
-              <ActivityIndicator size="small" color={kojoriAccent} />
-            ) : smartIssue ? (
-              <Pressable
-                accessibilityRole="button"
-                accessibilityLabel={t('locationRefresh')}
-                onPress={handleEnableSmart}
-                hitSlop={10}
-                style={({ pressed }) => [styles.locationRetry, pressed && styles.locationRetryPressed]}>
-                <Text style={styles.locationRetryText}>{t('commonRefresh')}</Text>
-              </Pressable>
-            ) : (
-              <SettingsSwitch
-                value={smartEnabled}
-                accentColor={kojoriAccent}
-                onValueChange={handleLocationToggle}
-              />
-            )}
-          </View>
-
-          {smartEnabled || isLocating ? (
-            <View style={styles.privacyRow}>
-              <MaterialCommunityIcons name="lock" size={12} color={colors.textFaint} />
-              <Text style={styles.privacyText}>{t('locationPrivacyNote')}</Text>
-            </View>
-          ) : null}
-        </View>
-        ) : null}
       </ScrollView>
     </View>
   );
@@ -567,6 +541,9 @@ function createStyles(C: AppColors) {
     // Without a picture the way-back pill stands in the sheet's top corner; the title goes under it.
     sheetUnderPill: { paddingTop: 12 + 38 + 6 },
     cardCopy: { minWidth: 0 },
+    cardTop: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: 12 },
+    near: { flexShrink: 1, flexDirection: 'row', alignItems: 'center', gap: 3 },
+    nearText: { flexShrink: 1, color: C.primary, fontSize: 14, lineHeight: 19, fontWeight: '700' },
     cardTo: { color: C.textDim, fontSize: 14, lineHeight: 18, fontWeight: '700' },
     cardLabel: {
       color: C.text,
@@ -638,33 +615,6 @@ function createStyles(C: AppColors) {
       fontWeight: '600',
     },
     scheduleWaiting: { alignSelf: 'flex-start' },
-    locationArea: { marginTop: 4, gap: 8 },
-    locationRow: {
-      flexDirection: 'row',
-      alignItems: 'center',
-      gap: 12,
-      paddingHorizontal: 4,
-      minHeight: 44,
-    },
-    locationCopy: { flex: 1, minWidth: 0, gap: 1 },
-    locationTitle: { color: C.textDim, fontSize: 14, lineHeight: 18, fontWeight: '700' },
-    locationSubtitle: { color: C.textFaint, fontSize: 12, lineHeight: 16 },
-    locationRetry: {
-      borderRadius: 14,
-      borderWidth: 1,
-      borderColor: C.border,
-      paddingHorizontal: 12,
-      paddingVertical: 6,
-    },
-    locationRetryPressed: { backgroundColor: C.surfaceHigh },
-    locationRetryText: { color: C.text, fontSize: 13, lineHeight: 17, fontWeight: '700' },
-    privacyRow: {
-      flexDirection: 'row',
-      alignItems: 'center',
-      gap: 6,
-      paddingHorizontal: 4,
-    },
-    privacyText: { color: C.textFaint, fontSize: 11, lineHeight: 15 },
   });
 }
 

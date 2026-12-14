@@ -26,6 +26,7 @@ import { getCuratedStopIds } from '@/constants/curated-stops';
 import { alpha, type AppColors } from '@/constants/theme';
 import { useAppColors, useResolvedAppThemeMode } from '@/hooks/use-app-colors';
 import { useBackStep } from '@/hooks/use-back-step';
+import { findPlace, type RiderPlace } from '@/services/rider-place';
 import { getClosestStopCandidate } from '@/hooks/use-closest-stop';
 import { useI18n } from '@/hooks/use-i18n';
 import { useBottomTabInset, useMapBeside, useScreenSize } from '@/hooks/use-layout';
@@ -84,20 +85,7 @@ function stopPriority(stopId: string, { first, saved, curated, kojori }: { first
   return curated.has(stopId) ? 2 : 1;
 }
 
-/** A place the phone found this recently, and this surely, is as good as a new one. */
-const FRESH_PLACE = { maxAge: 60_000, requiredAccuracy: 150 };
-/** With none found in this long, as happens indoors, an older one will do. */
-const PLACE_WAIT_MS = 10_000;
-const OLDER_PLACE = { maxAge: 10 * 60_000, requiredAccuracy: 1_000 };
-/** What it remembers it tells at once, or never. */
-const MEMORY_WAIT_MS = 1_500;
-
-/** Android may leave any question about the place unanswered, without even an error. */
-function within<T>(ms: number, answer: Promise<T>): Promise<T | null> {
-  return Promise.race([answer.catch(() => null), new Promise<null>(resolve => setTimeout(() => resolve(null), ms))]);
-}
-
-type Found = { position?: Location.LocationObject; denied?: boolean; opensSettings?: boolean };
+type Found = { place?: RiderPlace | null; denied?: boolean; opensSettings?: boolean };
 /** Asks where the rider is. It stands outside the component, as React Compiler cannot read `try` with conditions in it. */
 async function findRider(): Promise<Found> {
   try {
@@ -105,10 +93,7 @@ async function findRider(): Promise<Found> {
     if (permission.status !== 'granted') {
       return { denied: true, opensSettings: Platform.OS !== 'web' && permission.canAskAgain === false };
     }
-    const position = await within(MEMORY_WAIT_MS, Location.getLastKnownPositionAsync(FRESH_PLACE))
-      ?? await within(PLACE_WAIT_MS, Location.getCurrentPositionAsync({ accuracy: Location.Accuracy.Balanced }))
-      ?? await within(MEMORY_WAIT_MS, Location.getLastKnownPositionAsync(OLDER_PLACE));
-    return { position: position ?? undefined };
+    return { place: await findPlace() };
   } catch {
     return {};
   }
@@ -297,19 +282,19 @@ export function TripMapPane({ trip, isActive, suspended = false, cover }: {
       setMessage({ text: t(what), opensSettings: found.opensSettings, advice: Platform.OS === 'web' });
       return;
     }
-    if (!found.position) {
+    const { place } = found;
+    if (!place) {
       setMessage({ text: t('locationUnavailable') });
       return;
     }
-    const { coords, timestamp } = found.position;
     setHasUserLocation(true);
     setStrayed(true);
-    const onMap = mapRef.current?.show(coords, 'place');
-    const near = getClosestStopCandidate(stops.map(({ stop }) => stop), { ...coords, timestamp }).closestStop;
+    const onMap = mapRef.current?.show(place, 'place');
+    const near = getClosestStopCandidate(stops.map(({ stop }) => stop), place).closestStop;
     if (near && hasCoordinates(near)) {
       if (near.id !== shown.id) look(near);
       // After the map has answered to the stop: both have to be in view.
-      setTimeout(() => mapRef.current?.showAll([coords, { latitude: near.lat, longitude: near.lon }]), 80);
+      setTimeout(() => mapRef.current?.showAll([place, { latitude: near.lat, longitude: near.lon }]), 80);
     } else if (!onMap) {
       setMessage({ text: t('mapLocationOutside') });
     }

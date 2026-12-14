@@ -416,6 +416,17 @@ export function tripRouteAccentIndex(route: RouteKind, favorite?: Favorite) {
   return routeAccentIndex(route);
 }
 
+/** Metres from a place to the nearest stop the trip boards at; Infinity when TTC never said where they are. */
+export function tripDistance(favorite: Favorite, place: { latitude: number; longitude: number }) {
+  return Math.min(
+    ...favorite.boardings.map(({ stop }) =>
+      typeof stop.lat === "number" && typeof stop.lon === "number"
+        ? Math.hypot((stop.lat - place.latitude) * 111_000, (stop.lon - place.longitude) * 83_000)
+        : Infinity,
+    ),
+  );
+}
+
 /** Nearby stops cannot resolve the rider's destination when choices overlap. */
 export function nearbyFavorite(
   favorites: Favorite[],
@@ -423,19 +434,7 @@ export function nearbyFavorite(
   longitude: number,
 ) {
   const distances = favorites
-    .map((favorite) => ({
-      favorite,
-      distance: Math.min(
-        ...favorite.boardings.map((b) => {
-          if (typeof b.stop.lat !== "number" || typeof b.stop.lon !== "number")
-            return Infinity;
-          return Math.hypot(
-            (b.stop.lat - latitude) * 111_000,
-            (b.stop.lon - longitude) * 83_000,
-          );
-        }),
-      ),
-    }))
+    .map((favorite) => ({ favorite, distance: tripDistance(favorite, { latitude, longitude }) }))
     .sort((a, b) => a.distance - b.distance);
   const first = distances[0];
   if (!first || first.distance > 2500) return { status: "far" as const };

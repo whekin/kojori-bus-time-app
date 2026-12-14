@@ -832,7 +832,7 @@ function StopStep({
           {!loading && !failed && !resolvedLocation && permission !== 'denied' ? (
             <Pressable
               accessibilityRole="button"
-              onPress={() => void requestLocationAccess({ forceFresh: true })}
+              onPress={() => void requestLocationAccess()}
               style={({ pressed }) => [styles.locate, pressed && styles.pressed]}>
               {isLocating ? (
                 <ActivityIndicator size="small" color={accent} />
