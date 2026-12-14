@@ -1,5 +1,7 @@
 import React, { useCallback, useEffect, useRef } from 'react';
 
+import { useI18n } from '@/hooks/use-i18n';
+
 import type { ScenePoint } from './projection';
 import { SceneMarker, type SceneCamera, type SceneView } from './scene-map';
 import { StopPlace, type SignKind } from './scene-pins';
@@ -32,19 +34,41 @@ export function depth(place: ScenePoint, what: 'sign' | 'bus' | 'rider' | 'callo
   return Math.round(place.y) + { sign: 1, bus: PULL_UP_M, rider: 20_000, callout: 40_000 }[what];
 }
 
-const Sign = React.memo(function Sign({ camera, look, sign, busHere, onPress }: {
+const Sign = React.memo(function Sign({ camera, look, sign, name, busHere, onPress }: {
   camera: SceneCamera;
   look: SceneLook;
   sign: SceneSign;
+  name: string;
   busHere: boolean;
   onPress?: (sign: SceneSign) => void;
 }) {
   return (
-    <SceneMarker camera={camera} at={sign} zIndex={depth(sign, 'sign')} label={sign.stop.label} onPress={onPress && (() => onPress(sign))}>
+    <SceneMarker camera={camera} at={sign} zIndex={depth(sign, 'sign')} label={name} onPress={onPress && (() => onPress(sign))}>
       <StopPlace look={look} kind={sign.kind} mode={sign.mode} heading={sign.heading} busHere={busHere} />
     </SceneMarker>
   );
 });
+
+/** The signs that are drawn: what `SceneSigns` shows and a finger can hit. */
+export function signsInView(signs: SceneSign[], view: SceneView | null) {
+  return spread(
+    signs.filter(sign => {
+      if (sign.rank === 0) return true;
+      if (!view || (sign.rank >= ORDINARY_RANK && view.scale < ORDINARY_FROM)) return false;
+      const { left, top, right, bottom } = view.rect;
+      return sign.x > left && sign.x < right && sign.y > top && sign.y < bottom;
+    }),
+    SIGN_GAP_DP / (view?.scale ?? 1),
+  );
+}
+
+/** Whether a bus is at a sign. A small one hides then. */
+export function busAt(sign: ScenePoint, buses: ScenePoint[], scale: number) {
+  return buses.some(bus => {
+    const down = (sign.y - bus.y) * scale;
+    return Math.abs(bus.x - sign.x) * scale < BUS_REACH_DP.side && down > -BUS_REACH_DP.up && down < BUS_REACH_DP.down;
+  });
+}
 
 /** The stops of a trip as signs along the road. */
 export function SceneSigns({ camera, view, look, signs, buses, onPress }: {
@@ -56,28 +80,24 @@ export function SceneSigns({ camera, view, look, signs, buses, onPress }: {
   /** Set where signs should also answer to the keyboard and screen readers. */
   onPress?: (sign: SceneSign) => void;
 }) {
-  const shown = spread(
-    signs.filter(sign => {
-      if (sign.rank === 0) return true;
-      if (!view || (sign.rank >= ORDINARY_RANK && view.scale < ORDINARY_FROM)) return false;
-      const { left, top, right, bottom } = view.rect;
-      return sign.x > left && sign.x < right && sign.y > top && sign.y < bottom;
-    }),
-    SIGN_GAP_DP / (view?.scale ?? 1),
-  );
+  const { localizedStopName } = useI18n();
   const scale = view?.scale ?? 1;
-  const busAt = (sign: ScenePoint) => buses.some(bus => {
-    const down = (sign.y - bus.y) * scale;
-    return Math.abs(bus.x - sign.x) * scale < BUS_REACH_DP.side && down > -BUS_REACH_DP.up && down < BUS_REACH_DP.down;
-  });
   // The buses move every second and the signs stay: only one that a bus comes to is drawn again.
   const latest = useRef(onPress);
   useEffect(() => {
     latest.current = onPress;
   });
   const press = useCallback((sign: SceneSign) => latest.current?.(sign), []);
-  return shown.map(sign => (
-    <Sign key={sign.id} camera={camera} look={look} sign={sign} busHere={busAt(sign)} onPress={onPress ? press : undefined} />
+  return signsInView(signs, view).map(sign => (
+    <Sign
+      key={sign.id}
+      camera={camera}
+      look={look}
+      sign={sign}
+      name={localizedStopName(sign.stop)}
+      busHere={busAt(sign, buses, scale)}
+      onPress={onPress ? press : undefined}
+    />
   ));
 }
 

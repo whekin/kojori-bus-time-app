@@ -2,7 +2,7 @@
 import { describe, expect, it } from "bun:test";
 import { boardingKey, type ApproachingVehicle, type Boarding } from "./model";
 import type { EstimatedDeparture } from "./our-times";
-import { canCompare, clockLabel, minutesLeft, nextBusStatus, ROAD_STOPS, riderDeparture, roadPosition } from "./rider-departure";
+import { canCompare, clockLabel, isApproximate, minutesLeft, nextBusStatus, ROAD_STOPS, riderDeparture, roadPosition } from "./rider-departure";
 
 const boarding: Boarding = {
   route: { id: "1:R97505", shortName: "380", longName: "", mode: "BUS" },
@@ -81,6 +81,17 @@ describe("minutesLeft", () => {
 
   it("drops the range when it is hours away", () => {
     expect(minutesLeft(riderDeparture(dep(70, { window: { from: NOW + 70 * MIN, to: NOW + 76 * MIN } }), NOW))).toEqual({ from: 70, to: null });
+  });
+});
+
+describe("isApproximate", () => {
+  const planned = { basis: "timetable", phase: "upcoming", minsUntil: 12, toTime: null } as const;
+  it("marks only one planned minute nobody has seen", () => {
+    expect(isApproximate(planned, false)).toBe(true);
+    expect(isApproximate(planned, true)).toBe(false);
+    expect(isApproximate({ ...planned, basis: "ttc_live" }, false)).toBe(false);
+    expect(isApproximate({ ...planned, toTime: "08:20" }, false)).toBe(false);
+    expect(isApproximate({ ...planned, minsUntil: 0 }, false)).toBe(false);
   });
 });
 

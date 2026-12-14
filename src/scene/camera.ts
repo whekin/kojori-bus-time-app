@@ -3,10 +3,11 @@
  * on every frame of a gesture or a flight, so it only works on plain numbers.
  *
  * A camera looks at the point `x, y` of the picture, at `scale` dp a metre. On
- * screen that point sits in the middle across and `focus` of the way down.
+ * screen that point sits in the middle across and `focus` of the way down. Something may
+ * cover the view for `above` dp at its top and `below` at its bottom: the picture may end there.
  */
 export type Camera = { x: number; y: number; scale: number };
-export type Viewport = { width: number; height: number; focus: number };
+export type Viewport = { width: number; height: number; focus: number; above?: number; below?: number };
 export type World = { width: number; height: number };
 export type ZoomLimits = { least: number; most: number };
 
@@ -22,10 +23,10 @@ export function coverScale(view: Viewport, world: World) {
   return Math.max(view.width / world.width, view.height / world.height);
 }
 
-/** The zoom at which the whole world fits into the view. */
+/** The zoom at which the whole world fits into the open part of the view. */
 export function containScale(view: Viewport, world: World) {
   'worklet';
-  return Math.min(view.width / world.width, view.height / world.height);
+  return Math.min(view.width / world.width, Math.max(view.height - (view.above ?? 0) - (view.below ?? 0), 1) / world.height);
 }
 
 /** The nearest camera that stays within the zoom limits and shows nothing past the edge it can avoid. */
@@ -35,7 +36,12 @@ export function clampCamera(camera: Camera, view: Viewport, world: World, { leas
   const half = view.width / 2 / scale;
   return {
     x: clampAxis(camera.x, half, half, world.width),
-    y: clampAxis(camera.y, (view.height * view.focus) / scale, (view.height * (1 - view.focus)) / scale, world.height),
+    y: clampAxis(
+      camera.y,
+      (view.height * view.focus - (view.above ?? 0)) / scale,
+      (view.height * (1 - view.focus) - (view.below ?? 0)) / scale,
+      world.height,
+    ),
     scale,
   };
 }

@@ -1,6 +1,6 @@
 import MaterialCommunityIcons from '@expo/vector-icons/MaterialCommunityIcons';
 import { useQueries, useQuery, useQueryClient } from '@tanstack/react-query';
-import React, { useEffect, useEffectEvent, useState } from 'react';
+import React, { useEffect, useEffectEvent, useImperativeHandle, useState, type Ref } from 'react';
 import {
   ActivityIndicator,
   BackHandler,
@@ -49,7 +49,8 @@ import {
   type TransitPattern,
   type TransitRoute,
 } from '@/transit/model';
-import type { TripEditorOptions } from '@/transit/trip-ui';
+import { patternLabel } from '@/transit/kojori';
+import type { TripEditorHandle, TripEditorOptions } from '@/transit/trip-ui';
 import { RouteTag, routeColor, transitModeIcon, tripAccent, useFavoriteTitle } from '@/transit/ui';
 import type { StopInfo } from '@/services/ttc';
 import { createThemedStyles } from '@/utils/themed-styles';
@@ -112,12 +113,15 @@ function withStop(
  * routes reuse the stops already saved wherever they call.
  */
 export function TripEditor({
+  ref,
   options,
   onClose,
   onRestart,
 }: {
+  ref?: Ref<TripEditorHandle>;
   options: TripEditorOptions;
-  onClose: () => void;
+  /** `saved` when there is a new or changed trip to show, not when the rider only leaves. */
+  onClose: (saved: boolean) => void;
   onRestart: (options: TripEditorOptions) => void;
 }) {
   const colors = useAppColors();
@@ -231,13 +235,14 @@ export function TripEditor({
   function goBack() {
     setSearch('');
     setConfirmDelete(false);
-    if (step === 'done' || step === 'trip') return onClose();
-    if (step === 'stop' && reverseSource && !draft.boardings.length) return onClose();
+    if (step === 'done') return onClose(true);
+    if (step === 'trip' || (step === 'stop' && reverseSource && !draft.boardings.length)) return onClose(false);
     if (step === 'stop') return setStep(route ? 'direction' : 'trip');
     if (step === 'direction') return setStep('route');
     if (draft.boardings.length) return setStep('trip');
-    onClose();
+    onClose(false);
   }
+  useImperativeHandle(ref, () => ({ goBack }));
   const handleBack = useEffectEvent(() => {
     goBack();
     return true;
@@ -309,15 +314,15 @@ export function TripEditor({
       void client.prefetchQuery(geometryQuery(boarding));
     }
     const hasReverse = Boolean(reverseTrip(trip, state.favorites));
-    if (existing || options.reverseOf || hasReverse) onClose();
+    if (existing || options.reverseOf || hasReverse) onClose(true);
     else setStep('done');
   }
 
   function deleteTrip() {
-    if (!existing) return onClose();
+    if (!existing) return onClose(false);
     if (!confirmDelete) return setConfirmDelete(true);
     remove(existing.id);
-    onClose();
+    onClose(false);
   }
 
   // ── Rendering ─────────────────────────────────────────────────────────────
@@ -403,6 +408,20 @@ export function TripEditor({
               />
             ))
           )}
+          {/* The same buses twice in the list of trips would be a puzzle, and a second stop fits in the first one. */}
+          {draft.boardings.length ? null : state.favorites
+            .filter(trip => trip.boardings.some(b => b.route.id === route.id))
+            .map(trip => (
+              <Pressable
+                key={trip.id}
+                accessibilityRole="button"
+                onPress={() => onRestart({ id: trip.id })}
+                testID={`open-trip-${trip.id}`}
+                style={({ pressed }) => [styles.existing, pressed && styles.pressed]}>
+                <Text style={styles.existingText}>{copy('tripExisting', { trip: tripTitle(trip) })}</Text>
+                <MaterialCommunityIcons name="chevron-right" size={20} color={colors.textDim} />
+              </Pressable>
+            ))}
         </ScrollView>
       ) : null}
 
@@ -441,7 +460,7 @@ export function TripEditor({
             <View style={styles.hero}>
               <View style={styles.heroContent}>
                 <Text style={[styles.heroTo, { color: accent }]}>
-                  {capitalize(t('directionTo').trim())}
+                  {capitalize(t('directionTo'))}
                 </Text>
                 <TextInput
                   value={draft.title}
@@ -468,7 +487,7 @@ export function TripEditor({
                   <RouteTag route={p.route} trip={draft} />
                   <View style={styles.rowCopy}>
                     <Text style={styles.rowTitle} numberOfLines={1}>
-                      → {p.pattern.headsign}
+                      → {patternLabel(p, t)}
                     </Text>
                     <Text style={styles.rowSub} numberOfLines={1}>
                       {p.route.longName}
@@ -507,7 +526,7 @@ export function TripEditor({
                         {p.route.shortName}
                       </Text>
                       <Text style={styles.suggestionText} numberOfLines={1}>
-                        → {p.pattern.headsign}
+                        → {patternLabel(p, t)}
                       </Text>
                     </Pressable>
                   ))}
@@ -597,7 +616,7 @@ export function TripEditor({
             />
             <Pressable
               accessibilityRole="button"
-              onPress={onClose}
+              onPress={() => onClose(true)}
               style={({ pressed }) => [styles.secondaryButton, pressed && styles.pressed]}>
               <Text style={styles.secondaryText}>{copy('tripNotNow')}</Text>
             </Pressable>
@@ -740,7 +759,7 @@ function StopStep({
   const styles = useStyles();
   const colors = useAppColors();
   const copy = useTransitCopy();
-  const { localizedStopName } = useI18n();
+  const { t, localizedStopName } = useI18n();
   const { resolvedLocation, permission, isLocating, requestLocationAccess } = useLocation(true);
   // The first pattern sets the order; stops only other routes call at follow.
   const all = patterns
@@ -778,7 +797,7 @@ function StopStep({
                 <RouteTag key={patternKey(p)} route={p.route} trip={preview} />
               ))}
               <Text style={styles.rowSub} numberOfLines={1}>
-                → {patterns[0].pattern.headsign}
+                → {patternLabel(patterns[0], t)}
               </Text>
             </View>
           ) : null}
@@ -980,14 +999,14 @@ function DirectionCard({
       ]}>
       <View style={styles.directionCopy}>
         <Text style={[styles.heroTo, { color: accent }]}>
-          {capitalize(t('directionTo').trim())}
+          {capitalize(t('directionTo'))}
         </Text>
         <Text
           style={styles.directionName}
           numberOfLines={2}
           adjustsFontSizeToFit
           minimumFontScale={0.7}>
-          {pattern.headsign}
+          {patternLabel({ route, pattern }, t)}
         </Text>
         {from ? (
           <Text style={styles.rowSub} numberOfLines={1}>
@@ -1372,6 +1391,11 @@ function createStyles(C: AppColors) {
       justifyContent: 'center',
     },
     radioDot: { width: 10, height: 10, borderRadius: 5 },
+    existing: {
+      minHeight: 48, borderRadius: 18, paddingHorizontal: 16, paddingVertical: 12,
+      flexDirection: 'row', alignItems: 'center', gap: 8, backgroundColor: C.surfaceHigh,
+    },
+    existingText: { flex: 1, color: C.textDim, fontSize: 14, lineHeight: 20, fontWeight: '600' },
     suggestions: { flexDirection: 'row', flexWrap: 'wrap', gap: 8 },
     suggestion: {
       height: 38,

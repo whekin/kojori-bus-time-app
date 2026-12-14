@@ -1,6 +1,6 @@
 import MaterialCommunityIcons from "@expo/vector-icons/MaterialCommunityIcons";
 import { useQueries } from "@tanstack/react-query";
-import React, { useEffect, useState } from "react";
+import React, { useEffect, useEffectEvent, useRef, useState } from "react";
 import {
   ActivityIndicator,
   Pressable,
@@ -53,6 +53,8 @@ import { createThemedStyles } from "@/utils/themed-styles";
 
 /** The picture of the boarding stop under the trip's header, below the safe area. */
 const STILL_HEIGHT = 176;
+/** Where the row of stops starts. */
+const CHIPS_SIDE = 22;
 /** How far the sheet under the picture climbs over it, so its corners can be round. */
 const SHEET_OVERLAP = 26;
 
@@ -195,6 +197,54 @@ function Chip({
         {label}
       </Text>
     </Pressable>
+  );
+}
+
+/** The stops of the trip. The one boarded at is scrolled to: with a few long names it can start out of sight. */
+function StopChips({ stops, stopId, closestStopId, onSelect }: {
+  stops: { id: string; label: string }[];
+  stopId: string;
+  closestStopId: string | null;
+  onSelect: (id: string) => void;
+}) {
+  const colors = useAppColors();
+  const styles = useTimetableStyles();
+  const list = useRef<React.ComponentRef<typeof ScrollView>>(null);
+  const places = useRef(new Map<string, number>());
+  const shown = useRef<string | null>(null);
+  function show(id: string) {
+    const x = places.current.get(id);
+    if (x === undefined) return;
+    list.current?.scrollTo({ x: Math.max(x - CHIPS_SIDE, 0), animated: shown.current !== null });
+    shown.current = id;
+  }
+  const showSelected = useEffectEvent(() => show(stopId));
+  useEffect(() => {
+    showSelected();
+  }, [stopId]);
+  return (
+    <ScrollView
+      ref={list}
+      horizontal
+      showsHorizontalScrollIndicator={false}
+      style={styles.stopChipsScroll}
+      contentContainerStyle={styles.stopChips}
+      onContentSizeChange={() => show(stopId)}
+    >
+      {stops.map((stop) => (
+        <View key={stop.id} onLayout={({ nativeEvent }) => {
+          places.current.set(stop.id, nativeEvent.layout.x);
+        }}>
+          <Chip
+            label={stop.label}
+            icon={stop.id === closestStopId ? "crosshairs-gps" : undefined}
+            selected={stop.id === stopId}
+            color={colors.text}
+            onPress={() => onSelect(stop.id)}
+          />
+        </View>
+      ))}
+    </ScrollView>
   );
 }
 
@@ -368,20 +418,14 @@ export default function TimetableScreen({
                 </View>
                 <View style={styles.stopSheet}>
                   <Text style={styles.stopName} numberOfLines={2}>{activeStop?.label}</Text>
-                  <Text style={styles.stopNote} numberOfLines={1}>{t("stopTimetable")}</Text>
+                  <Text style={styles.stopNote} numberOfLines={1}>{t("sceneYourStop")}</Text>
                   {stops.length > 1 ? (
-                    <ScrollView horizontal showsHorizontalScrollIndicator={false} style={styles.stopChipsScroll} contentContainerStyle={styles.stopChips}>
-                      {stops.map((stop) => (
-                        <Chip
-                          key={stop.id}
-                          label={stop.label}
-                          icon={stop.id === closestStopId ? "crosshairs-gps" : undefined}
-                          selected={stop.id === stopId}
-                          color={colors.text}
-                          onPress={() => setStop(trip.id, stop.id)}
-                        />
-                      ))}
-                    </ScrollView>
+                    <StopChips
+                      stops={stops}
+                      stopId={stopId}
+                      closestStopId={closestStopId}
+                      onSelect={(id) => setStop(trip.id, id)}
+                    />
                   ) : null}
                 </View>
               </>
@@ -507,9 +551,13 @@ export default function TimetableScreen({
         {nextRow && nextHint ? (
           <View style={styles.nextRow}>
             <RouteTag route={nextRow.boarding.route} trip={trip} />
-            <Text style={styles.timeText} numberOfLines={1} maxFontSizeMultiplier={1.3}>
-              {transitTime(nextRow.epochMs)}
-            </Text>
+            {/* As large as a live time on the first tab, so it says what it is. */}
+            <View>
+              <Text style={styles.timeNote} numberOfLines={1} maxFontSizeMultiplier={1.3}>{t("timetableByPlan")}</Text>
+              <Text style={styles.timeText} numberOfLines={1} maxFontSizeMultiplier={1.3}>
+                {transitTime(nextRow.epochMs)}
+              </Text>
+            </View>
             <Text style={styles.relativeText} numberOfLines={2} maxFontSizeMultiplier={1.4}>
               {transitDate(nextRow.epochMs) !== date
                 ? `${copy("tomorrow")} · ${nextHint}`
@@ -618,8 +666,8 @@ function createStyles(C: AppColors) {
     },
     stopName: { color: C.text, fontSize: 19, lineHeight: 24, fontWeight: "800", letterSpacing: -0.2 },
     stopNote: { color: C.textDim, fontSize: 13, lineHeight: 18, fontWeight: "600" },
-    stopChipsScroll: { marginHorizontal: -22, marginTop: 12 },
-    stopChips: { gap: 8, paddingHorizontal: 22 },
+    stopChipsScroll: { marginHorizontal: -CHIPS_SIDE, marginTop: 12 },
+    stopChips: { gap: 8, paddingHorizontal: CHIPS_SIDE },
 
     filterRow: {
       flexDirection: "row",
@@ -743,6 +791,7 @@ function createStyles(C: AppColors) {
     minuteChipPast: { opacity: 0.38 },
     minuteText: { fontFamily: Fonts.rounded, fontSize: 16, lineHeight: 20, fontWeight: "800", fontVariant: ["tabular-nums"] },
     minuteRouteText: { fontSize: 11, lineHeight: 13, fontWeight: "800" },
+    timeNote: { color: C.textDim, fontSize: 12.5, lineHeight: 17, fontWeight: "600" },
     timeText: {
       color: C.text,
       fontFamily: Fonts.rounded,

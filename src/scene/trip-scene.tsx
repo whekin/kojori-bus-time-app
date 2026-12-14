@@ -14,7 +14,7 @@ import { SCENE_INK, sceneLookFor } from './scene-look';
 import { useWinterMap } from './use-scene-look';
 import { SceneMap, SceneMarker, type SceneCamera, type SceneMapHandle, type SceneView } from './scene-map';
 import { PlaceName, RiderDot } from './scene-pins';
-import { depth, ORDINARY_RANK, SceneSigns, signAt, TAP_REACH_DP, type SceneSign } from './scene-signs';
+import { busAt, depth, ORDINARY_RANK, SceneSigns, signAt, signsInView, TAP_REACH_DP, type SceneSign } from './scene-signs';
 import { sceneRoutes, sceneStops, type PlacedStop } from './scene-trip';
 import { nameCovered, numberSpots, spread } from './spread';
 import type { SceneLook } from './tiles';
@@ -23,8 +23,11 @@ import { busesInView, useDrivenBuses } from './use-driven-buses';
 
 /** A bus is drawn up to this far behind where it is known to be, and can be tapped where it is drawn. */
 const BUS_TRAIL_M = 40;
-/** Room around a set of points brought into view, on top of what the bars cover. */
-const FRAME_DP = { top: 84, right: 56, bottom: 72, left: 56 };
+/**
+ * Room around a set of points brought into view, on top of what the bars cover: a sign or a bus is drawn up from
+ * its point, its number under it, and the buttons stand along the bottom and the right.
+ */
+const FRAME_DP = { top: 66, right: 84, bottom: 92, left: 40 };
 
 /** The illustrated map, for trips that run inside it. */
 export function TripScene({
@@ -56,15 +59,15 @@ export function TripScene({
       if (place) scene.current?.flyTo(place);
       return place != null;
     },
-    showAll(points) {
+    showAll(points, open = insets) {
       const places = points.flatMap(({ latitude, longitude }) => toScene(latitude, longitude) ?? []);
       scene.current?.fit(places, {
-        ...FRAME_DP, top: FRAME_DP.top + insets.top, bottom: FRAME_DP.bottom + insets.bottom,
+        ...FRAME_DP, top: FRAME_DP.top + open.top, bottom: FRAME_DP.bottom + open.bottom,
       });
     },
   }));
 
-  function handleTap(point: ScenePoint, metresPerDp: number) {
+  function handleTap(point: ScenePoint, metresPerDp: number, view: SceneView | null) {
     const bus = buses
       .map(({ key, x, y }) => ({ key, away: Math.hypot(x - point.x, y - point.y) }))
       .sort((a, b) => a.away - b.away)[0];
@@ -72,7 +75,9 @@ export function TripScene({
       onPressVehicle(bus.key);
       return;
     }
-    const sign = signAt(signs, point, metresPerDp);
+    // Only what is seen can be meant: zoomed out, most signs wait, and a small one hides behind a bus.
+    const seen = signsInView(signs, view).filter(sign => sign.rank === 0 || !busAt(sign, buses, view?.scale ?? 1));
+    const sign = signAt(seen, point, metresPerDp);
     if (sign) onPressStop(sign.stop);
     else onPressMap();
   }
@@ -90,6 +95,7 @@ export function TripScene({
         wholeWorld
         isActive={isActive}
         focus={focus}
+        covered={insets}
         onExplore={onExplore}
         onTap={handleTap}
         onReady={onReady}>
@@ -124,6 +130,7 @@ export function TripScene({
                     number={numbers.get(bus.key)}
                     label={`${title}. ${subtitle}`}
                     onPress={() => onPressVehicle(bus.key)}
+                    open={{ focus, ...insets }}
                     callout={openVehicleKey === bus.key
                       ? <VehicleCallout route={{ mode, shortName: line }} accent={color} title={title} subtitle={subtitle} />
                       : null}

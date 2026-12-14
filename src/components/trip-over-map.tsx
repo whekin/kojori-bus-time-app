@@ -25,19 +25,24 @@ import { MEDIUM_COLUMN_WIDTH, ScreenSizeProvider, useBottomTabInset, useScreenSi
 import { useReducedMotion } from '@/hooks/use-reduced-motion';
 import { useStopBoard } from '@/hooks/use-stop-board';
 import type { Favorite } from '@/transit/model';
-import { clockLabel } from '@/transit/rider-departure';
+import { clockLabel, isApproximate } from '@/transit/rider-departure';
 import { RouteTag } from '@/transit/ui';
 import { createThemedStyles } from '@/utils/themed-styles';
 
 /** Where the sheet can stand: lowered to one line, half way up, and over all but the trip's name. */
 const [LOWERED, USUAL, RAISED] = [0, 1, 2];
-const HANDLE_HEIGHT = 22;
+const HANDLE_HEIGHT = 26;
 /** With the fade above it, which has to leave the line of the lowered sheet alone. */
 const TAB_BAR_HEIGHT = 74;
 /** The card of the next bus, and the edge of what comes after it. */
 const CARD_HEIGHT = 262;
-/** The map always keeps about half of the screen. */
+/** The map keeps about half of the screen, unless the time of the next bus needs the room. */
 const MOST_OF_SCREEN = 0.53;
+/** On a screen lower than this, doubts about an earlier bus come after the next one. */
+const LOW_SCREEN = 700;
+/** There, the first line of those doubts still shows above the tabs. */
+const DOUBT_LINE = 46;
+const LIST_TOP = { mine: 8, looking: 14 };
 const WHEEL_PAUSE_MS = 450;
 const UPRIGHT: [number, number] = [-6, 6];
 const SIDEWAYS: [number, number] = [-12, 12];
@@ -103,11 +108,25 @@ function MapAndSheet({ trip, isActive, suspendMap, now, size: { width, height } 
   const area = useRef<React.ComponentRef<typeof View>>(null);
   const [stand, setStand] = useState(USUAL);
   const [nameHeight, setNameHeight] = useState(52);
+  const [headHeight, setHeadHeight] = useState(52);
+  const [timeHeight, setTimeHeight] = useState(0);
 
   const tabs = tabInset ? TAB_BAR_HEIGHT + Math.max(insets.bottom, 10) : insets.bottom;
   const least = Math.round(tabs + HANDLE_HEIGHT + nameHeight + 6);
   const most = Math.round(height - insets.top - HEADER_HEIGHT - 4);
-  const usual = Math.round(Math.min(Math.max(Math.min(tabs + HANDLE_HEIGHT + 56 + CARD_HEIGHT, height * MOST_OF_SCREEN), least + 60), most - 40));
+  // Both times of the next bus stand clear of the tabs however long the stop's name is. The most that was needed
+  // stays: the map would jump if its usual place went up and down with what is written there.
+  const listTop = looking ? LIST_TOP.looking : LIST_TOP.mine;
+  const low = height < LOW_SCREEN;
+  const doubt = low && !looking && board.overdue.length ? DOUBT_LINE : 0;
+  const needs = timeHeight ? Math.ceil(tabs + HANDLE_HEIGHT + headHeight + listTop + timeHeight + 6 + doubt) : 0;
+  const place = `${trip.id}/${width}x${height}`;
+  const [roomiest, setRoomiest] = useState({ place, needs });
+  if (roomiest.place !== place || needs > roomiest.needs) setRoomiest({ place, needs });
+  const usual = Math.round(Math.min(
+    Math.max(Math.min(tabs + HANDLE_HEIGHT + 56 + CARD_HEIGHT, height * MOST_OF_SCREEN), least + 60, roomiest.needs),
+    most - 40,
+  ));
   const edge = useSharedValue(height - usual);
   const lowering = useDerivedValue(() => interpolate(edge.get(), [height - (usual + least) / 2, height - least - 6], [0, 1], 'clamp'));
   const body = useAnimatedStyle(() => ({ opacity: 1 - lowering.get() }));
@@ -165,13 +184,14 @@ function MapAndSheet({ trip, isActive, suspendMap, now, size: { width, height } 
         stop={stop}
         patternStops={patternStops}
         onNameHeight={setNameHeight}
+        onHeight={setHeadHeight}
         brief={{ shown: lowering, line: <BriefBus board={board} trip={boardTrip} />, open: lowered ? () => moveTo(USUAL) : undefined }}
       />
     </>
   );
   return (
     <>
-      <TripMapPane trip={trip} isActive={isActive} suspended={suspendMap} cover={{ edge, least, usual, lowered }} />
+      <TripMapPane trip={trip} isActive={isActive} suspended={suspendMap} cover={{ edge, least, usual, lowered, lower: () => moveTo(LOWERED) }} />
       <View ref={area} pointerEvents="box-none" style={[styles.area, { left: side, right: side }]}>
         <SheetTopContext value={top}>
         <BottomSheet
@@ -193,7 +213,9 @@ function MapAndSheet({ trip, isActive, suspendMap, now, size: { width, height } 
           failOffsetX={SIDEWAYS}
           handleComponent={SheetTop}
           backgroundComponent={SheetBack}
-          accessible={false}>
+          accessible={false}
+          accessibilityRole={null}
+          accessibilityLabel={null}>
           <Animated.View
             style={[styles.fill, body]}
             pointerEvents={lowered ? 'none' : 'auto'}
@@ -202,8 +224,14 @@ function MapAndSheet({ trip, isActive, suspendMap, now, size: { width, height } 
             <BottomSheetScrollView
               ref={list}
               showsVerticalScrollIndicator={false}
-              contentContainerStyle={{ paddingTop: looking ? 14 : 8, paddingBottom: insets.bottom + tabInset + 24 }}>
-              <DepartureBoard board={board} trip={boardTrip} passing={looking != null} />
+              contentContainerStyle={{ paddingTop: listTop, paddingBottom: insets.bottom + tabInset + 24 }}>
+              <DepartureBoard
+                board={board}
+                trip={boardTrip}
+                passing={looking != null}
+                timeFirst={looking != null || low}
+                onTimeHeight={setTimeHeight}
+              />
             </BottomSheetScrollView>
           </Animated.View>
         </BottomSheet>
@@ -214,17 +242,23 @@ function MapAndSheet({ trip, isActive, suspendMap, now, size: { width, height } 
 }
 
 /** The next bus in one line, for the lowered sheet. */
-function BriefBus({ board: { next, loading }, trip }: { board: Board; trip: Favorite }) {
+function BriefBus({ board: { next, loading, unknown, nextBusDay, start }, trip }: { board: Board; trip: Favorite }) {
   const themed = getStyles(useAppColors());
   const { t } = useI18n();
   const { shortCountdown } = useCountdown();
-  if (!next) return loading ? null : <Text style={themed.briefText} numberOfLines={1}>{t('homeNoDepartures')}</Text>;
+  if (!next) return loading ? null : <Text style={themed.briefText} numberOfLines={1}>{t(unknown ? 'homeTimesUnknown' : 'homeNoDepartures')}</Text>;
+  const left = shortCountdown(next);
   return (
     <View style={styles.brief}>
       <RouteTag route={next.route} trip={trip} />
-      <Text style={themed.briefClock} maxFontSizeMultiplier={1.3}>{clockLabel(next)}</Text>
+      <Text style={themed.briefClock} numberOfLines={1} maxFontSizeMultiplier={1.3}>{[nextBusDay, clockLabel(next)].filter(Boolean).join(' ')}</Text>
       {next.live ? <LiveDot /> : null}
-      <Text style={[themed.briefText, styles.shrink]} numberOfLines={1} maxFontSizeMultiplier={1.3}>{shortCountdown(next)}</Text>
+      {/* The hours until tomorrow's bus help nobody, and there is room for one thing only. */}
+      {nextBusDay ? null : (
+        <Text style={[themed.briefText, styles.shrink]} numberOfLines={1} maxFontSizeMultiplier={1.3}>
+          {isApproximate(next, start != null) ? t('homeApproxIn', { countdown: left }) : left}
+        </Text>
+      )}
     </View>
   );
 }
@@ -244,7 +278,7 @@ const getStyles = createThemedStyles((C: AppColors) => StyleSheet.create({
     position: 'absolute', top: 0, left: 0, right: 0, height: 60, borderRadius: 26,
     boxShadow: `0px -3px 14px ${C.mode === 'dark' ? 'rgba(0, 0, 0, 0.45)' : 'rgba(30, 20, 10, 0.16)'}`,
   },
-  grip: { width: 40, height: 5, borderRadius: 3, backgroundColor: C.borderStrong },
-  briefClock: { color: C.text, fontSize: 16, lineHeight: 22, fontWeight: '800', fontVariant: ['tabular-nums'] },
+  grip: { width: 40, height: 5, borderRadius: 3, backgroundColor: C.textFaint },
+  briefClock: { flexShrink: 0, color: C.text, fontSize: 16, lineHeight: 22, fontWeight: '800', fontVariant: ['tabular-nums'] },
   briefText: { color: C.textDim, fontSize: 14, lineHeight: 20, fontWeight: '700' },
 }));

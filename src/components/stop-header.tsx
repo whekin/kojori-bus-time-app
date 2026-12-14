@@ -3,9 +3,7 @@ import React, { useState } from 'react';
 import { Linking, Pressable, StyleSheet, Text, View } from 'react-native';
 import Animated, { useAnimatedStyle, type SharedValue } from 'react-native-reanimated';
 
-import { kojoriTripDirection } from '@/components/map-trip';
 import { RenameStop } from '@/components/rename-stop';
-import { getStopCuration } from '@/constants/curated-stops';
 import type { AppColors } from '@/constants/theme';
 import { useAppColors } from '@/hooks/use-app-colors';
 import { useI18n } from '@/hooks/use-i18n';
@@ -18,30 +16,29 @@ import { createThemedStyles } from '@/utils/themed-styles';
 type StopInHand = ReturnType<typeof useStopInHand>;
 
 /** The stop whose buses are listed below: its name, and what can be done with it. */
-export function StopHeader({ trip, stop, patternStops, onNameHeight, brief }: {
+export function StopHeader({ trip, stop, patternStops, onNameHeight, onHeight, brief }: {
   trip: Favorite;
   stop: StopInHand;
   patternStops: Parameters<typeof stopAdditions>[1];
   onNameHeight?: (height: number) => void;
+  /** Of the name and what can be done with the stop together. */
+  onHeight?: (height: number) => void;
   /** What takes the place of the line under the name as the sheet is lowered, and how far that has gone: 0 to 1. */
   brief?: { shown: SharedValue<number>; line: React.ReactNode; /** Set while only this line is left. */ open?: () => void };
 }) {
   const colors = useAppColors();
   const styles = getStyles(colors);
-  const { t, resolvedLanguage, localizedStopName, officialStopName } = useI18n();
+  const { t, localizedStopName, officialStopName } = useI18n();
   const [renaming, setRenaming] = useState(false);
-  const { shown, looking, order, total, previous, next, look, lookBack } = stop;
+  const { shown, looking, order, total, lookBack } = stop;
 
   const name = localizedStopName(shown);
   const official = officialStopName(shown);
-  const kojoriDirection = kojoriTripDirection(trip);
-  const curation = kojoriDirection && getStopCuration(kojoriDirection, shown.id, resolvedLanguage);
-  // "Center" under "Kojori Center" says nothing.
-  const badge = curation && !name.includes(curation.badge) ? curation.badge : null;
   const place = !looking ? t('sceneYourStop') : order ? t('sceneStopOrder', { index: order, total }) : null;
   // What TTC's sign says, when the name above is not it.
-  const note = [place, official === name ? badge : official].filter(Boolean).join(' · ');
+  const note = [place, official === name ? null : official].filter(Boolean).join(' · ');
 
+  const lowered = brief?.open != null;
   const noteStyle = useAnimatedStyle(() => ({ opacity: brief ? 1 - brief.shown.get() : 1 }));
   const briefStyle = useAnimatedStyle(() => ({ opacity: brief ? brief.shown.get() : 0 }));
 
@@ -54,26 +51,13 @@ export function StopHeader({ trip, stop, patternStops, onNameHeight, brief }: {
   ) : null;
 
   return (
-    <View style={styles.header}>
+    <View style={styles.header} onLayout={({ nativeEvent }) => onHeight?.(nativeEvent.layout.height)}>
       <View style={styles.row} onLayout={({ nativeEvent }) => onNameHeight?.(nativeEvent.layout.height)}>
         <Pressable
           style={({ pressed }) => [styles.stop, pressed && styles.pressed]}
           onPress={brief?.open ?? (() => setRenaming(true))}
-          accessibilityRole="adjustable"
-          accessibilityLabel={[place, name].filter(Boolean).join('. ')}
-          accessibilityActions={[
-            { name: 'increment', label: t('sceneNextStop') },
-            { name: 'decrement', label: t('scenePreviousStop') },
-            { name: 'activate', label: t('stopRenameTitle') },
-          ]}
-          onAccessibilityAction={({ nativeEvent }) => {
-            if (nativeEvent.actionName === 'activate') {
-              setRenaming(true);
-              return;
-            }
-            const neighbour = nativeEvent.actionName === 'increment' ? next : previous;
-            if (neighbour) look(neighbour);
-          }}>
+          accessibilityRole="button"
+          accessibilityLabel={[place, name, t(lowered ? 'sheetRaise' : 'stopRenameTitle')].filter(Boolean).join('. ')}>
           <Text style={styles.name} numberOfLines={2} testID={looking ? `looking-stop-${shown.id}` : `active-boarding-stop-${shown.id}`}>
             {name}{'  '}
             <MaterialCommunityIcons name="pencil-outline" size={15} color={colors.textFaint} />
@@ -87,7 +71,17 @@ export function StopHeader({ trip, stop, patternStops, onNameHeight, brief }: {
         </Pressable>
         {looking ? <IconAction icon="close" label={t('sceneMyStop')} onPress={lookBack} /> : walk}
       </View>
-      {looking ? <LookingActions trip={trip} stop={stop} patternStops={patternStops} name={name}>{walk}</LookingActions> : null}
+      {looking ? (
+        // Lowered, the sheet ends right under the name: whatever is below would stick out from behind the tabs.
+        <Animated.View
+          style={noteStyle}
+          pointerEvents={lowered ? 'none' : 'auto'}
+          aria-hidden={lowered}
+          importantForAccessibility={lowered ? 'no-hide-descendants' : 'auto'}
+          accessibilityElementsHidden={lowered}>
+          <LookingActions trip={trip} stop={stop} patternStops={patternStops} name={name}>{walk}</LookingActions>
+        </Animated.View>
+      ) : null}
       {renaming ? <RenameStop stop={{ id: shown.id, label: official }} onClose={() => setRenaming(false)} /> : null}
     </View>
   );

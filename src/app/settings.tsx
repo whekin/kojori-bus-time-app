@@ -635,7 +635,8 @@ function ThemeModeCard<T extends string>({
   colors,
   onSelect,
 }: {
-  option: { value: T; label: string; caption: string };
+  /** Without a caption the option explains itself somewhere else: three in a row leave no room for words. */
+  option: { value: T; label: string; caption?: string };
   selected: boolean;
   colors: AppColors;
   onSelect: (value: T) => void;
@@ -646,13 +647,14 @@ function ThemeModeCard<T extends string>({
   return (
     <Pressable
       accessibilityRole="button"
-      accessibilityLabel={`${option.label}. ${option.caption}`}
+      accessibilityLabel={[option.label, option.caption].filter(Boolean).join('. ')}
       accessibilityState={{ selected }}
       onPress={() => onSelect(option.value)}
       style={styles.themeModePressable}>
       <View
         style={[
           styles.themeModeButton,
+          !option.caption && styles.themeModeShort,
           {
             backgroundColor: selected ? selectedBackground : colors.panel,
             borderColor: selected ? colors.primary : colors.border,
@@ -666,13 +668,13 @@ function ThemeModeCard<T extends string>({
           minimumFontScale={0.72}>
           {option.label}
         </Text>
-        <Text
+        {option.caption ? <Text
           style={[styles.themeModeCaption, { color: selected ? colors.primary : colors.textFaint }]}
           numberOfLines={2}
           adjustsFontSizeToFit
           minimumFontScale={0.78}>
           {option.caption}
-        </Text>
+        </Text> : null}
       </View>
     </Pressable>
   );
@@ -1114,7 +1116,7 @@ export default function SettingsScreen({ isActive = true, onSubmenuChange }: {
           </View>
           <View style={styles.rootRowCopy}>
             <Text style={styles.rootRowTitle} numberOfLines={1}>{row.title}</Text>
-            <Text style={styles.rootRowSummary} numberOfLines={1}>{row.summary}</Text>
+            <Text style={styles.rootRowSummary} numberOfLines={2}>{row.summary}</Text>
           </View>
           <MaterialCommunityIcons name="chevron-right" size={20} color={colors.textFaint} />
         </Pressable>
@@ -1296,13 +1298,14 @@ export default function SettingsScreen({ isActive = true, onSubmenuChange }: {
             {winterMapOptions.map(option => (
               <ThemeModeCard
                 key={option.value}
-                option={option}
+                option={{ value: option.value, label: option.label }}
                 selected={settings.winterMap === option.value}
                 colors={colors}
                 onSelect={winterMap => update({ winterMap })}
               />
             ))}
           </View>
+          <Text style={styles.winterNote}>{winterMapOptions.find(({ value }) => value === settings.winterMap)?.caption}</Text>
           {settings.winterMap !== 'off' ? (
             <SnowLineSlider value={settings.snowLine} onChange={snowLine => update({ snowLine })} />
           ) : null}
@@ -2124,6 +2127,8 @@ function createStyles(C: AppColors) {
       justifyContent: 'space-between',
       gap: 8,
     },
+    themeModeShort: { minHeight: 48, justifyContent: 'center', alignItems: 'center' },
+    winterNote: { color: C.textDim, fontSize: 13, lineHeight: 18, paddingHorizontal: 16, paddingBottom: 14 },
     themeModeLabel: { fontSize: 15, fontWeight: '700', letterSpacing: 0 },
     themeModeCaption: { fontSize: 12, lineHeight: 16, fontWeight: '600' },
     themeModeFooter: { paddingHorizontal: 16, paddingVertical: 12 },

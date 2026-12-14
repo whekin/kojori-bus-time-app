@@ -22,8 +22,8 @@ export function VehicleCallout({ route, accent, title, subtitle }: {
         <MaterialCommunityIcons name={transitModeIcon(route)} size={22} color="#FFFFFF" />
       </View>
       <View style={styles.copy}>
-        <Text style={styles.title} numberOfLines={1}>{title}</Text>
-        <Text style={styles.subtitle} numberOfLines={1}>{subtitle}</Text>
+        <Text style={styles.title} numberOfLines={2}>{title}</Text>
+        <Text style={styles.subtitle} numberOfLines={2}>{subtitle}</Text>
       </View>
     </View>
   );

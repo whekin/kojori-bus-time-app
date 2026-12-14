@@ -50,21 +50,29 @@ export function useDepartureBoard(trip: Favorite | null, isActive: boolean, now:
   const firstCarryOver = carryOver[0];
   // Tonight is over: the card opens the next service day.
   const opensNextDay = today.length === 0 && firstCarryOver != null;
+  const loading = !trip || !isActive || (data.loading && !next);
+  // Only the whole timetable can say that a bus is the last one, or that there are no more.
+  const complete = data.hasSchedule && !data.loading && data.missingSchedules === 0;
 
   return {
     next,
     approach,
     start: next ? data.starts[next.boardingKey] ?? null : null,
     unseen,
-    news: opensNextDay ? firstBus(firstCarryOver.epochMs) : today.length === 1 ? t('homeLastDeparture') : null,
+    news: opensNextDay ? firstBus(firstCarryOver.epochMs) : today.length === 1 && complete ? t('homeLastDeparture') : null,
+    /** The day of the next bus when it is not today. */
+    nextBusDay: opensNextDay && calendarDaysAhead(firstCarryOver.epochMs, now) > 0 ? capitalize(serviceDay(firstCarryOver.epochMs)) : null,
     laterToday: later.filter(dep => !carryOverKeys.has(dep.key)),
     nextDay,
     nextDayLabel: opensNextDay || !firstCarryOver ? t('homeUpcoming') : capitalize(serviceDay(firstCarryOver.epochMs)),
     overdue: data.overdue,
     passed: data.passedEarlyCards,
     stopsChanged: data.missingStops.length > 0,
-    loading: !trip || (data.loading && !data.hasSchedule),
-    failed: trip != null && !data.hasSchedule && !data.loading && data.failedCount > 0,
+    loading,
+    /** Nobody knows when the next bus comes, which is not the same as there being none. */
+    unknown: !next && !loading && !complete,
+    /** Buses are listed, yet the timetable of all the routes, or of some, is missing. */
+    missing: next && !loading && data.missingSchedules > 0 ? (data.hasSchedule ? 'some' as const : 'all' as const) : null,
     refresh: data.refresh,
   };
 }

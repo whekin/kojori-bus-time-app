@@ -4,6 +4,7 @@ import { StyleSheet, Text, View } from "react-native";
 import { Fonts, type AppColors } from "@/constants/theme";
 import { useI18n } from "@/hooks/use-i18n";
 import { useAppColors } from "@/hooks/use-app-colors";
+import { patternLabel } from "./kojori";
 import {
   isMinibus,
   isPlainBus,
@@ -80,15 +81,5 @@ export function useFavoriteTitle() {
   const { t } = useI18n();
   return (favorite: Favorite) =>
     favorite.title.trim() ||
-    [
-      ...new Set(
-        favorite.boardings.map((b) =>
-          b.pattern.headsign === "Kojori"
-            ? t("cityKojori")
-            : b.pattern.headsign === "Tbilisi"
-              ? t("cityTbilisi")
-              : b.pattern.headsign,
-        ),
-      ),
-    ].join(" / ");
+    [...new Set(favorite.boardings.map((boarding) => patternLabel(boarding, t)))].join(" / ");
 }

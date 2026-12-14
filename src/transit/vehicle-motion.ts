@@ -123,6 +123,12 @@ function stopMetersOnTrack(track: VehicleTrack, stop: StopInfo): number | null {
   return meters;
 }
 
+/** Whether a bus on its line has left a stop behind. */
+export function vehiclePassedStop(fix: VehicleFix, track: VehicleTrack | undefined, stop: StopInfo) {
+  const stopMeters = fix.onRoute && track ? stopMetersOnTrack(track, stop) : null;
+  return stopMeters != null && stopMeters <= fix.routeMeters + 30;
+}
+
 /**
  * Rough ETA from a live vehicle to a stop further along its route, using the
  * same speeds that move the marker. Null when the bus is off its route, at the
@@ -132,8 +138,7 @@ export function estimateVehicleEtaMinutes(fix: VehicleFix, track: VehicleTrack |
   if (!fix.onRoute || !track) return null;
 
   const stopMeters = stopMetersOnTrack(track, stop);
-  if (stopMeters == null) return null;
-  if (stopMeters <= fix.routeMeters + 30) return null;
+  if (stopMeters == null || vehiclePassedStop(fix, track, stop)) return null;
 
   let meters = fix.routeMeters;
   let seconds = 0;

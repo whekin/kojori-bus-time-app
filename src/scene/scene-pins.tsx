@@ -5,9 +5,10 @@ import Animated, { useAnimatedStyle, useSharedValue, withTiming } from 'react-na
 
 import { Fonts } from '@/constants/theme';
 import { useReducedMotion } from '@/hooks/use-reduced-motion';
+import { RiderBeam } from '@/map/rider-beam';
 
 import type { NamedPlace } from './places';
-import { kerbside } from './projection';
+import { kerbside, SQUEEZE } from './projection';
 import { PROP_SHEETS } from './props.generated';
 import { SCENE_INK } from './scene-look';
 import type { SceneLook } from './tiles';
@@ -95,6 +96,7 @@ export function StopPlace({ look, kind, mode, heading, busHere = false }: {
 export function RiderDot({ color }: { color: string }) {
   return (
     <View style={[styles.riderHalo, { backgroundColor: `${color}33` }]}>
+      <RiderBeam color={color} squeeze={SQUEEZE} />
       <View style={[styles.rider, { backgroundColor: color }]} />
     </View>
   );

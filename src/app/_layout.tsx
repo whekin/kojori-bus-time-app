@@ -19,14 +19,16 @@ import AppTabs from '@/components/app-tabs';
 import { useAutoRotation } from '@/hooks/use-auto-rotation';
 import { StartScreen } from '@/components/start-screen';
 import { TripEditor } from '@/components/trip-editor';
+import { UnderCover } from '@/components/under-cover';
 import { UsageReporter } from '@/components/usage-reporter';
 import { WidgetSync } from '@/components/widget-sync';
 import { AppColorsProvider, useAppColors, useResolvedAppThemeMode } from '@/hooks/use-app-colors';
+import { useHistoryStep } from '@/hooks/use-history-step';
 import { useLocation } from '@/hooks/use-location';
 import { SettingsProvider, useSettings } from '@/hooks/use-settings';
 import { FavoritesProvider, useFavorites } from '@/transit/favorites';
 import { nearbyFavorite } from '@/transit/model';
-import { TripUiContext, type TripEditorOptions } from '@/transit/trip-ui';
+import { TripUiContext, type TripEditorHandle, type TripEditorOptions } from '@/transit/trip-ui';
 
 SplashScreen.preventAutoHideAsync();
 
@@ -57,6 +59,7 @@ function AppReady() {
   const [forcedStartOpen, setForcedStartOpen] = useState(false);
   const [editor, setEditor] = useState<{ key: number; options: TripEditorOptions } | null>(null);
   const [waitingForSmart, setWaitingForSmart] = useState(false);
+  const editorRef = useRef<TripEditorHandle>(null);
   const graceInitialized = useRef(false);
   const { widgetMode, widgetFavoriteId } = useGlobalSearchParams<{
     widgetMode?: string;
@@ -131,12 +134,14 @@ function AppReady() {
     return () => subscription.remove();
   }, [editor, forcedStartOpen, isLoaded, showStart, waitingForSmart]);
 
-  if (!isLoaded) return null;
-
   function handleStartDone() {
     setDismissedStart(true);
     setForcedStartOpen(false);
   }
+  useHistoryStep(showStart && forcedStartOpen, handleStartDone);
+  useHistoryStep(editor !== null, () => editorRef.current?.goBack());
+
+  if (!isLoaded) return null;
 
   const tripUi = {
     openPicker: () => {
@@ -147,10 +152,10 @@ function AppReady() {
       setEditor(prev => ({ key: (prev?.key ?? 0) + 1, options })),
   };
 
-  function closeEditor() {
+  function closeEditor(saved: boolean) {
     setEditor(null);
-    // A trip added from the chooser opens straight away.
-    if (showStart && state.selectedId) handleStartDone();
+    // A trip added from the chooser opens straight away; one given up leads back to the chooser.
+    if (saved && showStart && state.selectedId) handleStartDone();
   }
 
   return (
@@ -160,21 +165,24 @@ function AppReady() {
       <UsageReporter />
       {!waitingForSmart ? (
         <AppReveal>
-          <AppTabs
-            backEnabled={!showStart && !editor}
-            covered={showStart}
-            onRequestDirectionPicker={tripUi.openPicker}
-          />
+          <UnderCover covered={showStart || editor !== null}>
+            <AppTabs
+              backEnabled={!showStart && !editor}
+              covered={showStart}
+              onRequestDirectionPicker={tripUi.openPicker}
+            />
+          </UnderCover>
         </AppReveal>
       ) : null}
       {!waitingForSmart && showStart ? (
         <View style={styles.startOverlay}>
-          <StartScreen onDone={handleStartDone} />
+          <UnderCover covered={editor !== null}><StartScreen onDone={handleStartDone} /></UnderCover>
         </View>
       ) : null}
       {editor ? (
         <View style={styles.editorOverlay}>
           <TripEditor
+            ref={editorRef}
             key={editor.key}
             options={editor.options}
             onClose={closeEditor}

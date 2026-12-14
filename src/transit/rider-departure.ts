@@ -123,6 +123,14 @@ export function minutesLeft(
   return { from: dep.minsUntil, to: wide ? dep.minsUntilEnd : null };
 }
 
+/**
+ * Whether a countdown to this bus is only a guess: one minute the timetable promises and nobody has seen.
+ * "Any minute" and a range say it themselves, and where the route starts the timetable is what buses go by.
+ */
+export function isApproximate(dep: Pick<RiderDeparture, "basis" | "phase" | "minsUntil" | "toTime">, atStart: boolean) {
+  return dep.basis === "timetable" && !atStart && dep.phase === "upcoming" && dep.minsUntil >= 1 && !dep.toTime;
+}
+
 /** What is known about the next bus besides its time, best evidence first. */
 export type NextBusStatus =
   /** Seen on its way, this many stops before yours. */

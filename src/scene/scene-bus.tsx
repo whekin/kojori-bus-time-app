@@ -57,7 +57,7 @@ export function turnFrame(heading: number) {
  * its turn are worked out on every frame from how far along the road it is, so
  * it stays on the line through bends at any zoom.
  */
-export function SceneBus({ camera, look, bus, color, number = 'under', label, onPress, callout }: {
+export function SceneBus({ camera, look, bus, color, number = 'under', label, onPress, open, callout }: {
   camera: SceneCamera;
   look: SceneLook;
   bus: DrivenBus;
@@ -66,7 +66,9 @@ export function SceneBus({ camera, look, bus, color, number = 'under', label, on
   number?: NumberSpot;
   label?: string;
   onPress?: () => void;
-  /** Opened over the roof, above everything else. */
+  /** Where the view looks, and how much of it is covered: the callout keeps to the rest. */
+  open: { focus: number; top: number; bottom: number };
+  /** Opened over the roof, above everything else, or under the wheels where there is no room. */
   callout?: React.ReactNode;
 }) {
   const reduceMotion = useReducedMotion();
@@ -101,7 +103,25 @@ export function SceneBus({ camera, look, bus, color, number = 'under', label, on
       : { x: x.get(), y: y.get(), heading };
   });
   const stand = useAnimatedStyle(() => markerStyle(place.get().x, place.get().y, camera.scale.get(), false));
-  const calloutStand = useAnimatedStyle(() => markerStyle(place.get().x, place.get().y, camera.scale.get(), true));
+  const calloutHeight = useSharedValue(CALLOUT_HEIGHT);
+  const { focus, top } = open;
+  const calloutStand = useAnimatedStyle(() => {
+    const scale = camera.scale.get();
+    const at = place.get();
+    const across = camera.width.get() / 2 + (at.x - camera.x.get()) * scale;
+    const down = camera.height.get() * focus + (at.y - camera.y.get()) * scale;
+    // It stays whole at the edge of the screen, but leaves together with its bus.
+    const least = CALLOUT_WIDTH / 2 + CALLOUT_EDGE;
+    const kept = Math.min(Math.max(across, least), Math.max(camera.width.get() - least, least));
+    const aside = Math.min(Math.max(kept - across, -CALLOUT_ASIDE), CALLOUT_ASIDE);
+    const up = down - CALLOUT_UP - calloutHeight.get() >= top + CALLOUT_EDGE;
+    return {
+      transform: [
+        { translateX: at.x * scale + aside - CALLOUT_WIDTH / 2 },
+        { translateY: at.y * scale + (up ? -CALLOUT_UP - calloutHeight.get() : CALLOUT_DOWN) },
+      ],
+    };
+  });
   const turn = useAnimatedStyle(() => {
     const frame = turnFrame(place.get().heading);
     return {
@@ -144,7 +164,7 @@ export function SceneBus({ camera, look, bus, color, number = 'under', label, on
       </MarkerStand>
       {callout ? (
         <MarkerStand style={calloutStand} zIndex={depth(bus, 'callout')}>
-          <View style={styles.callout}>{callout}</View>
+          <View style={styles.callout} onLayout={({ nativeEvent }) => calloutHeight.set(nativeEvent.layout.height)}>{callout}</View>
         </MarkerStand>
       ) : null}
     </>
@@ -153,6 +173,14 @@ export function SceneBus({ camera, look, bus, color, number = 'under', label, on
 
 const TAG_WIDTH = 60;
 const CALLOUT_WIDTH = 260;
+/** Until it is measured. */
+const CALLOUT_HEIGHT = 76;
+/** From the foot of the bus to the callout over its roof, or under its number. */
+const CALLOUT_UP = 34;
+const CALLOUT_DOWN = 38;
+const CALLOUT_EDGE = 10;
+/** It slides this far off the middle of its bus at most. */
+const CALLOUT_ASIDE = CALLOUT_WIDTH / 2 - 18;
 const styles = StyleSheet.create({
   sprite: {
     position: 'absolute', overflow: 'hidden', width: SHEET.width, height: SHEET.height,
@@ -163,5 +191,5 @@ const styles = StyleSheet.create({
   over: { top: 'auto', bottom: 24 },
   tag: { borderRadius: 7, borderWidth: 1.5, borderColor: '#FFFFFF', paddingHorizontal: 5 },
   tagText: { color: '#FFFFFF', fontSize: 12.5, lineHeight: 15, fontWeight: '800', fontVariant: ['tabular-nums'] },
-  callout: { position: 'absolute', left: -CALLOUT_WIDTH / 2, bottom: 34, width: CALLOUT_WIDTH },
+  callout: { position: 'absolute', left: 0, top: 0, width: CALLOUT_WIDTH },
 });

@@ -4,6 +4,7 @@ import { StyleSheet, View } from 'react-native';
 
 import { GeoMarker } from './geo-map';
 import type { LngLat } from './projection';
+import { BEAM_BOX, RiderBeam } from './rider-beam';
 
 const USER_BLUE = '#3B82F6';
 
@@ -43,16 +44,19 @@ export function useWatchedPosition(enabled: boolean) {
 export function UserLocationMarker({ coordinate, size = 22 }: { coordinate: LngLat; size?: number }) {
   return (
     <GeoMarker coordinate={coordinate} zIndex={40}>
-      <View
-        pointerEvents="none"
-        style={[styles.halo, { width: size, height: size, borderRadius: size / 2 }]}>
-        <View style={styles.dot} />
+      <View pointerEvents="none" style={styles.box}>
+        <RiderBeam color={USER_BLUE} />
+        <View style={[styles.halo, { width: size, height: size, borderRadius: size / 2 }]}>
+          <View style={styles.dot} />
+        </View>
       </View>
     </GeoMarker>
   );
 }
 
 const styles = StyleSheet.create({
+  // Android cuts off what sticks out of a marker, so the box holds the beam all round.
+  box: { width: BEAM_BOX, height: BEAM_BOX, alignItems: 'center', justifyContent: 'center' },
   halo: {
     alignItems: 'center',
     justifyContent: 'center',

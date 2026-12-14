@@ -710,9 +710,9 @@ export function StreetMap({
       });
       return true;
     },
-    showAll(points) {
+    showAll(points, open = insets) {
       const bounds = boundsForCoordinates(points);
-      if (bounds) mapRef.current?.fitBounds(bounds, { padding: framePadding(insets), maxZoom: FOCUS_ZOOM });
+      if (bounds) mapRef.current?.fitBounds(bounds, { padding: framePadding(open), maxZoom: FOCUS_ZOOM });
     },
   }));
 

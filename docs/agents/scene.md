@@ -38,12 +38,16 @@ A slanted picture of Tbilisi and the hills around it, as far as TTC has stops (M
 
 ## Rules
 
+- The sheet and the header cover part of the picture. `SceneMap` gets that as `covered`, and limits, "show all" and flights work in the open part between them (`Viewport.above/below` in `camera.ts`). A bus's callout is kept inside the screen and goes under the bus when there is no room above.
+- A tap picks only a sign that is drawn at that zoom (`signsInView`), never a stop that is there but hidden.
+- The map looks at a stop once, when the rider asks for it (boards elsewhere, changes it in Timetable, steps with the arrows). After that it stays where the rider left it.
 - Gestures only look around. Dragging, flinging and pinching never change the stop or snap anywhere; a tap on a sign or the arrows do, and they keep the rider's zoom.
 - One touch handler reads all fingers. Separate pan and pinch recognisers fight: on Android a pinch only wins after the fingers have moved about 24 dp apart, so a quick one scrolled instead.
 - Reanimated re-runs a style or reaction only for shared values named in its own body. Values read inside a helper worklet do not count.
 - A bus is never placed by the nearest point of the line alone: hairpins and the Kojori loop put two legs within 25 m. `findOnRoad` also asks which way it is heading (TTC's compass heading is good to about 10°) and where it was. Both axles stand on the line, so it turns with the bend.
 - A thrown map slows down by `flingAt` in `camera.ts`, not by Reanimated's `withDecay`: that one slows a little on every frame, so at 120 Hz the map went about half as far as at 60.
 - A pan asks for new tiles at once, a zoom only when it holds still for a moment (`ZOOM_SETTLES_MS` in `scene-map.tsx`): a pinch runs through several levels, and making tiles and lines for each was the map's heaviest work.
+- The map never turns: it is a picture of one side of everything. Which way the rider faces is told by the beam of their dot (`src/map/rider-beam.tsx`, on both maps), laid on the slanted ground with `SQUEEZE`. The compass is on only while the dot is on screen. No beam on tablets (the compass counts from the side the device was built upright) and in Safari (it would ask in one more dialog on every visit).
 - The buses move every second, and the picture is told of every row of tiles it crosses. Neither may redraw the signs and names: they are `React.memo`, and the camera handed to markers is always the same object, as a new one restarts the animation of every marker.
 - The edge of the picture never shows while flying, and is hidden in clouds when the rider goes there.
 - A stop is one sign with what stops there on its plate (a bus, a metro M, a cable car), big for the rider's stop and the one being looked at. It stands behind the road with a post tall enough for a bus to pull up in front; a small sign steps aside while a bus is at it. What stands lower on the picture is drawn over what is behind.

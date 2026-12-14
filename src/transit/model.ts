@@ -70,6 +70,9 @@ export function lookupStopId(boarding: Boarding) {
     : boarding.stop.id;
 }
 
+/** The flower market. Its buses come from the bridge a stop earlier, yet TTC's timetable counts from here. */
+export const KOJORI_TIMETABLE_START = "1:3932";
+
 export function requiresVehicleEvidence(boarding: Pick<Boarding, "route">) {
   return ["1:R97505", "1:R98445"].includes(boarding.route.id);
 }

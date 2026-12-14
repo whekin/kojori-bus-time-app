@@ -7,6 +7,12 @@ export type TripEditorOptions = {
   reverseOf?: string;
 };
 
+/** For back buttons outside the editor. */
+export type TripEditorHandle = {
+  /** One step back; leaves the editor from its first one. */
+  goBack: () => void;
+};
+
 type TripUi = {
   /** Full-screen trip chooser — the start screen. */
   openPicker: () => void;

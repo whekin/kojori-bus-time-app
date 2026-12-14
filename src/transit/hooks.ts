@@ -318,7 +318,8 @@ export function useFavoriteDepartures(
     loading: schedules.some((query) => query.isLoading),
     refreshing: [...schedules, ...sourceQueries].some((query) => query.isFetching),
     hasSchedule: schedules.some((query) => Boolean(query.data?.length)),
-    failedCount: schedules.filter((query) => query.isError).length,
+    // Offline a query does not fail, it waits, so a schedule is missing whenever nothing is on its way to fill it.
+    missingSchedules: schedules.filter((query) => !query.data && !query.isLoading).length,
     liveFailed: sourceQueries.some((query) => query.isError),
     updatedAt: liveQueries.length
       ? Math.min(...liveQueries.map((query) => arrivalSource === "gzaap" ? (query.data as { observedAt?: number } | undefined)?.observedAt ?? 0 : query.dataUpdatedAt))

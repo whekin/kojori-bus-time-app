@@ -118,11 +118,14 @@ function fullDepartureCountdown(
 
 function CardSchedule({
   departures,
+  without,
   overdue,
   stopName,
   trip,
 }: {
   departures: ServiceDeparture[];
+  /** Why there may be none to list: they are still being asked for, nobody could tell, or they are over. */
+  without: 'loading' | 'unknown' | 'none';
   /** The most recent bus that may still come; it takes the second line. */
   overdue: { route: TransitRoute; time: string } | null;
   stopName: string;
@@ -148,9 +151,11 @@ function CardSchedule({
       <View style={styles.cardSchedule}>
         {from}
         {overdueLine}
-        <Text style={styles.scheduleEmpty} numberOfLines={2}>
-          {t('homeNoDepartures')}
-        </Text>
+        {without === 'loading' ? <ActivityIndicator color={colors.textDim} style={styles.scheduleWaiting} /> : (
+          <Text style={styles.scheduleEmpty} numberOfLines={2}>
+            {t(without === 'unknown' ? 'homeTimesUnknown' : 'homeNoDepartures')}
+          </Text>
+        )}
       </View>
     );
   }
@@ -214,6 +219,7 @@ function TripCard({
   const data = useFavoriteDepartures(trip, true, now, { places: false });
   const departures = data.rows.slice(0, 2)
     .map(dep => toServiceDeparture(dep, now));
+  const without = data.loading ? 'loading' : data.hasSchedule && !data.missingSchedules ? 'none' : 'unknown';
   // A bus that may still come is not silently replaced by the next one.
   const lastOverdue = data.overdue[data.overdue.length - 1];
   const overdue = lastOverdue
@@ -270,7 +276,7 @@ function TripCard({
           accessibilityElementsHidden
           importantForAccessibility="no-hide-descendants"
           style={[styles.cardCopy, flipStyle]}>
-          <Text style={styles.cardTo} numberOfLines={1}>{capitalize(t('directionTo').trim())}</Text>
+          <Text style={styles.cardTo} numberOfLines={1}>{capitalize(t('directionTo'))}</Text>
           <Text
             style={[styles.cardLabel, resolvedLanguage === 'ka' && styles.cardLabelGeorgian]}
             numberOfLines={1}
@@ -285,7 +291,7 @@ function TripCard({
           accessibilityElementsHidden
           importantForAccessibility="no-hide-descendants"
           style={flipStyle}>
-          <CardSchedule departures={departures} overdue={overdue} stopName={stopName} trip={trip} />
+          <CardSchedule departures={departures} without={without} overdue={overdue} stopName={stopName} trip={trip} />
         </Animated.View>
       </View>
       {other ? (
@@ -631,6 +637,7 @@ function createStyles(C: AppColors) {
       lineHeight: 19,
       fontWeight: '600',
     },
+    scheduleWaiting: { alignSelf: 'flex-start' },
     locationArea: { marginTop: 4, gap: 8 },
     locationRow: {
       flexDirection: 'row',

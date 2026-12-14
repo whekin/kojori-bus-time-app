@@ -35,6 +35,18 @@ describe('keeping the camera on the picture', () => {
     expect(-rect.top).toBeCloseTo(rect.bottom - world.height);
   });
 
+  it('lets the picture end where something covers the view, and stands it between when zoomed out', () => {
+    const view = { ...tall, focus: 0.4, above: 100, below: 400 };
+    const open = camera => ({ top: worldAt(camera, view, 0, 100).y, bottom: worldAt(camera, view, 0, 444).y });
+    const near = { least: 0, most: 0.75 };
+    expect(open(clampCamera({ x: 7000, y: -900, scale: 0.3 }, view, world, near)).top).toBeCloseTo(0);
+    expect(open(clampCamera({ x: 7000, y: 99000, scale: 0.3 }, view, world, near)).bottom).toBeCloseTo(world.height);
+    const least = containScale(view, world);
+    const whole = open(clampCamera({ x: 0, y: 0, scale: 0 }, view, world, { least, most: 1 }));
+    expect(whole.top).toBeLessThanOrEqual(1e-6);
+    expect(-whole.top).toBeCloseTo(whole.bottom - world.height);
+  });
+
   it('keeps the spot between the fingers under them', () => {
     const camera = { x: 5000, y: 3000, scale: 0.3 };
     const spot = worldAt(camera, tall, 100, 620);

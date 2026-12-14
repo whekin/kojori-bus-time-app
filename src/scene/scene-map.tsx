@@ -107,8 +107,14 @@ const ZOOM_WAITS_MS = 250;
 const REST_MS = 45_000;
 
 export type SceneCamera = {
+  /** The point of the picture that is looked at. */
+  x: SharedValue<number>;
+  y: SharedValue<number>;
   /** dp per metre. */
   scale: SharedValue<number>;
+  /** Size of the view. */
+  width: SharedValue<number>;
+  height: SharedValue<number>;
 };
 /** What the camera sees, in whole tiles, refreshed as it crosses into new ones or zooms by a step. `scale` is rounded down to that step. */
 export type SceneView = { rect: SceneRect; level: number; scale: number };
@@ -135,7 +141,10 @@ type SceneMapProps = {
   wholeWorld?: boolean;
   /** Where the place in hand sits down the view, 0 to 1. */
   focus?: number;
-  onTap?: (point: ScenePoint, metresPerDp: number) => void;
+  /** How much of the view other things cover, in dp. At its edges the picture may end there, and zoomed out it stands between them. */
+  covered?: { top: number; bottom: number };
+  /** `view` is what the markers were told to draw themselves for. */
+  onTap?: (point: ScenePoint, metresPerDp: number, view: SceneView | null) => void;
   /** The rider moved or zoomed the map by hand. */
   onExplore?: () => void;
   onReady?: () => void;
@@ -184,7 +193,7 @@ const NO_TOUCH: Touch = {
  * each wait for their own minimum movement, so a quick pinch started out as a drag.
  */
 export function SceneMap({
-  ref, look, routes, initial, scaleAt, maxScale, isActive, wholeWorld = false, focus = 0.5, onTap, onExplore, onReady, style, testID, children,
+  ref, look, routes, initial, scaleAt, maxScale, isActive, wholeWorld = false, focus = 0.5, covered, onTap, onExplore, onReady, style, testID, children,
 }: SceneMapProps) {
   const reduceMotion = useReducedMotion();
   const density = PixelRatio.get();
@@ -192,10 +201,10 @@ export function SceneMap({
   const x = useSharedValue(initial.x);
   const y = useSharedValue(initial.y);
   const scale = useSharedValue(scaleAt(initial));
-  // Always the same object: a new one would start the animation of every marker anew.
-  const [lens] = useState<SceneCamera>({ scale });
   const width = useSharedValue(0);
   const height = useSharedValue(0);
+  // Always the same object: a new one would start the animation of every marker anew.
+  const [lens] = useState<SceneCamera>({ x, y, scale, width, height });
   const touch = useSharedValue<Touch>(NO_TOUCH);
   const lastTap = useSharedValue({ at: 0, x: 0, y: 0 });
   const flight = useSharedValue<Flight | null>(null);
@@ -240,9 +249,11 @@ export function SceneMap({
     return () => clearTimeout(timer);
   }, [isActive]);
 
+  const above = covered?.top ?? 0;
+  const below = covered?.bottom ?? 0;
   function viewport() {
     'worklet';
-    return { width: width.get(), height: height.get(), focus };
+    return { width: width.get(), height: height.get(), focus, above, below };
   }
   function limits() {
     'worklet';
@@ -401,7 +412,7 @@ export function SceneMap({
     onExplore?.();
   }
   function tapped(point: ScenePoint, metresPerDp: number) {
-    onTap?.(point, metresPerDp);
+    onTap?.(point, metresPerDp, view);
   }
   /** Zooms so that the spot under a point of the screen stays there. */
   function zoomBy(factor: number, screenX: number, screenY: number) {

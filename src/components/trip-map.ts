@@ -43,8 +43,8 @@ export type TripMapVehicle = {
 export type TripMapHandle = {
   /** Brings a place into view. False when this map does not reach that far. */
   show: (point: PolylinePoint, what: 'place' | 'vehicle') => boolean;
-  /** Brings all the points into view. */
-  showAll: (points: PolylinePoint[]) => void;
+  /** Brings all the points into view. `open` is what the header and the sheet are about to cover, if not what they cover now. */
+  showAll: (points: PolylinePoint[], open?: { top: number; bottom: number }) => void;
 };
 
 export type TripMapProps = {

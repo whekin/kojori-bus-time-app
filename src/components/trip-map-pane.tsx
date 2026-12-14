@@ -1,7 +1,7 @@
 import MaterialCommunityIcons from '@expo/vector-icons/MaterialCommunityIcons';
 import * as Location from 'expo-location';
 import React, { useEffect, useEffectEvent, useMemo, useRef, useState } from 'react';
-import { Linking, Platform, Pressable, StyleSheet, Text, View } from 'react-native';
+import { Linking, Platform, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
 import Animated, {
   cancelAnimation,
   Easing,
@@ -16,11 +16,11 @@ import Animated, {
 } from 'react-native-reanimated';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
-import { headsignLabel, kojoriTripDirection, mapTripAccent } from '@/components/map-trip';
+import { kojoriTripDirection, mapTripAccent } from '@/components/map-trip';
 import { RoundButton } from '@/components/round-button';
 import { StreetMap } from '@/components/street-map';
 import { HEADER_HEIGHT, TripHeader } from '@/components/trip-header';
-import type { TripMapHandle, TripMapStop, TripMapVehicle } from '@/components/trip-map';
+import type { TripMapHandle, TripMapStop, TripMapVehicle, TripRoute } from '@/components/trip-map';
 import { TtcStatusButton } from '@/components/ttc-status-button';
 import { getCuratedStopIds } from '@/constants/curated-stops';
 import { alpha, type AppColors } from '@/constants/theme';
@@ -41,13 +41,16 @@ import { tripInScene } from '@/scene/scene-trip';
 import { TripScene } from '@/scene/trip-scene';
 import { useWinterMap } from '@/scene/use-scene-look';
 import { findStop, type StopInfo } from '@/services/ttc';
-import { patternKey, tripStops, type Favorite } from '@/transit/model';
+import { isPlainBus, patternKey, tripStops, type Favorite } from '@/transit/model';
 import { hasCoordinates } from '@/transit/trip-stops';
+import { patternLabel } from '@/transit/kojori';
 import { routeColor, transitModeIcon } from '@/transit/ui';
-import { estimateVehicleEtaMinutes } from '@/transit/vehicle-motion';
+import { estimateVehicleEtaMinutes, vehiclePassedStop } from '@/transit/vehicle-motion';
 import { createThemedStyles } from '@/utils/themed-styles';
 
 const MESSAGE_MS = 4000;
+/** One that says what to do takes longer to read. */
+const ADVICE_MS = 9000;
 /** Live buses are asked for this often while they are on screen. */
 const REFRESH_MS = 5_000;
 /** The map opens with the next bus in view when it is at most this far from the rider's stop. */
@@ -55,6 +58,10 @@ const NEARBY_BUS_MINUTES = 5;
 const KOJORI_CENTER_STOP_ID = '1:3078';
 /** Room for the row of route tags under the trip's name. */
 const TAGS_HEIGHT = 42;
+/** More route tags than this go in one row that scrolls: the map needs the room more. */
+const TAGS_IN_VIEW = 4;
+/** A tag is low, so that it covers little of the map; a finger has 46 dp for it. */
+const TAG_REACH = { top: 6, bottom: 6, left: 4, right: 4 };
 /** A stop in hand sits a little under the middle of what is left of the map: its sign stands above it. */
 const BELOW_MIDDLE = 0.56;
 
@@ -66,6 +73,8 @@ export type MapCover = {
   least: number;
   usual: number;
   lowered: boolean;
+  /** Asks for it to be lowered. */
+  lower: () => void;
 };
 
 function stopPriority(stopId: string, { first, saved, curated, kojori }: { first?: string; saved: Set<string>; curated: Set<string>; kojori: boolean }) {
@@ -73,6 +82,19 @@ function stopPriority(stopId: string, { first, saved, curated, kojori }: { first
   if (stopId === first) return 4;
   if (saved.has(stopId)) return 3;
   return curated.has(stopId) ? 2 : 1;
+}
+
+/** A place the phone found this recently, and this surely, is as good as a new one. */
+const FRESH_PLACE = { maxAge: 60_000, requiredAccuracy: 150 };
+/** With none found in this long, as happens indoors, an older one will do. */
+const PLACE_WAIT_MS = 10_000;
+const OLDER_PLACE = { maxAge: 10 * 60_000, requiredAccuracy: 1_000 };
+/** What it remembers it tells at once, or never. */
+const MEMORY_WAIT_MS = 1_500;
+
+/** Android may leave any question about the place unanswered, without even an error. */
+function within<T>(ms: number, answer: Promise<T>): Promise<T | null> {
+  return Promise.race([answer.catch(() => null), new Promise<null>(resolve => setTimeout(() => resolve(null), ms))]);
 }
 
 type Found = { position?: Location.LocationObject; denied?: boolean; opensSettings?: boolean };
@@ -83,7 +105,10 @@ async function findRider(): Promise<Found> {
     if (permission.status !== 'granted') {
       return { denied: true, opensSettings: Platform.OS !== 'web' && permission.canAskAgain === false };
     }
-    return { position: await Location.getCurrentPositionAsync({ accuracy: Location.Accuracy.Balanced }) };
+    const position = await within(MEMORY_WAIT_MS, Location.getLastKnownPositionAsync(FRESH_PLACE))
+      ?? await within(PLACE_WAIT_MS, Location.getCurrentPositionAsync({ accuracy: Location.Accuracy.Balanced }))
+      ?? await within(MEMORY_WAIT_MS, Location.getLastKnownPositionAsync(OLDER_PLACE));
+    return { position: position ?? undefined };
   } catch {
     return {};
   }
@@ -161,8 +186,10 @@ export function TripMapPane({ trip, isActive, suspended = false, cover }: {
       fix,
       track,
       accent: routeColor(line, colors, trip),
-      title: t('mapVehicleTitle', { route: line.shortName, headsign: headsignLabel(pattern.headsign, t) }),
-      subtitle: etaMinutes != null ? t('mapVehicleEta', { minutes: etaMinutes }) : t('mapVehicle', { id: fix.vehicleId }),
+      title: t('mapVehicleTitle', { route: line.shortName, headsign: patternLabel({ route: line, pattern }, t) }),
+      subtitle: etaMinutes != null
+        ? t('mapVehicleEta', { minutes: etaMinutes })
+        : t(boards && vehiclePassedStop(fix, track, boarding) ? 'mapVehiclePassed' : 'mapVehicleNoTime'),
     };
     return { marker, etaMinutes };
   }), [boarding, colors, t, trip, vehicles]);
@@ -223,10 +250,18 @@ export function TripMapPane({ trip, isActive, suspended = false, cover }: {
 
   useBackStep(isActive && looking != null, lookBack);
 
-  const follow = useEffectEvent(() => showStop(shown));
+  // A stop pointed at, here or on another tab, comes into view once. After that the map is the rider's again.
+  const asked = `${boarding.id}/${requestedAt}`;
+  const answered = useRef<{ tripId: string; asked: string } | null>(null);
+  const follow = useEffectEvent(() => {
+    const last = answered.current;
+    answered.current = { tripId: trip.id, asked };
+    // A trip that has just come up shows itself: see `open`.
+    if (last?.tripId === trip.id ? last.asked !== asked : requestedAt) showStop(shown);
+  });
   useEffect(() => {
-    if (requestedAt && mapReady && isActive) follow();
-  }, [isActive, mapReady, requestedAt]);
+    if (mapReady && isActive) follow();
+  }, [asked, isActive, mapReady, trip.id]);
 
   // The rider shows on the map once they let the app know where they are; only the button asks.
   useEffect(() => {
@@ -243,11 +278,11 @@ export function TripMapPane({ trip, isActive, suspended = false, cover }: {
   }, [isActive, hasUserLocation]);
 
   const [locating, setLocating] = useState(false);
-  const [message, setMessage] = useState<{ text: string; opensSettings?: boolean } | null>(null);
+  const [message, setMessage] = useState<{ text: string; opensSettings?: boolean; advice?: boolean } | null>(null);
   useEffect(() => {
     // The way to system settings stays until it is answered.
     if (!message || message.opensSettings) return;
-    const timer = setTimeout(() => setMessage(null), MESSAGE_MS);
+    const timer = setTimeout(() => setMessage(null), message.advice ? ADVICE_MS : MESSAGE_MS);
     return () => clearTimeout(timer);
   }, [message]);
 
@@ -257,7 +292,9 @@ export function TripMapPane({ trip, isActive, suspended = false, cover }: {
     const found = await findRider();
     setLocating(false);
     if (found.denied) {
-      setMessage({ text: t(found.opensSettings ? 'mapLocationOpenSettings' : 'mapLocationRequired'), opensSettings: found.opensSettings });
+      // A browser asks only once: after a "no" the way back is in its own settings.
+      const what = found.opensSettings ? 'mapLocationOpenSettings' : Platform.OS === 'web' ? 'mapLocationBrowser' : 'mapLocationRequired';
+      setMessage({ text: t(what), opensSettings: found.opensSettings, advice: Platform.OS === 'web' });
       return;
     }
     if (!found.position) {
@@ -278,11 +315,22 @@ export function TripMapPane({ trip, isActive, suspended = false, cover }: {
     }
   }
 
-  function showRoute(routeKey: string) {
-    const places = vehicles.filter(({ route }) => route.key === routeKey).map(({ fix }) => fix.rawCoordinate);
+  /** All the buses of a route, or its whole line while there are none, on as much of the map as there can be. */
+  function showRoute(route: TripRoute) {
+    const places = vehicles.filter(vehicle => vehicle.route.key === route.key).map(({ fix }) => fix.rawCoordinate);
     setStrayed(true);
-    if (places.length === 1) mapRef.current?.show(places[0]!, 'vehicle');
-    else mapRef.current?.showAll(places);
+    setOpenVehicleKey(null);
+    if (!places.length) setMessage({ text: t('mapNoRouteVehicles', { bus: route.boarding.route.shortName }) });
+    cover?.lower();
+    mapRef.current?.showAll(places.length ? places : route.points, cover ? openInsets(true) : undefined);
+  }
+
+  function pressVehicle(key: string) {
+    const opens = openVehicleKey !== key;
+    setOpenVehicleKey(opens ? key : null);
+    // On the drawn map what opens keeps inside the screen by itself.
+    const bus = vehicles.find(vehicle => vehicle.key === key);
+    if (opens && bus && mapKind === 'street') mapRef.current?.show(bus.fix.rawCoordinate, 'vehicle');
   }
 
   function pressStop(stop: StopInfo) {
@@ -300,6 +348,12 @@ export function TripMapPane({ trip, isActive, suspended = false, cover }: {
   // reaches above the screen by as much as it comes down when the sheet is lowered.
   const spare = scene && cover ? (cover.usual - cover.least) / 2 : 0;
   const height = screen.height + spare;
+  /** What the header and the sheet cover of the map, which a lowered sheet has brought down by `spare`. */
+  function openInsets(lowered: boolean) {
+    return lowered
+      ? { top: headerBottom, bottom: spare + cover!.least }
+      : { top: spare + headerBottom, bottom: covered };
+  }
   const focus = (spare + headerBottom + (screen.height - covered - headerBottom) * BELOW_MIDDLE) / height;
   const edge = cover?.edge;
   const slide = useAnimatedStyle(() => (edge && scene
@@ -319,6 +373,24 @@ export function TripMapPane({ trip, isActive, suspended = false, cover }: {
   }));
 
   if (gone) return <View style={styles.screen} />;
+  const tags = routes.map(route => {
+    const line = route.boarding.route;
+    const count = vehicles.filter(vehicle => vehicle.route.key === route.key).length;
+    return (
+      <Pressable
+        key={route.key}
+        accessibilityRole="button"
+        accessibilityLabel={t('mapRouteVehiclesCount', { bus: line.shortName, count })}
+        accessibilityHint={t('mapCenterRouteVehicles', { bus: line.shortName })}
+        hitSlop={TAG_REACH}
+        onPress={() => showRoute(route)}
+        testID={`route-tag-${line.shortName}`}
+        style={({ pressed }) => [styles.tag, { backgroundColor: routeColor(line, colors, trip) }, pressed && styles.tagPressed]}>
+        {isPlainBus(line) ? null : <MaterialCommunityIcons name={transitModeIcon(line)} size={16} color={colors.bg} />}
+        <Text style={styles.tagText} maxFontSizeMultiplier={1.3}>{line.shortName}</Text>
+      </Pressable>
+    );
+  });
   const TripMap = scene ? TripScene : StreetMap;
   return (
     <View style={styles.screen}>
@@ -336,7 +408,7 @@ export function TripMapPane({ trip, isActive, suspended = false, cover }: {
           isActive={isActive}
           colors={colors}
           themeMode={themeMode}
-          insets={{ top: spare + headerBottom, bottom: cover?.lowered && !scene ? cover.least : covered }}
+          insets={openInsets(cover?.lowered ?? false)}
           focus={focus}
           onReady={() => {
             setReadyMap(mapKind);
@@ -344,7 +416,7 @@ export function TripMapPane({ trip, isActive, suspended = false, cover }: {
           }}
           onExplore={() => setStrayed(true)}
           onPressStop={pressStop}
-          onPressVehicle={key => setOpenVehicleKey(shownKey => (shownKey === key ? null : key))}
+          onPressVehicle={pressVehicle}
           onPressMap={() => setOpenVehicleKey(null)}
         />
       </Animated.View>
@@ -402,29 +474,9 @@ export function TripMapPane({ trip, isActive, suspended = false, cover }: {
 
       <TripHeader sky={scene ? sky : colors.bg} ink={scene ? ink : colors.text} top={insets.top} actions={<TtcStatusButton large />}>
         <Animated.View style={[styles.tags, tagsFade]} pointerEvents="box-none">
-          {routes.map(route => {
-            const line = route.boarding.route;
-            const count = vehicles.filter(vehicle => vehicle.route.key === route.key).length;
-            const idle = count === 0;
-            return (
-              <Pressable
-                key={route.key}
-                accessibilityRole="button"
-                accessibilityLabel={t('mapRouteVehiclesCount', { bus: line.shortName, count })}
-                accessibilityHint={idle ? undefined : t('mapCenterRouteVehicles', { bus: line.shortName })}
-                accessibilityState={{ disabled: idle }}
-                disabled={idle}
-                onPress={() => showRoute(route.key)}
-                style={({ pressed }) => [styles.tag, pressed && { backgroundColor: colors.surfaceHigh }]}>
-                {/* Without buses only the colours step back: a see-through tag could not be read over the map. */}
-                <View style={[styles.tagRoute, { backgroundColor: routeColor(line, colors, trip) }, idle && styles.tagIdle]}>
-                  <Text style={styles.tagRouteText} maxFontSizeMultiplier={1.3}>{line.shortName}</Text>
-                </View>
-                <MaterialCommunityIcons name={transitModeIcon(line)} size={16} color={idle ? colors.textFaint : colors.textDim} />
-                <Text style={[styles.tagCount, idle && { color: colors.textFaint }]} maxFontSizeMultiplier={1.3}>{count}</Text>
-              </Pressable>
-            );
-          })}
+          {routes.length > TAGS_IN_VIEW
+            ? <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={styles.tagRow}>{tags}</ScrollView>
+            : tags}
         </Animated.View>
       </TripHeader>
     </View>
@@ -479,15 +531,14 @@ const getStyles = createThemedStyles((C: AppColors) => {
     },
     messageText: { color: C.text, fontSize: 13, lineHeight: 18, fontWeight: '600' },
     tags: { flexDirection: 'row', flexWrap: 'wrap', gap: 8 },
+    tagRow: { gap: 8, paddingRight: 16, paddingBottom: 8 },
     tag: {
-      height: 34, paddingLeft: 5, paddingRight: 11, borderRadius: 17,
-      flexDirection: 'row', alignItems: 'center', gap: 5,
-      backgroundColor: C.surface, ...raised, boxShadow: '0px 2px 8px rgba(30, 20, 10, 0.2)',
+      minWidth: 54, height: 34, paddingHorizontal: 11, borderRadius: 17, borderWidth: 2, borderColor: C.surface,
+      flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 5,
+      boxShadow: '0px 2px 8px rgba(30, 20, 10, 0.2)',
     },
-    tagRoute: { minWidth: 34, height: 24, paddingHorizontal: 7, borderRadius: 12, alignItems: 'center', justifyContent: 'center' },
-    tagRouteText: { color: C.bg, fontSize: 14, lineHeight: 18, fontWeight: '800' },
-    tagIdle: { opacity: 0.45 },
-    tagCount: { color: C.text, fontSize: 14, lineHeight: 18, fontWeight: '800' },
+    tagPressed: { opacity: 0.75 },
+    tagText: { color: C.bg, fontSize: 15, lineHeight: 20, fontWeight: '800', fontVariant: ['tabular-nums'] },
     notLoading: {
       position: 'absolute', left: 24, right: 24, top: '28%', padding: 18, borderRadius: 22, alignItems: 'center',
       backgroundColor: alpha(C.surface, 'F0'), borderWidth: 1, borderColor: C.border,

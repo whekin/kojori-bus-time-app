@@ -56,7 +56,7 @@ export const HILLSIDE: Record<AppResolvedThemeMode, AppColorTokens> = {
     text: '#143F38',
     textDim: '#46645C',
     textFaint: '#5F766D',
-    primary: '#CF4325',
+    primary: '#C63E21',
     route380: '#0D5C50',
     route316: '#B8432A',
     live: '#0D7A66',

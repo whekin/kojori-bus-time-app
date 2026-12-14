@@ -2,6 +2,7 @@ import type { SchedulePeriod } from "@/services/ttc";
 import { localizedStopName, type OwnStopNames } from "@/i18n/stop-names";
 import { translate } from "@/i18n/translations";
 import type { ResolvedLanguage } from "@/i18n/languages";
+import { patternLabel } from "./kojori";
 import {
   boardingKey,
   favoriteTitle,
@@ -76,11 +77,7 @@ export function buildFavoritesWidget(
       [
         ...new Set(
           favorite.boardings.map((b) =>
-            b.pattern.headsign === "Kojori"
-              ? translate(language, "cityKojori")
-              : b.pattern.headsign === "Tbilisi"
-                ? translate(language, "cityTbilisi")
-                : b.pattern.headsign,
+            patternLabel(b, (key) => translate(language, key)),
           ),
         ),
       ].join(" / ") ||

@@ -13,6 +13,8 @@ export type ScenePoint = { x: number; y: number };
 
 export const SCENE_SIZE = { width: world.width, height: world.height };
 const SIN = Math.sin(world.pitch);
+/** How much shorter the picture shows flat ground from north to south. */
+export const SQUEEZE = SIN;
 const COS = Math.cos(world.pitch);
 
 /** Heights come as steps from one cell to the next, a byte each. */

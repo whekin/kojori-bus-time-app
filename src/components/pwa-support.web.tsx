@@ -108,12 +108,12 @@ export function PwaInstallCard() {
           onPress={canPrompt ? install : () => setExpanded(value => !value)}
           style={styles.main}>
           <MaterialCommunityIcons name="cellphone-arrow-down" size={18} color={colors.primary} />
-          <Text style={[styles.title, { color: colors.text }]} numberOfLines={1}>
+          <Text style={[styles.title, { color: colors.text }]} numberOfLines={2}>
             {t('pwaInstallTitle')}
           </Text>
           {canPrompt ? (
             <View style={[styles.installButton, { backgroundColor: colors.primary }]}>
-              <Text style={styles.installText}>{t('pwaInstallAction')}</Text>
+              <Text style={[styles.installText, { color: colors.bg }]}>{t('pwaInstallAction')}</Text>
             </View>
           ) : (
             <MaterialCommunityIcons
@@ -151,11 +151,11 @@ const styles = StyleSheet.create({
   },
   row: { flexDirection: 'row', alignItems: 'center', minHeight: 44 },
   main: { flex: 1, minWidth: 0, flexDirection: 'row', alignItems: 'center', gap: Spacing.two },
-  title: { flexShrink: 1, fontSize: 14, fontWeight: '700' },
+  title: { flexShrink: 1, fontSize: 14, lineHeight: 18, fontWeight: '700', paddingVertical: 4 },
   details: { gap: 4, paddingRight: Spacing.two, paddingBottom: Spacing.three },
   body: { fontSize: 13, lineHeight: 19 },
   note: { fontSize: 12, lineHeight: 17 },
   installButton: { marginLeft: 'auto', paddingHorizontal: 12, paddingVertical: 5, borderRadius: 999 },
-  installText: { color: '#FFFFFF', fontSize: 12, fontWeight: '800' },
+  installText: { fontSize: 12, fontWeight: '800' },
   close: { width: 36, height: 36, alignItems: 'center', justifyContent: 'center' },
 });

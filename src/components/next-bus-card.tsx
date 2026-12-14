@@ -12,9 +12,10 @@ import { useAppColors } from '@/hooks/use-app-colors';
 import { useCountdown } from '@/hooks/use-countdown';
 import { useI18n } from '@/hooks/use-i18n';
 import { capitalize } from '@/i18n/capitalize';
-import type { ApproachingVehicle, Favorite } from '@/transit/model';
+import { KOJORI_TIMETABLE_START, tripStopId, type ApproachingVehicle, type Favorite } from '@/transit/model';
 import type { PassedEarlyCard } from '@/transit/passed-early';
-import { canCompare, clockLabel, nextBusStatus, type RiderDeparture } from '@/transit/rider-departure';
+import { canCompare, clockLabel, isApproximate, nextBusStatus, type RiderDeparture } from '@/transit/rider-departure';
+import { RetryButton } from '@/components/retry-button';
 import { RouteTag } from '@/transit/ui';
 import { createThemedStyles } from '@/utils/themed-styles';
 
@@ -38,13 +39,17 @@ export type NextBusCardProps = {
   start: { waitingVehicleId: string | null } | null;
   /** The trip should have left its first stop, yet TTC neither times nor places the bus. */
   unseen: boolean;
+  /** Set when there is no bus to show because nobody could be asked, not because there is none. */
+  onRetry?: () => Promise<unknown>;
+  /** How far down the card both of its times end. */
+  onAnswer?: (bottom: number) => void;
 };
 
 /**
  * The next bus. A bus somebody sees is counted down in large type with the clock beside
  * it; one that is only planned shows the clock in large type, with the time left beside it.
  */
-export function NextBusCard({ dep, trip, isLoading, news, approach, passed, start, unseen }: NextBusCardProps) {
+export function NextBusCard({ dep, trip, isLoading, news, approach, passed, start, unseen, onRetry, onAnswer }: NextBusCardProps) {
   const colors = useAppColors();
   const styles = getStyles(colors);
   const { t, formatCount, localizedStopName } = useI18n();
@@ -59,11 +64,14 @@ export function NextBusCard({ dep, trip, isLoading, news, approach, passed, star
   const gone = passed.map(card => <PassedEarlyNotice key={card.id} card={card} />);
   if (!dep) {
     return (
-      <View style={styles.card}>
+      <View style={styles.card} onLayout={({ nativeEvent }) => onAnswer?.(nativeEvent.layout.height)}>
         {gone}
-        {isLoading
-          ? <ActivityIndicator color={colors.textDim} style={styles.waiting} />
-          : <Text style={styles.empty}>{t('homeNoDepartures')}</Text>}
+        {isLoading ? <ActivityIndicator color={colors.textDim} style={styles.waiting} /> : (
+          <View style={styles.emptyBlock}>
+            <Text style={styles.empty}>{t(onRetry ? 'homeTimesUnknown' : 'homeNoDepartures')}</Text>
+            {onRetry ? <RetryButton onRetry={onRetry} /> : null}
+          </View>
+        )}
       </View>
     );
   }
@@ -78,7 +86,7 @@ export function NextBusCard({ dep, trip, isLoading, news, approach, passed, star
     live: () => t(dep.basis === 'ours_live' ? 'homeSourceOurLive' : 'homeSourceTtcLive'),
     waiting: () => t('homeBusAtStart'),
     usual: () => t('homeUsualTime'),
-    'first-stop': () => t('homeFirstStop'),
+    'first-stop': () => t(tripStopId(trip) === KOJORI_TIMETABLE_START ? 'homeTimetableStart' : 'homeFirstStop'),
     'no-live-data': () => t('homeNoLiveData'),
     timetable: () => t('homeSourceTimetable'),
   }[status.kind]());
@@ -87,10 +95,8 @@ export function NextBusCard({ dep, trip, isLoading, news, approach, passed, star
   const parts = dep.live ? countdownParts(dep) : [[clock, ''] as const];
   const size = parts ? figureSize(parts) : 0;
   const anyMinute = capitalize(t('homeDueNow'));
-  // "≈" only qualifies a single value the timetable promises, never "any minute", a range or the first stop.
   const left = shortCountdown(dep);
-  const unsure = dep.basis === 'timetable' && !start && dep.phase === 'upcoming' && dep.minsUntil >= 1 && !dep.toTime;
-  const proof = dep.live ? clock : unsure ? t('homeApproxIn', { countdown: left }) : capitalize(left);
+  const proof = dep.live ? clock : isApproximate(dep, start != null) ? t('homeApproxIn', { countdown: left }) : capitalize(left);
   const planned = dep.driftMinutes ? dep.scheduledTime : null;
   const offTimetable = dep.basis === 'timetable'
     ? null
@@ -134,7 +140,9 @@ export function NextBusCard({ dep, trip, isLoading, news, approach, passed, star
         </View>
       </View>
 
-      <View style={[styles.answer, stacked && styles.stacked]}>
+      <View
+        style={[styles.answer, stacked && styles.stacked]}
+        onLayout={({ nativeEvent: { layout } }) => onAnswer?.(layout.y + layout.height)}>
         <Text
           accessibilityLabel={dep.live ? spokenCountdown(dep) : clock}
           style={parts
@@ -186,7 +194,8 @@ const getStyles = createThemedStyles((C: AppColors) => StyleSheet.create({
     backgroundColor: C.surface, borderWidth: 1, borderColor: C.border,
   },
   waiting: { minHeight: 110 },
-  empty: { color: C.textDim, fontSize: 15, lineHeight: 21, fontWeight: '600', textAlign: 'center', paddingVertical: 24 },
+  empty: { color: C.textDim, fontSize: 15, lineHeight: 21, fontWeight: '600', textAlign: 'center' },
+  emptyBlock: { alignItems: 'center', gap: 14, paddingVertical: 24 },
   head: { flexDirection: 'row', alignItems: 'center', gap: 12 },
   headCopy: { flex: 1, minWidth: 0 },
   title: { color: C.text, fontSize: 16, lineHeight: 21, fontWeight: '800' },
