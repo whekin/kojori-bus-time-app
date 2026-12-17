@@ -8,6 +8,12 @@ import { propScene } from './props.js';
 THREE.ColorManagement.enabled = false;
 const SS = 2; let r, size = '';
 const draw = (b, w, h) => { const c = new OffscreenCanvas(w, h), g = c.getContext('2d'); g.imageSmoothingQuality = 'high'; r.setClearColor(0, 0); r.clear(); r.render(b.scene, b.camera); g.drawImage(r.domElement, 0, 0, w, h); return c; };
+/**
+ * A graphics card that runs out of memory or restarts loses the context without an error, and everything drawn after is empty.
+ * So after drawing it is asked for a pixel it must know.
+ */
+const alive = () => { const gl = r.getContext(), p = new Uint8Array(4); r.setClearColor(0xffffff, 1); r.clear(); gl.readPixels(0, 0, 1, 1, gl.RGBA, gl.UNSIGNED_BYTE, p); return p[0] === 255 && p[3] === 255 && !gl.isContextLost(); };
+const check = () => { if (!alive()) throw new Error('The graphics card stopped answering (WebGL context lost), so what was drawn last is empty. Free some memory and run it again.'); };
 const png = async c => { const b = new Uint8Array(await (await c.convertToBlob({ type: 'image/png' })).arrayBuffer()); let s = ''; for (let i = 0; i < b.length; i += 32768) s += String.fromCharCode(...b.subarray(i, i + 32768)); return btoa(s); };
 /** Draws how high the ground is above the sea instead of colours, roughened so that snow ends in patches and not along a ruler. */
 const HIGH = { from: 300, span: 1200 };
@@ -28,12 +34,13 @@ const render = async (chunk, look, px, heights) => {
   b.scene.traverse(o => { if ((o.isMesh || o.isSprite) && !o.userData.front) o.visible = false; }); const front = draw(b, w, h);
   const trees = b.trees; let high;
   if (heights) { b.scene.traverse(o => { if (o.isMesh || o.isSprite) o.visible = !o.isSprite && !o.material.transparent; }); b.scene.overrideMaterial = altitude; high = draw(b, w, h); b.scene.overrideMaterial = null; }
+  check();
   b.scene.traverse(o => { o.geometry?.dispose(); for (const m of [o.material ?? []].flat()) { m.map?.dispose(); m.emissiveMap?.dispose(); m.dispose(); } o.shadow?.map?.dispose(); o.dispose?.(); }); return { full, front, high, tris, trees };
 };
-/** How much snow lies on each pixel when it starts at `line` metres: from 0 to 1 over some ninety metres. */
+/** How much snow lies on each pixel when it starts at `line` metres: from 0 to 1 over some forty metres, so that it ends in patches with an edge and not in a haze. */
 const snowAlong = (high, line) => {
   const d = high.getContext('2d').getImageData(0, 0, high.width, high.height).data, share = new Float32Array(d.length / 4); let low = 1, top = 0;
-  for (let i = 0; i < share.length; i++) { if (!d[i * 4 + 3]) continue; const t = Math.min(Math.max((HIGH.from + d[i * 4] / 255 * HIGH.span - line) / 90 + .5, 0), 1), v = t * t * (3 - 2 * t); share[i] = v; if (v < low) low = v; if (v > top) top = v; }
+  for (let i = 0; i < share.length; i++) { if (!d[i * 4 + 3]) continue; const t = Math.min(Math.max((HIGH.from + d[i * 4] / 255 * HIGH.span - line) / 40 + .5, 0), 1), v = t * t * (3 - 2 * t); share[i] = v; if (v < low) low = v; if (v > top) top = v; }
   return { share, all: low > .99, none: top < .01 };
 };
 /** Two pictures of the same place, one snowed in and one bare, put together by that share. */
@@ -94,6 +101,7 @@ window.bake = async (look, world, keep, lines) => {
   }
   for (let l = small.length - 2; l >= 0; l--) for (const n of names) { const s = small[l + 1][n][0], d = small[l][n]; d[1].drawImage(s, 0, 0, d[0].width, d[0].height); }
   for (let l = small.length - 1; l >= 0; l--) for (let y = 0; y * tile < height * levels[l]; y++) for (let x = 0; x * tile < width * levels[l]; x++) await put(l, x, y, (g, n) => g.drawImage(small[l][n][0], bleed - x * tile, bleed - y * tile));
+  check();
   return above;
 };
 window.world = async () => { const { dem } = await load(); return { PITCH, BASE, LIFT, eggs: Object.values(landmarks.AT).map(([x, y]) => [x, -(y * Math.sin(PITCH) + (dem(x, y) - BASE) * LIFT * Math.cos(PITCH))]) }; };
@@ -103,7 +111,7 @@ window.heights = async (x0, y0, step, nx, ny) => { const { dem } = await load();
 window.prop = async (kind, look, turn, box, px) => {
   const w = Math.round(box.w * px), h = Math.round(box.h * px), K = 3;
   if (!r) { r = new THREE.WebGLRenderer({ antialias: true, alpha: true, preserveDrawingBuffer: true }); r.outputColorSpace = THREE.LinearSRGBColorSpace; r.toneMapping = THREE.NoToneMapping; r.shadowMap.enabled = true; r.shadowMap.type = THREE.PCFShadowMap; }
-  r.shadowMap.autoUpdate = true; r.setSize(w * K, h * K, false); size = ''; return png(draw(propScene(kind, look, turn, box), w, h));
+  r.shadowMap.autoUpdate = true; r.setSize(w * K, h * K, false); size = ''; const c = draw(propScene(kind, look, turn, box), w, h); check(); return png(c);
 };
 window.ready = true;
 </script>

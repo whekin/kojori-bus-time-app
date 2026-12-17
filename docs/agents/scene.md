@@ -9,7 +9,7 @@ A slanted picture of Tbilisi and the hills around it, as far as TTC has stops (M
   - `extent.js` says how much ground is downloaded, modelled and pictured. Change it there only, then fetch, prep and bake again.
   - `scene.js` builds terrain, roads, houses, trees and light for one rectangle. `landmarks.js` holds the handmade places.
   - `bun still.ts name:look:x:v:width[:px per m][:aspect]` renders a picture into `out/` to judge artwork. `bun where.ts x,y` converts map metres to picture coordinates.
-  - `bun bake.ts [day,evening,winter,winternight] [--data-only]` writes tiles to `assets/scene/` (in the app) and `out/map/<set>-<hash>/` (to download), `src/scene/world.json` and `src/scene/tiles.generated.ts`. About ten minutes for `day` or `evening`, most of an hour for a winter. Metro's web server breaks while it runs: restart it after.
+  - `bun bake.ts [day,evening,winter,winternight] [--data-only]` writes tiles to `assets/scene/` (in the app) and `out/map/<set>-<hash>/` (to download), `src/scene/world.json` and `src/scene/tiles.generated.ts`. About seven minutes for `day` or `evening`, half an hour for a winter (M1 Pro; a winter takes a third of a laptop battery). Metro's web server breaks while it runs: restart it after.
   - `props.js` models the live things (bus, minibus and signs); `bun props.ts [day,evening,winter,winternight] [--preview]` renders them into sprite sheets and paints the clouds around the picture (`--clouds-only`): `assets/scene/props/` and `src/scene/props.generated.ts`. Seconds per look, no map bake needed.
 - `src/scene/` — the app side.
   - `projection.ts` places coordinates, stops and buses on the picture and lays route lines over the hills. `tiles.ts` picks tiles and knows where each one is.
@@ -35,6 +35,22 @@ A slanted picture of Tbilisi and the hills around it, as far as TTC has stops (M
 - A winter look has sets of tiles instead of one: `winter-all` (snow everywhere), `winter-bare` (none) and `winter-<height>`, which holds only the tiles that line runs through. `SNOWED_IN` lists the tiles wholly above each line; `setFor` in `tiles.ts` picks the set. One winter with all its heights is about 200 MB, six times a plain look.
 - The app ships only the three coarsest winter levels for `SNOW_INSIDE` (800 m). All other winter tiles are downloaded, along 380 and 316 too.
 - `bun still.ts name:winter@800:…` renders a picture with a snow line.
+
+## How the picture is built
+
+- Heights come from one function, `dem` in `load()` (`scene.js`), and everything stands on it: the ground, houses, trees, and through `world.json` the app's stops and buses. So anything that moves the ground is done there, never in the mesh alone:
+  - the survey has holes over water (single pixels two kilometres deep); `loadDem` fills them before the blur, or each becomes a pit in a lake;
+  - a lake is level (`level` on its polygon: the low end of its shore, measured every 20 m along it; nested outlines of one lake share it), and its shore comes down to that level over the last metres;
+  - `flats` in `landmarks.js` levels the ground under handmade squares.
+- A lake's level is written into the green and blue of the water mask. Where two fills meet the canvas may round a channel one off, which is 16 m: `ground` takes the nearest level that a lake of the chunk really has.
+- The ground is painted on a canvas that goes straight to the graphics card: never read it back (`willReadFrequently`), the upload then takes most of a second a chunk. The masks (water, trees) are read, so they are only a pixel a metre. That canvas is 150 MB on the card, so it is emptied as soon as its texture is disposed: left to the garbage collector they pile up to gigabytes, and the card restarts in the middle of a bake.
+- A graphics card that restarts loses the context without any error, and everything drawn after is an empty picture. `check` in `index.html` asks the card for a pixel after each piece and stops the bake. A bake is heavy on memory: Chrome takes up to 5.5 GB (3 for its graphics process, 2.5 for the page), so close Docker and the like first.
+- In the tree mask what keeps trees out is black with a 1 in the blue channel; plain open ground is black too, and garden trees tell the two apart by it.
+- In the hills the road under a bus route is drawn as a main road whatever its class. `building=roof` and `carport` are roofs on posts. Ground mapped as town with no house on it (`built` on the polygon) is painted as meadow.
+- Woods the map says nothing about are leafy in patches (`patch`, smooth noise that is the same in every chunk). In the winter looks leafy trees are bare (`leafless`; `bare` in a look is a ground colour).
+- Handmade places (`landmarks.js`): statues are cut-outs, flat shapes in a few layers leaning back to face the viewer (`cut`, `limb`, `round`: St George, Mother of Georgia), because the picture never turns. Rock is a height field that hugs the ground (Azeula). Walls follow the mapped outline (Narikala). Church roofs are grey-green, the one colour no house has.
+- Light at night is a `halo`; keep it about the size of the thing it lights, a large one reads as fog.
+- To see where bake time goes, time the parts of `build()` and `render()` in a copy; a chunk takes about a second, half of it building and a quarter drawing. The rest of a bake is AVIF encoding, which already keeps every core busy.
 
 ## Rules
 
