@@ -1,4 +1,4 @@
-import React from 'react';
+import React, { useMemo } from 'react';
 import { View } from 'react-native';
 
 import { useScreenSize } from '@/hooks/use-layout';
@@ -30,7 +30,10 @@ export function StopStill({ trip, height, covered = 0 }: {
   const look = useSceneLook();
   const { width } = useScreenSize();
   const inScene = tripInScene(trip);
-  const routes = sceneRoutes(trip, useTripRoutes(trip, inScene));
+  const tripRoutes = useTripRoutes(trip, inScene);
+  // Placing the stops searches the whole road for each, and new routes would draw every line again.
+  // React Compiler leaves this call alone, as in `TripScene`.
+  const routes = useMemo(() => sceneRoutes(trip, tripRoutes), [trip, tripRoutes]);
   if (!inScene) return null;
   const stopId = tripStopId(trip);
   const stop = tripStops(trip).find(item => item.id === stopId);
