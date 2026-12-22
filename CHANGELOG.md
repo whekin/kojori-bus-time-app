@@ -28,6 +28,7 @@
 
 ### Improved
 - The illustrated map looks more like the real place. Its landmarks are redrawn so that you know them at a glance: the TV tower as a lattice on its two legs with red lamps after dark, Mother of Georgia with her bowl and sword, Narikala's wall along its ridge with all its towers, St George on his column in Liberty Square, the Bridge of Peace, Azeula, the funicular, and churches under grey-green roofs with Sameba's dome in gold. Lakes lie level with clean shores (the Tbilisi Sea, Lisi and Kumisi had pits and dark bands), woods in the hills mix pine and leaf in patches, ground in town with no houses on it is green, and a village road that a bus takes is drawn as a main road. In winter leafy trees stand bare, and the snow ends in patches with an edge instead of a haze.
+- Bridges on the illustrated map are bridges: road and railway bridges, flyovers and the metro where it runs above ground stand on piers with parapets, the road below passes under them, and a route's line runs over the bridge it takes. Zoomed all the way out, the main roads stay in sight instead of fading into the ground. The evening map is less purple: bluer shade and warmer light.
 - When TTC cannot be reached, a small round sign appears next to the trip's name, red when there is no data and amber when it may be old, instead of a banner. Tap it to see what is wrong and to try again.
 - At the first stop of a route the next-bus card goes by the timetable: it says "first stop" instead of "no live data", drops the "≈", and shows "bus at the stop" when TTC sees the bus standing there within 20 minutes of its departure.
 - The next-bus card says "no live data" only when it means something: the bus should already have left the first stop of its route, yet TTC neither times it nor shows it on the way. Before that, nothing is on the road to report, so the card names the TTC timetable as its source instead.
@@ -109,6 +110,7 @@
 
 ### Infra
 - Baking the illustrated map takes a third less time (a day look in seven minutes, a winter in half an hour) and stops with an error when the graphics card loses its context, instead of writing empty tiles.
+- `bun test` reads the map's pictures as files again (`bunfig.toml`): Bun 1.5 took `.avif` for code, and three test files failed.
 - Native builds need a new binary (`runtimeVersion` `kojori-native-9`): favorite-based widget snapshots and iOS App Group storage, and `react-native-maps` is replaced by `@maplibre/maplibre-react-native`, so no Google Maps API key is needed anywhere any more.
 - Upgraded to Expo SDK 58 / React Native 0.88 for official iOS 27 scene lifecycle support, replacing temporary Router and startup patches. The app now requires iOS 16.4+.
 - Updated the palette carousel for Gesture Handler 3 and replaced the removed InteractionManager API with idle task scheduling.

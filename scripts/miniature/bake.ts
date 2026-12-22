@@ -1,7 +1,7 @@
 // Bakes the illustrated world: bun bake.ts [day,evening,winter,winternight] [--data-only]
 //   assets/scene/<look>/<layer>/<level>_<x>_<y>.avif             tiles that ship inside the app
 //   out/map/<look>-<version>/<layer>/<level>_<x>_<y>.avif        all the others; the app downloads them (see docs/agents/scene.md)
-//   src/scene/world.json                                         projection and heights
+//   src/scene/world.json                                         projection, heights and bridge decks
 //   src/scene/front-ink.json                                     where the `front` tiles have anything on them
 //   src/scene/tiles.generated.ts                                 require() table, and which tiles there are to download
 import { createHash } from 'node:crypto';
@@ -59,6 +59,20 @@ const shipped = (key: string) => +key.split('_')[0]! <= INSIDE || bundled.has(ke
 const step = 80, cells = { x0: world.x0 - step, y0: GROUND.south, step, nx: Math.ceil(world.width / step) + 3, ny: Math.ceil((GROUND.north - GROUND.south) / step) + 1 };
 const heights = (await s.call('heights', cells.x0, cells.y0, cells.step, cells.nx, cells.ny)) as number[];
 const toward = (y: number) => Math.round(-(y * Math.sin(PITCH) + (500 - BASE) * LIFT * Math.cos(PITCH)));
+/** Drops the points of a deck where it runs straight and level: none strays more than half a metre across or a third of a metre in height. */
+const thin = (line: number[][]): number[][] => {
+  const keep = new Set([0, line.length - 1]), open: [number, number][] = [[0, line.length - 1]];
+  for (let piece = open.pop(); piece; piece = open.pop()) {
+    const [from, to] = piece, a = line[from]!, b = line[to]!, d = [b[0]! - a[0]!, b[1]! - a[1]!, (b[2]! - a[2]!) * 1.5], square = d[0]! ** 2 + d[1]! ** 2 + d[2]! ** 2; let far = 0.5, at = -1;
+    for (let i = from + 1; i < to; i++) {
+      const p = [line[i]![0]! - a[0]!, line[i]![1]! - a[1]!, (line[i]![2]! - a[2]!) * 1.5], t = square ? Math.min(Math.max((p[0]! * d[0]! + p[1]! * d[1]! + p[2]! * d[2]!) / square, 0), 1) : 0, off = Math.hypot(p[0]! - d[0]! * t, p[1]! - d[1]! * t, p[2]! - d[2]! * t);
+      if (off > far) { far = off; at = i; }
+    }
+    if (at >= 0) { keep.add(at); open.push([from, at], [at, to]); }
+  }
+  return line.filter((_, i) => keep.has(i));
+};
+const decks = ((await s.call('decks')) as { half: number; ends: number; line: number[][] }[]).map(d => [d.half, d.ends, ...thin(d.line).flat()].map(v => Math.round(v * 10) / 10));
 await mkdir(`${app}/src/scene`, { recursive: true });
 await Bun.write(`${app}/src/scene/world.json`, JSON.stringify({
   ...world, origin: ORIGIN, pitch: PITCH, base: BASE, lift: LIFT,
@@ -70,6 +84,8 @@ await Bun.write(`${app}/src/scene/world.json`, JSON.stringify({
     if (i && Math.abs(up) > 127) throw new Error(`The ground is too steep for the height grid at cell ${i}`);
     return i ? up : 0;
   }).buffer).toString('base64'), first: heights[0] },
+  // Bridges, each as half its width, which ends come down to the ground (1 the first, 2 the last), then east, north and metres above the sea for every point of its middle line.
+  decks,
 }));
 
 // --- pictures

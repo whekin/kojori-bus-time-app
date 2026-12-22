@@ -8,6 +8,7 @@ import { BAKED_POLYLINES, BAKED_STOPS } from '../../assets/ttc-baked';
 // Screen helpers pull in React Native, which has no place in a unit test.
 mock.module('@/transit/ui', () => ({ tripAccent: () => '#000' }));
 const { sceneRoutes, sceneStops, tripInScene } = await import('./scene-trip');
+const { toScene } = await import('./projection');
 
 const stop = (id, lat, lon) => ({ id, label: id, lat, lon });
 const boarding = (routeId, patternSuffix, at) => ({ route: { id: routeId }, pattern: { patternSuffix }, stop: at });
@@ -77,5 +78,12 @@ describe('trips on the picture', () => {
     expect(link.length).toBeGreaterThan(4);
     // The bridge ends where TTC's line begins.
     expect(Math.hypot(link.at(-1).x - road.x[0], link.at(-1).y - road.y[0])).toBeLessThan(25);
+    // It starts at the stop, on the ground, and crosses the river on the deck of the bridge, not on the water.
+    expect(Math.hypot(link[0].x - toScene(first.lat, first.lon).x, link[0].y - toScene(first.lat, first.lon).y)).toBeLessThan(1);
+    const river = toScene(41.69678, 44.80832);
+    const i = link.findIndex((to, n) => n > 0 && (link[n - 1].x - river.x) * (to.x - river.x) <= 0 && to.x !== link[n - 1].x);
+    const [from, to] = [link[i - 1], link[i]];
+    const y = from.y + (to.y - from.y) * (river.x - from.x) / (to.x - from.x);
+    expect(river.y - y).toBeGreaterThan(2);
   });
 });

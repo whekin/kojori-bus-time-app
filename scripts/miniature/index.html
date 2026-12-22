@@ -2,7 +2,7 @@
 <script type="importmap">{"imports":{"three":"./node_modules/three/build/three.module.js"}}</script>
 <script type="module">
 import * as THREE from 'three';
-import { build, load, PITCH, BASE, LIFT } from './scene.js';
+import { build, cls, highways, lit, load, rural, PITCH, BASE, LIFT } from './scene.js';
 import { landmarks } from './landmarks.js';
 import { propScene } from './props.js';
 THREE.ColorManagement.enabled = false;
@@ -48,6 +48,13 @@ const blend = (snow, bare, share) => {
   const [c, g] = canvas(snow.width, snow.height), a = snow.getContext('2d').getImageData(0, 0, c.width, c.height), b = bare.getContext('2d').getImageData(0, 0, c.width, c.height).data, d = a.data;
   for (let i = 0; i < share.length; i++) { const k = i * 4, p = d[k + 3] * share[i], q = b[k + 3] * (1 - share[i]), o = p + q; if (o) for (let j = 0; j < 3; j++) d[k + j] = (d[k + j] * p + b[k + j] * q) / o; d[k + 3] = o; }
   g.putImageData(a, 0, 0); return c;
+};
+/** How wide the main roads are drawn at the two furthest levels, in pixels: the widest roads, then the two classes below them. */
+const FAR = [[1.25, .9, .7], [1.6, 1.15, .9]];
+const roadsOver = (g, roads, q, wide, paint) => {
+  g.save(); g.lineJoin = g.lineCap = 'round'; g.strokeStyle = paint;
+  for (let k = roads.length - 1; k >= 0; k--) { g.lineWidth = wide[k]; g.globalAlpha = k === 2 ? .75 : .92; g.beginPath(); for (const r of roads[k]) r.forEach(([x, v], i) => i ? g.lineTo(x * q, v * q) : g.moveTo(x * q, v * q)); g.stroke(); }
+  g.restore();
 };
 /** `look` may name a snow line: `winter@800`. */
 window.shot = async (chunk, name, px) => {
@@ -100,6 +107,8 @@ window.bake = async (look, world, keep, lines) => {
     window.progress((cy * across + cx + 1) / (across * down));
   }
   for (let l = small.length - 2; l >= 0; l--) for (const n of names) { const s = small[l + 1][n][0], d = small[l][n]; d[1].drawImage(s, 0, 0, d[0].width, d[0].height); }
+  // At the two furthest levels a main road is thinner than a pixel, and shrinking washed it out. So there the main roads are drawn again, as lines of the road's own colour: the map without them is fields and roofs with no way through.
+  { const roads = await highways(x0, v0); for (let l = 0; l < Math.min(FAR.length, small.length); l++) for (const [n, from] of [['full', look], ['bare', `${look}bare`]]) if (small[l][n]) roadsOver(small[l][n][1], roads, levels[l], FAR[l], lit(from, 'main')); }
   for (let l = small.length - 1; l >= 0; l--) for (let y = 0; y * tile < height * levels[l]; y++) for (let x = 0; x * tile < width * levels[l]; x++) await put(l, x, y, (g, n) => g.drawImage(small[l][n][0], bleed - x * tile, bleed - y * tile));
   check();
   return above;
@@ -107,6 +116,13 @@ window.bake = async (look, world, keep, lines) => {
 window.world = async () => { const { dem } = await load(); return { PITCH, BASE, LIFT, eggs: Object.values(landmarks.AT).map(([x, y]) => [x, -(y * Math.sin(PITCH) + (dem(x, y) - BASE) * LIFT * Math.cos(PITCH))]) }; };
 /** Ground heights on a grid, for anything the app places by itself. */
 window.heights = async (x0, y0, step, nx, ny) => { const { dem } = await load(); return Array.from({ length: nx * ny }, (_, i) => Math.round(dem(x0 + (i % nx) * step, y0 + Math.floor(i / nx) * step))); };
+/**
+ * The bridge decks a bus or a metro train can run on. The height grid knows only the ground and the water under them, so the app lays its lines on these.
+ * Each is half its width, which of its ends come down to the ground (1 the first, 2 the last), and its middle line as [x, y, metres above the sea].
+ */
+window.decks = async () => (await load()).data.line.filter(o => o.deck && (o.t.railway ? /subway|light_rail/.test(o.t.railway) : cls(o.t)?.[1] !== 'path')).map(({ t, deck: { pts, m, a, b } }) => {
+  const u = rural(...pts[pts.length >> 1]), c = cls(t, u); return { half: (c ? c[0] * (1 + .7 * u) : 5) / 2, ends: (a ? 1 : 0) + (b ? 2 : 0), line: pts.map((p, i) => [p[0], p[1], m[i]]) };
+});
 /** One sprite: a live thing seen from the map's camera. `box` is metres, px is pixels a metre. */
 window.prop = async (kind, look, turn, box, px) => {
   const w = Math.round(box.w * px), h = Math.round(box.h * px), K = 3;

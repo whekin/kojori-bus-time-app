@@ -5,7 +5,8 @@ import { decodeGooglePolyline } from '@/services/ttc';
 
 import { BAKED_POLYLINES, BAKED_STOPS } from '../../assets/ttc-baked';
 import { countryside, ground, kerbside, layRoad, SCENE_SIZE, stopHeadings, toScene } from './projection';
-import { findOnRoad, standOn } from './road';
+import { findOnRoad, pointAlong, standOn } from './road';
+import world from './world.json';
 
 const routes = ['380_toKojori', '316_toKojori', '380_toTbilisi', '316_toTbilisi'];
 const lines = Object.fromEntries(routes.map(key => [key, layRoad(decodeGooglePolyline(BAKED_POLYLINES[key]))]));
@@ -128,6 +129,56 @@ describe('a line laid over the hills', () => {
       expect(road.x[i]).toBeGreaterThanOrEqual(0);
       expect(road.y[i]).toBeLessThan(SCENE_SIZE.height);
     }
+  });
+});
+
+describe('bridges', () => {
+  const SIN = Math.sin(world.pitch);
+  const COS = Math.cos(world.pitch);
+  const coordinate = ([east, north]) => ({ latitude: world.origin.lat + north / world.origin.mPerLat, longitude: world.origin.lon + east / world.origin.mPerLon });
+  /** Where the bake drew a point of a deck. */
+  const drawn = ([east, north, high]) => -(north * SIN + (high - world.base) * world.lift * COS) - world.v0;
+  const onGround = point => toScene(coordinate(point).latitude, coordinate(point).longitude).y;
+  const at = (road, [east, north]) => pointAlong(road, findOnRoad(road, { east, north }, { heading: null, near: null }).metres).y;
+  // The bridge that stands highest over the ground the height grid knows, among those with both ends on the ground.
+  const decks = world.decks
+    .filter(([, ends, ...line]) => ends === 3 && line.length >= 9)
+    .map(([, , ...line]) => Array.from({ length: line.length / 3 }, (_, i) => line.slice(i * 3, i * 3 + 3)))
+    // The ground is surveyed a little beyond the edge of the picture, and so are a few bridges.
+    .filter(points => points.every(point => toScene(coordinate(point).latitude, coordinate(point).longitude)));
+  const middle = deck => deck[deck.length >> 1];
+  const rise = deck => onGround(middle(deck)) - drawn(middle(deck));
+  const deck = decks.reduce((best, next) => (rise(next) > rise(best) ? next : best));
+
+  it('stand well above the ground somewhere', () => {
+    expect(world.decks.length).toBeGreaterThan(100);
+    expect(rise(deck)).toBeGreaterThan(4);
+  });
+
+  it('carry the road that runs along them', () => {
+    const { road } = layRoad(deck.map(coordinate));
+    expect(Math.abs(at(road, middle(deck)) - drawn(middle(deck)))).toBeLessThan(1);
+    // It leaves the ground where the bridge does.
+    expect(Math.abs(road.y[0] - onGround(deck[0]))).toBeLessThan(0.01);
+    expect(Math.abs(road.y.at(-1) - onGround(deck.at(-1)))).toBeLessThan(0.01);
+  });
+
+  it('leave the road that passes under them on the ground', () => {
+    const [east, north] = middle(deck);
+    const [before, after] = [deck[(deck.length >> 1) - 1], deck[(deck.length >> 1) + 1]];
+    const length = Math.hypot(after[0] - before[0], after[1] - before[1]);
+    const across = [(before[1] - after[1]) / length, (after[0] - before[0]) / length];
+    const { road } = layRoad([-60, 60].map(far => coordinate([east + across[0] * far, north + across[1] * far])));
+    // Within what a line loses when points are dropped from it, and far from the deck overhead.
+    expect(Math.abs(at(road, [east, north]) - onGround([east, north]))).toBeLessThan(1);
+  });
+
+  it('take the 380 over the Mtkvari', () => {
+    // The middle of the Baratashvili bridge, which the 380 crosses on its way back to Tbilisi: the deck is a few metres above the water.
+    const river = ground(41.69682, 44.80828);
+    const { road } = lines['380_toTbilisi'];
+    expect(findOnRoad(road, river, { heading: null, near: null }).off).toBeLessThan(15);
+    expect(toScene(41.69682, 44.80828).y - at(road, [river.east, river.north])).toBeGreaterThan(2);
   });
 });
 

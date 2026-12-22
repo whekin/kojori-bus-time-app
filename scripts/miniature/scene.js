@@ -18,6 +18,9 @@ const mix = (a, b, t) => C(a).lerp(C(b), t);
 export const PITCH = 42 * Math.PI / 180, BASE = 420, LIFT = 1.4, LM = 1.5;
 /** 0 in the city, 1 in the hills: houses, roads and trees grow a little where the rider zooms out further. */
 export const rural = (x, y) => (1 - smooth(...HILLS.east, x)) * (1 - smooth(...HILLS.north, y));
+/** The ways that are drawn as roads (steps aside) and as railways. The metro counts where it runs in the open. */
+const ROAD = /^(?:(?:motorway|trunk|primary|secondary|tertiary)(?:_link)?|unclassified|residential|living_street|pedestrian|road|service|footway|path|track|cycleway)$/, RAIL = ['rail', 'narrow_gauge', 'disused', 'subway', 'light_rail'];
+const buried = t => !!t.tunnel && t.tunnel !== 'no';
 
 // Every colour in the picture. All looks share one model; `snow` is the colour of snow on trees and roofs, `party` adds the New Year lights. `tint` dims what is handmade to fit the light.
 export const LOOKS = {
@@ -29,10 +32,10 @@ export const LOOKS = {
     pine: ['#2f7a59', '#3a8a5c', '#479760', '#286c52'], leaf: ['#74ab4d', '#8fbd52', '#5f9c4e', '#a9c653', '#e0b245'], trunk: '#7a4a2c', win: '#9c7a72', winLit: 0,
   },
   evening: {
-    tint: '#b7a3c4', sky: ['#1b2c55', '#e88f74'], haze: '#6d5a86', far: ['#4d4a7c', '#37406f'], sun: '#ffa070', sunI: 1.9, amb: '#8a97e0', ground2: '#6a5a9a', ambI: 2.35,
-    town: '#8f7a8c', grass: '#4c6a6a', meadow: '#56726a', park: '#3f6560', wood: '#3a6260', farm: '#6f7470', rock: '#75687e', paved: '#a08a94', water: '#2b5f86', waterHi: '#f0a27f', bare: '#75707a',
-    main: '#f7d6a6', side: '#c5a48f', path: '#8f8288', edge: '#4d4465', rail: '#5a4e6b',
-    walls: ['#b89aa0', '#a88a98', '#c2a6a6', '#a67f88', '#977289', '#b5a0a8', '#8f8aa0', '#7c8c9a'], roofs: ['#8f4650', '#84404e', '#9c5252', '#7a3f50', '#95585a', '#6d3a4c', '#8a4a52'], odd: ['#3a5c74', '#50607c', '#5c4458'], flat: ['#8d8096', '#80768e', '#777088'],
+    tint: '#a9a6c8', sky: ['#1b2c55', '#e88f74'], haze: '#6d5a86', far: ['#4d4a7c', '#37406f'], sun: '#ffb086', sunI: 1.75, amb: '#84a4e2', ground2: '#506694', ambI: 2.3,
+    town: '#74809a', grass: '#45706a', meadow: '#4e7868', park: '#3a6a5e', wood: '#35625e', farm: '#667a6c', rock: '#6f6c82', paved: '#878c9e', water: '#2a5f8a', waterHi: '#f0a27f', bare: '#6f7078',
+    main: '#f7d6a6', side: '#b9a696', path: '#868890', edge: '#444a68', rail: '#565070',
+    walls: ['#a0a0b2', '#9094ac', '#aaaab6', '#948c9a', '#847f9c', '#a0a4b6', '#8090aa', '#7094a2'], roofs: ['#8c4c4c', '#814646', '#98574e', '#784448', '#925c54', '#6b3f46', '#874f4c'], odd: ['#3a5c74', '#50607c', '#5c4458'], flat: ['#80849c', '#747a94', '#6c748e'],
     pine: ['#1d4a52', '#245558', '#2c5f5a', '#18404c'], leaf: ['#42685a', '#4f755a', '#385f56', '#62795e', '#8a7556'], trunk: '#4a3440', win: '#3a3350', winLit: .56,
   },
 };
@@ -135,6 +138,61 @@ export async function load() {
     // Where the buses run, as a grid of the pieces of their lines, to find the roads under them.
     const bus = new Map(); for (const k in routes) { const l = routes[k].line; for (let i = 1; i < l.length; i++) { const key = `${Math.floor((l[i][0] + l[i - 1][0]) / 100)},${Math.floor((l[i][1] + l[i - 1][1]) / 100)}`; (bus.get(key) ?? bus.set(key, []).get(key)).push([l[i - 1], l[i]]); } }
     const onBus = (x, y) => { for (let i = -1; i < 2; i++) for (let j = -1; j < 2; j++) for (const [a, b] of bus.get(`${Math.floor(x / 50) + i},${Math.floor(y / 50) + j}`) ?? []) { const t = clamp(((x - a[0]) * (b[0] - a[0]) + (y - a[1]) * (b[1] - a[1])) / ((b[0] - a[0]) ** 2 + (b[1] - a[1]) ** 2 || 1), 0, 1); if (Math.hypot(x - lerp(a[0], b[0], t), y - lerp(a[1], b[1], t)) < 10) return true; } return false; };
+    // Bridges. A way that is one gets a deck of its own (`deck`) when the whole bridge is long enough; a handmade bridge keeps its ways for itself.
+    // `air` marks every way that is up on a deck and so is not painted on the ground.
+    {
+      const foot = o => /^(?:footway|path|cycleway|pedestrian)$/.test(o.t.highway ?? ''), tips = o => [o.r[0][0], o.r[0].at(-1)], key = p => p[0] + ',' + p[1];
+      /** Points along a line, `step` apart at most, and how far along each is. */
+      const walk = (r, step) => { const pts = [r[0]], at = [0]; for (let i = 1; i < r.length; i++) { const a = r[i - 1], b = r[i], l = Math.hypot(b[0] - a[0], b[1] - a[1]), n = Math.max(1, Math.ceil(l / step)); for (let j = 1; j <= n; j++) { pts.push([lerp(a[0], b[0], j / n), lerp(a[1], b[1], j / n)]); at.push(at.at(-1) + l / n); } } return { pts, at }; };
+      const off = (p, r) => { let d = 1e9; for (let n = 1; n < r.length; n++) { const a = r[n - 1], b = r[n], t = clamp(((p[0] - a[0]) * (b[0] - a[0]) + (p[1] - a[1]) * (b[1] - a[1])) / ((b[0] - a[0]) ** 2 + (b[1] - a[1]) ** 2 || 1), 0, 1); d = Math.min(d, Math.hypot(p[0] - lerp(a[0], b[0], t), p[1] - lerp(a[1], b[1], t))); } return d; };
+      /** Does most of one way run within `d` metres of another? */
+      const along = (o, u, d) => { if (o.b[0] > u.b[2] + d || o.b[2] < u.b[0] - d || o.b[1] > u.b[3] + d || o.b[3] < u.b[1] - d) return false; const { pts } = walk(o.r[0], 8); return pts.filter(p => off(p, u.r[0]) < d).length >= pts.length * .6; };
+      let spans = data.line.filter(o => o.r.length === 1 && o.t.bridge && o.t.bridge !== 'no' && (ROAD.test(o.t.highway ?? '') || RAIL.includes(o.t.railway)) && !landmarks.spans.some(([x, y, d]) => o.r[0].some(p => Math.hypot(p[0] - x, p[1] - y) < d)));
+      // A footway along a road bridge is its pavement: it is part of that deck and has none of its own.
+      const drive = spans.filter(o => o.t.highway && !foot(o)), paves = new Map(); for (const o of spans) if (foot(o)) { const u = drive.find(u => along(o, u, 14)); if (u) paves.set(o, u); }
+      spans = spans.filter(o => !paves.has(o));
+      // A bridge is often mapped in pieces: pieces that share an end are one bridge, and only the outer ends of it come down to the ground.
+      const ends = new Map(); spans.forEach((o, i) => { for (const p of tips(o)) (ends.get(key(p)) ?? ends.set(key(p), []).get(key(p))).push(i); });
+      const of = spans.map((_, i) => i), find = i => of[i] === i ? i : (of[i] = find(of[i])); for (const list of ends.values()) for (const i of list) of[find(i)] = find(list[0]);
+      // Bridges side by side (the two carriageways, the railway next to the road) go together: what one of them has to clear, they all clear.
+      const pack = spans.map((_, i) => find(i)), top = i => pack[i] === i ? i : (pack[i] = top(pack[i])); for (let i = 0; i < spans.length; i++) for (let j = i + 1; j < spans.length; j++) if (top(i) !== top(j) && (along(spans[i], spans[j], 30) || along(spans[j], spans[i], 30))) pack[top(i)] = top(j);
+      // One that passes over a road or a railway is a flyover and has to clear it; over water the banks are high enough. What lies on the ground is in a grid of its boxes.
+      const under = new Map(), size = 250, cellsOf = (b, f) => { for (let i = Math.floor(b[0] / size); i <= Math.floor(b[2] / size); i++) for (let j = Math.floor(b[1] / size); j <= Math.floor(b[3] / size); j++) f(i * 65536 + j); };
+      for (const o of data.line) if ((ROAD.test(o.t.highway ?? '') || RAIL.includes(o.t.railway) || o.t.railway === 'tram') && !o.t.bridge && !buried(o.t)) cellsOf(o.b, k => (under.get(k) ?? under.set(k, []).get(k)).push(o));
+      const side = (p, q, r) => (q[0] - p[0]) * (r[1] - p[1]) - (q[1] - p[1]) * (r[0] - p[0]), cross = (a, b, c, d) => side(a, b, c) * side(a, b, d) < 0 && side(c, d, a) * side(c, d, b) < 0;
+      const meet = (r, q) => { for (let m = 1; m < q.length; m++) for (let n = 1; n < r.length; n++) if (cross(r[n - 1], r[n], q[m - 1], q[m])) return true; return false; };
+      const over = o => { const seen = new Set(); let hit = false; cellsOf(o.b, k => { for (const u of under.get(k) ?? []) { if (hit || seen.has(u)) continue; seen.add(u); if (u.b[0] > o.b[2] || u.b[2] < o.b[0] || u.b[1] > o.b[3] || u.b[3] < o.b[1]) continue; hit = u.r.some(q => meet(o.r[0], q)); } }); return hit; };
+      // The level the map gives a bridge says little by itself (a bridge with a walkway under the road is on the second), so it counts only where the bridge passes over another bridge.
+      const rank = o => +o.t.layer || 1, above = o => spans.some(u => rank(u) < rank(o) && u.b[0] < o.b[2] && u.b[2] > o.b[0] && u.b[1] < o.b[3] && u.b[3] > o.b[1] && meet(o.r[0], u.r[0]));
+      const high = new Map(); spans.forEach((o, i) => { const n = above(o) ? rank(o) : over(o) ? 1 : 0; if (n) high.set(top(i), Math.max(high.get(top(i)) ?? 1, n)); });
+      // A river bed lies lower than the survey says (`ground` in build sinks it), and a bridge that ends in one, where the river is covered, comes down to that.
+      const beds = new Map(); for (const o of data.area) if ((o.t.natural === 'water' || o.t.waterway === 'riverbank') && o.level === undefined && Math.abs(areaOf(o.r[0])) > 400) cellsOf(o.b, k => (beds.get(k) ?? beds.set(k, []).get(k)).push(o));
+      const floor = (x, y) => dem(x, y) - ((beds.get(Math.floor(x / size) * 65536 + Math.floor(y / size)) ?? []).some(o => [...o.r, ...o.h].filter(r => inside([x, y], r)).length % 2) ? 5 / LIFT : 0);
+      const whole = new Map(); spans.forEach((o, i) => { const w = whole.get(find(i)) ?? whole.set(find(i), { length: 0, free: [], all: [] }).get(find(i)); w.length += walk(o.r[0], 1e9).at.at(-1); for (const p of tips(o)) { const h = floor(...p); w.all.push(h); if (ends.get(key(p)).length === 1) w.free.push([p, h]); } });
+      // Where pieces meet, in the middle of the bridge, the ground is far below or is water, so the deck is as high there as its outer ends say: the nearer one counts more.
+      const joint = (w, p) => { if (!w.free.length) return w.all.reduce((a, b) => a + b, 0) / w.all.length; let s = 0, n = 0; for (const [q, h] of w.free) { const k = 1 / Math.max(Math.hypot(p[0] - q[0], p[1] - q[1]), 1); s += h * k; n += k; } return s / n; };
+      // How far along the bridge each end of a piece is from an end on the ground. The deck climbs from there, and a short first piece is only the start of the climb.
+      const reach = new Map([...ends].map(([k, list]) => [k, list.length === 1 ? 0 : 1e9])), long = new Map(spans.map(o => [o, walk(o.r[0], 1e9).at.at(-1)]));
+      for (let go = true; go;) { go = false; for (const o of spans) { const [p, q] = tips(o).map(key); for (const [u, v] of [[p, q], [q, p]]) if (reach.get(v) + long.get(o) < reach.get(u) - 1e-6) { reach.set(u, reach.get(v) + long.get(o)); go = true; } } }
+      spans.forEach((o, i) => {
+        const w = whole.get(find(i)); if (w.length < 14) return;
+        // Metres above the sea along the deck: a straight line between the ends with a slight arch, or what it takes to clear the ground, four metres a level. A short bridge cannot climb that much: what it crosses lies in a cutting the survey does not show, and the road over it is level.
+        const layer = high.get(top(i)), clear = layer ? Math.min(4 + 3.2 * (layer - 1), Math.max(1.2, w.length * .06)) : 1.2, [a, b] = tips(o).map(p => ends.get(key(p)).length === 1), [ha, hb] = tips(o).map((p, n) => (n ? b : a) ? floor(...p) : joint(w, p));
+        const { pts, at } = walk(o.r[0], 5), L = at.at(-1), ramp = Math.min(w.length * .4, clear > 1.5 ? 32 : 8), [da, db] = tips(o).map(p => reach.get(key(p))), k = pts.map((_, n) => smooth(0, ramp, Math.min(da + at[n], db + L - at[n])));
+        // The ground to clear is the surveyed one: the bed of a river counts only where the bridge starts from it.
+        o.air = true; o.deck = { pts, at, a, b, k, m: pts.map((p, n) => Math.max(lerp(ha, hb, at[n] / L) + 1.2 * k[n], lerp(floor(...p), dem(...p), smooth(0, .3, k[n])) + clear * k[n]) + .25) };
+      });
+      // Side by side they are one bridge to the eye, and the two carriageways of a road overlap: where decks run together each is as high as the higher of them, but still comes down to the ground at its own ends.
+      // Not when the other is much higher: then the road lies across a slope, and each carriageway keeps to its own ground as the painted road does.
+      const own = new Map(spans.filter(o => o.deck).map(o => [o, o.deck.m]));
+      spans.forEach((o, i) => { if (!o.deck) return; const mates = spans.filter((u, j) => u.deck && top(j) === top(i) && find(j) !== find(i) && u.b[0] < o.b[2] + 30 && u.b[2] > o.b[0] - 30 && u.b[1] < o.b[3] + 30 && u.b[3] > o.b[1] - 30);
+        if (mates.length) o.deck = { ...o.deck, m: o.deck.pts.map((p, n) => { const mine = own.get(o)[n]; let h = mine; for (const u of mates) { const [d, e] = beside(u.deck.pts, own.get(u), p); h = Math.max(h, mine + (e - mine) * o.deck.k[n] * (1 - smooth(15, 30, d)) * (1 - smooth(1, 2.5, e - mine))); } return h; }) }; });
+      // What is left of steps along a deck (the edge of a river under it, the place where a neighbour stops lifting it) is smoothed away; the ends stay where they are.
+      for (const o of spans) if (o.deck) { const m = o.deck.m; for (let pass = 0; pass < 2; pass++) { const was = [...m]; for (let n = 1; n < m.length - 1; n++) m[n] = (was[n - 1] + 2 * was[n] + was[n + 1]) / 4; } }
+      for (const [o, u] of paves) if (u.deck) o.air = true;
+      // The outline of a bridge is mapped too, as paving: under a deck it would lie on the water.
+      const decks = spans.filter(o => o.deck); for (const o of data.area) if (o.t.man_made === 'bridge') o.decked = decks.some(u => u.b[0] < o.b[2] && u.b[2] > o.b[0] && u.b[1] < o.b[3] && u.b[3] > o.b[1] && u.deck.pts.some(p => inside(p, o.r[0])));
+    }
     return { dem, data, routes, onBus };
   })();
 }
@@ -142,6 +200,9 @@ export async function load() {
 const bbox = r => { let a = [1e9, 1e9, -1e9, -1e9]; for (const [x, y] of r) { a[0] = Math.min(a[0], x); a[1] = Math.min(a[1], y); a[2] = Math.max(a[2], x); a[3] = Math.max(a[3], y); } return a; };
 const areaOf = r => { let s = 0; for (let i = 0; i < r.length - 1; i++) s += r[i][0] * r[i + 1][1] - r[i + 1][0] * r[i][1]; return s / 2; };
 const inside = (p, r) => { let c = false; for (let i = 0, j = r.length - 1; i < r.length; j = i++) if ((r[i][1] > p[1]) !== (r[j][1] > p[1]) && p[0] < (r[j][0] - r[i][0]) * (p[1] - r[i][1]) / (r[j][1] - r[i][1]) + r[i][0]) c = !c; return c; };
+
+/** Where a point is by a line that has a height at each of its points: how far from it, and how high the line is there. */
+const beside = (pts, m, p) => { let d = 1e9, h = 0; for (let j = 1; j < pts.length; j++) { const a = pts[j - 1], b = pts[j], t = clamp(((p[0] - a[0]) * (b[0] - a[0]) + (p[1] - a[1]) * (b[1] - a[1])) / ((b[0] - a[0]) ** 2 + (b[1] - a[1]) ** 2 || 1), 0, 1), e = Math.hypot(p[0] - lerp(a[0], b[0], t), p[1] - lerp(a[1], b[1], t)); if (e < d) { d = e; h = lerp(m[j - 1], m[j], t); } } return [d, h]; };
 
 /** Grows flat-coloured triangles; one mesh per material keeps the whole town in a few draws. */
 export class Soup {
@@ -174,6 +235,29 @@ function windowTextures(look) {
   };
 }
 
+/** Where the sun stands, seen from the middle of what is drawn. */
+export const SUN = [-2460, 3450, 2940];
+/** The colour a paint of a look has on level ground in the picture, with the sun and the sky of that look on it. */
+export const lit = (lookName, paint) => { const L = LOOKS[lookName], up = SUN[1] / Math.hypot(...SUN), c = C(L[paint]), sky = C(L.amb), sun = C(L.sun); return `rgb(${['r', 'g', 'b'].map(k => Math.round(clamp(c[k] * (sky[k] * L.ambI + sun[k] * L.sunI * up) / Math.PI, 0, 1) * 255)).join(', ')})`; };
+
+/**
+ * The main roads as lines on the picture, in metres from its corner at `x0`, `v0`: three lists, the widest roads first.
+ * They are for the furthest zooms, where a road is thinner than a pixel (see `bake` in index.html).
+ */
+export async function highways(x0, v0) {
+  const { data, dem, routes } = await load(), sp = Math.sin(PITCH), cp = Math.cos(PITCH), at = (x, y) => [x - x0, -(y * sp + (dem(x, y) - BASE) * LIFT * cp) - v0];
+  // A line is followed over the hills every 60 m.
+  const lay = r => r.flatMap((p, i) => { if (!i) return [at(...p)]; const a = r[i - 1], n = Math.ceil(Math.hypot(p[0] - a[0], p[1] - a[1]) / 60) || 1; return Array.from({ length: n }, (_, j) => at(lerp(a[0], p[0], (j + 1) / n), lerp(a[1], p[1], (j + 1) / n))); });
+  const out = [[], [], []];
+  for (const o of data.line) { if (buried(o.t)) continue; const k = ['motorway', 'trunk', 'primary'].includes(o.t.highway) ? 0 : o.t.highway === 'secondary' ? 1 : o.t.highway === 'tertiary' ? 2 : -1; if (k >= 0) for (const r of o.r) out[k].push(lay(r)); }
+  // In the hills the road a bus takes counts as a main road, as it does up close.
+  for (const k in routes) { let run = []; for (const p of [...routes[k].line, null]) { if (p && rural(...p) > .05) run.push(p); else { if (run.length > 1) out[2].push(lay(run)); run = []; } } }
+  return out;
+}
+
+/** How a road is drawn: its width in metres and the paint it gets; nothing for one in a tunnel. `u` is how rural the place is, from 0 to 1. */
+export const cls = (t, u = 0) => { if (t.tunnel && t.tunnel !== 'no') return null; const h = (t.highway ?? '').replace('_link', ''); if (['motorway', 'trunk', 'primary'].includes(h)) return [13, 'main']; if (h === 'secondary') return [11, 'main']; if (h === 'tertiary') return [9.5, 'main']; if (h === 'unclassified') return [lerp(6.2, 7.6, u), 'side']; if (['residential', 'living_street', 'pedestrian', 'road'].includes(h)) return [lerp(6.2, 4.6, u), 'side']; if (h === 'service') return [3.4, 'side']; if (['footway', 'path', 'track', 'steps', 'cycleway'].includes(h)) return [1.8, 'path']; return null; };
+
 /**
  * Builds one rectangle of the world.
  * @param chunk { x0, x1, v0, v1 } in picture metres
@@ -205,22 +289,30 @@ export async function build(chunk, lookName = 'day') {
   const cells = (size, pad, f) => { for (let i = Math.floor((B[0] - pad) / size); i * size < B[2] + pad; i++) for (let j = Math.floor((B[1] - pad) / size); j * size < B[3] + pad; j++) f(i, j, at2(i, j, size)); };
   cells(150, 220, (i, j, q) => { g.globalAlpha = .16; g.fillStyle = q() < .5 ? look.park : look.farm; g.beginPath(); g.ellipse((i + q()) * 150, (j + q()) * 150, 40 + q() * 160, 25 + q() * 90, q() * 3, 0, 7); g.fill(); }); g.globalAlpha = 1;
   const mid = o => { const b = bbox(o.r[0]); return [(b[0] + b[2]) / 2, (b[1] + b[3]) / 2]; };
-  const kind = o => { const t = o.t; if (t.natural === 'water' || t.waterway === 'riverbank') return 9; if (t.leisure === 'pitch') return Math.abs(areaOf(o.r[0])) > 2500 ? 10 : 7; if (t.landuse === 'railway' || t.landuse === 'brownfield') return 8; if (t.landuse === 'garages' || t.landuse === 'military' || t.landuse === 'religious') return 1; if (t.landuse === 'residential' || t.landuse === 'commercial' && rural(...mid(o)) < .5 || t.landuse === 'retail' || t.landuse === 'construction' || t.landuse === 'education' || t.landuse === 'industrial' || t.landuse === 'institutional') return 1; if (t.leisure === 'park' || t.leisure === 'garden' || t.landuse === 'grass' || t.landuse === 'greenery' || t.landuse === 'flowerbed' || t.landuse === 'cemetery' || t.landuse === 'recreation_ground') return 3; if (t.natural === 'wood' || t.landuse === 'forest') return 4; if (t.natural === 'scrub' || t.natural === 'heath') return 5; if (t.landuse === 'farmland' || t.landuse === 'orchard' || t.landuse === 'allotments' || t.landuse === 'vineyard' || t.landuse === 'farmyard') return 2; if (t.landuse === 'quarry' || t.landuse === 'landfill' || t.natural === 'bare_rock' || t.natural === 'scree' || t.natural === 'sand') return 6; if (t.highway === 'pedestrian' || t.amenity === 'parking' || ['apron', 'runway', 'taxiway', 'helipad'].includes(t.aeroway) || t.man_made === 'bridge') return 7; return 0; };
+  const kind = o => { const t = o.t; if (t.natural === 'water' || t.waterway === 'riverbank') return 9; if (t.leisure === 'pitch') return Math.abs(areaOf(o.r[0])) > 2500 ? 10 : 7; if (t.landuse === 'railway' || t.landuse === 'brownfield') return 8; if (t.landuse === 'garages' || t.landuse === 'military' || t.landuse === 'religious') return 1; if (t.landuse === 'residential' || t.landuse === 'commercial' && rural(...mid(o)) < .5 || t.landuse === 'retail' || t.landuse === 'construction' || t.landuse === 'education' || t.landuse === 'industrial' || t.landuse === 'institutional') return 1; if (t.leisure === 'park' || t.leisure === 'garden' || t.landuse === 'grass' || t.landuse === 'greenery' || t.landuse === 'flowerbed' || t.landuse === 'cemetery' || t.landuse === 'recreation_ground') return 3; if (t.natural === 'wood' || t.landuse === 'forest') return 4; if (t.natural === 'scrub' || t.natural === 'heath') return 5; if (t.landuse === 'farmland' || t.landuse === 'orchard' || t.landuse === 'allotments' || t.landuse === 'vineyard' || t.landuse === 'farmyard') return 2; if (t.landuse === 'quarry' || t.landuse === 'landfill' || t.natural === 'bare_rock' || t.natural === 'scree' || t.natural === 'sand') return 6; if (t.highway === 'pedestrian' || t.amenity === 'parking' || ['apron', 'runway', 'taxiway', 'helipad'].includes(t.aeroway) || t.man_made === 'bridge' && !o.decked) return 7; return 0; };
   const paint = { 1: look.town, 2: look.farm, 3: look.park, 4: look.wood, 5: look.grass, 6: look.rock, 7: look.paved, 8: look.bare, 9: look.water, 10: mix(look.park, look.grass, .45).getStyle(T.LinearSRGBColorSpace) };
   for (const k of [1, 2, 5, 3, 4, 8, 6, 7, 10, 9]) for (const o of areas) if (kind(o) === k) { fill(g, o, k === 1 ? mix(look.town, look.meadow, Math.max(rural(...mid(o)), .85 * (1 - smooth(.012, .07, o.built ?? 1)))).getStyle(T.LinearSRGBColorSpace) : paint[k]); if (k === 10) { g.strokeStyle = look.main; g.globalAlpha = .7; g.lineWidth = 1.6; g.stroke(); g.globalAlpha = 1; } }
   // Airfields: wide strips with a dashed line down the middle.
   const strips = lines.filter(o => o.t.aeroway === 'runway' || o.t.aeroway === 'taxiway').sort((a, b) => (a.t.aeroway === 'runway') - (b.t.aeroway === 'runway')), asphalt = mix(look.paved, look.rail, .22).getStyle(T.LinearSRGBColorSpace);
   g.lineCap = 'butt'; for (const { r, t } of strips) { const wide = t.aeroway === 'runway' ? 50 : 20; for (const q of r) { g.beginPath(); trace(g, q); g.strokeStyle = asphalt; g.lineWidth = wide; g.stroke(); g.strokeStyle = look.main; g.lineWidth = wide / 22; g.setLineDash([wide * .6, wide * .5]); g.stroke(); g.setLineDash([]); } } g.lineCap = 'round';
+  // Where a bridge leaves the ground its deck starts a hand above it, and the ground shows through: so the road is painted for a few metres more, under the deck.
+  const landing = ({ deck: { pts, at, a, b } }) => { const L = at.at(-1), n = Math.min(10, L * .3) + 5; return [a && pts.filter((_, i) => at[i] <= n), b && pts.filter((_, i) => at[i] >= L - n)].filter(r => r && r.length > 1); };
   // Railways: a dark bed with light sleepers.
-  const rails = lines.filter(o => ['rail', 'narrow_gauge', 'disused'].includes(o.t.railway) && !(o.t.tunnel && o.t.tunnel !== 'no'));
-  g.lineCap = 'butt'; for (const [color, width, dash] of [[look.rail, 3.6, []], [look.paved, 2, [1.5, 3]]]) { g.strokeStyle = color; g.lineWidth = width; g.setLineDash(dash); for (const o of rails) for (const q of o.r) { g.beginPath(); trace(g, q); g.stroke(); } } g.setLineDash([]); g.lineCap = 'round';
-  const cls = (t, u = 0) => { if (t.tunnel && t.tunnel !== 'no') return null; const h = (t.highway ?? '').replace('_link', ''); if (['motorway', 'trunk', 'primary'].includes(h)) return [13, 'main']; if (h === 'secondary') return [11, 'main']; if (h === 'tertiary') return [9.5, 'main']; if (h === 'unclassified') return [lerp(6.2, 7.6, u), 'side']; if (['residential', 'living_street', 'pedestrian', 'road'].includes(h)) return [lerp(6.2, 4.6, u), 'side']; if (h === 'service') return [3.4, 'side']; if (['footway', 'path', 'track', 'steps', 'cycleway'].includes(h)) return [1.8, 'path']; return null; };
+  // The metro is underground wherever the map says tunnel or puts it below the ground; the rest of it (Didube, the depots) is in the open.
+  const rails = lines.filter(o => RAIL.includes(o.t.railway) && !buried(o.t) && !(/subway|light_rail/.test(o.t.railway) && +o.t.layer < 0));
+  g.lineCap = 'butt'; for (const [color, width, dash] of [[look.rail, 3.6, []], [look.paved, 2, [1.5, 3]]]) { g.strokeStyle = color; g.lineWidth = width; g.setLineDash(dash); for (const o of rails) for (const q of o.deck ? landing(o) : o.air ? [] : o.r) { g.beginPath(); trace(g, q); g.stroke(); } } g.setLineDash([]); g.lineCap = 'round';
+  // The bridges here: what each deck carries and half its width; and where on one a point is, how far from its middle line and how high the deck is there.
+  const decks = lines.filter(o => o.deck).map(o => { const p = o.deck.pts[o.deck.pts.length >> 1], u = rural(...p), c = cls(o.t, u), k = lerp(1, 1.7, u), as = c && u > .05 && c[0] < 9 && onBus(...p) ? [9, 'main'] : c; return { o, c: as, k, half: Math.max(as ? as[0] * k : 5, 2.4) / 2 }; });
+  const near = (v, p, pad) => p[0] > v.o.b[0] - pad && p[0] < v.o.b[2] + pad && p[1] > v.o.b[1] - pad && p[1] < v.o.b[3] + pad;
+  const onto = (v, p) => beside(v.o.deck.pts, v.o.deck.m, p);
   // Long roads change width along the way, so they are cut where the zone changes. In the hills the road a bus takes is a main road, whatever its class: it is the one the rider follows.
-  const roads = []; for (const o of lines) { if (!cls(o.t)) continue; const b = o.b, flat = new Set([[0, 1], [0, 3], [2, 1], [2, 3]].map(([i, j]) => rural(b[i], b[j]))).size === 1; const ridden = rural(b[0], b[1]) + rural(b[2], b[3]) > 0 && o.r.some(r => r.some(p => onBus(...p))), parts = flat && !ridden ? [o.r] : o.r.flatMap(r => r.slice(1).map((p, i) => [[r[i], p]])); for (const r of parts) { const [p, q] = [r[0][0], r[0].at(-1)], m = [(p[0] + q[0]) / 2, (p[1] + q[1]) / 2], u = rural(...m), c = cls(o.t, u); roads.push({ o: { r, t: o.t }, c: ridden && u > .05 && c[0] < 9 && onBus(...m) ? [9, 'main'] : c, k: lerp(1, 1.7, u) }); } }
-  roads.sort((a, b) => a.c[0] - b.c[0]); for (const k in routes) { const l = routes[k].line; for (let i = 1; i < l.length; i++) { const u = rural(...l[i]); if (u > 0) roads.unshift({ o: { r: [[l[i - 1], l[i]]], t: {} }, c: [9, 'main'], k: lerp(1, 1.7, u) }); } }
+  const roads = []; for (const o of lines) { if (!cls(o.t)) continue; const b = o.b, flat = new Set([[0, 1], [0, 3], [2, 1], [2, 3]].map(([i, j]) => rural(b[i], b[j]))).size === 1; const ridden = rural(b[0], b[1]) + rural(b[2], b[3]) > 0 && o.r.some(r => r.some(p => onBus(...p))), parts = flat && !ridden ? [o.r] : o.r.flatMap(r => r.slice(1).map((p, i) => [[r[i], p]])); for (const r of parts) { const [p, q] = [r[0][0], r[0].at(-1)], m = [(p[0] + q[0]) / 2, (p[1] + q[1]) / 2], u = rural(...m), c = cls(o.t, u); roads.push({ o: { r, t: o.t }, c: ridden && u > .05 && c[0] < 9 && onBus(...m) ? [9, 'main'] : c, k: lerp(1, 1.7, u), air: !!o.air }); } }
+  for (const v of decks) if (v.c) for (const r of landing(v.o)) roads.push({ o: { r: [r], t: v.o.t }, c: v.c, k: v.k });
+  roads.sort((a, b) => a.c[0] - b.c[0]); for (const k in routes) { const l = routes[k].line; for (let i = 1; i < l.length; i++) { const u = rural(...l[i]), mid = [(l[i - 1][0] + l[i][0]) / 2, (l[i - 1][1] + l[i][1]) / 2]; if (u > 0 && !decks.some(v => near(v, mid, 12) && onto(v, mid)[0] < v.half + 5)) roads.unshift({ o: { r: [[l[i - 1], l[i]]], t: {} }, c: [9, 'main'], k: lerp(1, 1.7, u) }); } }
   // Streams first, so that a road crosses them and not the other way; one that runs dry for part of the year is thin and broken.
   g.strokeStyle = look.water; for (const o of lines) if ((o.t.waterway === 'stream' || o.t.waterway === 'river') && !o.t.tunnel) { const dry = o.t.intermittent === 'yes'; g.beginPath(); for (const r of o.r) trace(g, r); g.lineWidth = o.t.waterway === 'river' ? 10 : dry ? 1.7 : 2.5; g.globalAlpha = dry ? .7 : 1; g.setLineDash(dry ? [7, 6] : []); g.stroke(); } g.setLineDash([]); g.globalAlpha = 1;
-  for (const pass of ['edge', 'fill']) for (const { o, c: [w, name], k } of roads) { if (pass === 'edge' && name === 'path') continue; g.beginPath(); for (const r of o.r) trace(g, r); g.strokeStyle = pass === 'edge' ? look.edge : look[name]; g.lineWidth = w * k + (pass === 'edge' ? 2.4 * k : 0); g.stroke(); }
+  // A road on a bridge is not painted: it has a deck (see bridges below), and paint would lie on the river bed under it.
+  for (const pass of ['edge', 'fill']) for (const { o, c: [w, name], k, air } of roads) { if (air || pass === 'edge' && name === 'path') continue; g.beginPath(); for (const r of o.r) trace(g, r); g.strokeStyle = pass === 'edge' ? look.edge : look[name]; g.lineWidth = w * k + (pass === 'edge' ? 2.4 * k : 0); g.stroke(); }
   for (const y of landmarks.yards) if (hits(y.ring)) { g.beginPath(); trace(g, y.ring, true); g.fillStyle = look.meadow; g.fill(); g.beginPath(); trace(g, y.lawn, true); g.fillStyle = look.park; g.fill(); g.strokeStyle = look.path; g.lineWidth = 3.4; for (const q of y.paths) { g.beginPath(); trace(g, q); g.stroke(); } }
 
   { g.lineCap = 'round'; for (const o of areas) if (kind(o) === 9) { const b = bbox(o.r[0]); if ((b[2] - b[0]) * (b[3] - b[1]) < 20000) continue; g.save(); g.beginPath(); for (const r of [...o.r, ...o.h]) trace(g, r, true); g.clip('evenodd'); g.strokeStyle = look.waterHi; g.lineWidth = 1.8; cells(70, 40, (i, j, gl) => { const x = (i + gl()) * 70, y = (j + gl()) * 70, l = 8 + gl() * 26; g.globalAlpha = .25 + gl() * .4; g.beginPath(); g.moveTo(x, y); g.quadraticCurveTo(x + l / 2, y + 3, x + l, y); g.stroke(); }); g.restore(); } g.globalAlpha = 1; }
@@ -233,7 +325,9 @@ export async function build(chunk, lookName = 'day') {
   const ground = (x, y) => { const i = px(x, y); if (wd[i] <= 128) return H(x, y); let n = wd[i + 1] * 256 + wd[i + 2]; if (!n) return H(x, y) - 5; if (wd[i] !== 255) return H(x, y); if (!levels.includes(n)) n = levels.reduce((a, b) => Math.abs((a >> 8) - wd[i + 1]) + Math.abs((a & 255) - wd[i + 2]) <= Math.abs((b >> 8) - wd[i + 1]) + Math.abs((b & 255) - wd[i + 2]) ? a : b); return n ? (n / 16 - 500 - BASE) * LIFT : H(x, y) - 5; };
 
   const scene = new T.Scene();
+  // The ground is a net of triangles `step` apart, the same net in every chunk. On a river bank it cuts the corner, so what has to sit on it exactly asks `surface` and not `ground`.
   const nx = Math.round(W / step), ny = Math.round(D / step), tg = new T.PlaneGeometry(W, D, nx, ny); tg.rotateX(-Math.PI / 2);
+  const surface = (x, y) => { const i = Math.floor(x / step), j = Math.ceil(y / step), u = x / step - i, v = j - y / step, at = (a, b) => ground((i + a) * step, (j - b) * step); return u + v <= 1 ? at(0, 0) + (at(1, 0) - at(0, 0)) * u + (at(0, 1) - at(0, 0)) * v : at(1, 1) + (at(0, 1) - at(1, 1)) * (1 - u) + (at(1, 0) - at(1, 1)) * (1 - v); };
   { const a = tg.attributes.position; for (let i = 0; i < a.count; i++) { const x = a.getX(i) + center[0], y = -a.getZ(i) + center[1]; a.setXYZ(i, x, ground(x, y), -y); } } tg.computeVertexNormals();
   const tex = new T.CanvasTexture(gc); tex.anisotropy = 16; tex.colorSpace = T.NoColorSpace;
   // The canvas is 150 MB on the graphics card. Left to the garbage collector a dozen of them pile up, and in a long bake the card gives up.
@@ -285,6 +379,29 @@ export async function build(chunk, lookName = 'day') {
       const rows = at.map(([p, d], i) => { const e = k => [p[0] + d[0] * k * turn, p[1] + d[1] * k * turn], thin = Math.min(1, i / 1.5, (at.length - 1 - i) / 1.5), lip = (1.4 + q() * 3.8) * thin, out = (5.5 + q() * 6.5) * (.4 + .6 * thin), c = e((q() - .5) * 2.4), back = e(-2.6 - q() * 2.4), toe = e(out), mid = e(out * (.28 + q() * .25)), top = ground(...c) + lip;
         return [V(back, ground(...back) - .7), V(c, top), V(mid, top * .42 + ground(...toe) * .58 + q() * 1.6 * thin), V(toe, ground(...toe) - 1.3)]; });
       for (let i = 1; i < rows.length; i++) for (let k = 0; k < 3; k++) { const [a, b, c, d] = [rows[i - 1][k], rows[i][k], rows[i][k + 1], rows[i - 1][k + 1]], col = look.snow && !k ? C(look.snow) : tone[Math.floor(q() * 3)].clone().multiplyScalar(k ? 1 - k * .035 : 1.05), dim = col.clone().multiplyScalar(.955); if ((i + k) % 2) { roofs.tri(a, b, c, col); roofs.tri(a, c, d, dim); } else { roofs.tri(a, b, d, col); roofs.tri(b, c, d, dim); } } } }
+  // The light of this look on a slope, against the same light on level ground: a share for each of red, green and blue. A deck near the ground is dyed with it, or a bridge on the dull side of a hill would shine on a dull road.
+  const sunAt = SUN.map(v => v / Math.hypot(...SUN)), lights = [C(look.amb), C(look.ground2), C(look.sun)].map(c => [c.r, c.g, c.b]), level = lights[0].map((v, i) => v * look.ambI + lights[2][i] * look.sunI * sunAt[1]);
+  const slopeLight = (x, y) => { const dx = (surface(x + step, y) - surface(x - step, y)) / (2 * step), dy = (surface(x, y + step) - surface(x, y - step)) / (2 * step), l = Math.hypot(dx, 1, dy), on = Math.max(0, (-dx * sunAt[0] + sunAt[1] + dy * sunAt[2]) / l); return level.map((v, i) => (lerp(lights[1][i], lights[0][i], .5 / l + .5) * look.ambI + lights[2][i] * look.sunI * on) / v); };
+  // --- bridges: a deck with a parapet from end to end, on piers. The loader says how high it runs, so the chunks a bridge lies in all build the same deck.
+  // Where it comes down, its edges lie on the ground one by one: a level slab would stand out of a slope on one side and sink into it on the other.
+  for (const v of decks) {
+    const { o, c, k, half } = v, { pts, at, m, a, b } = o.deck, L = at.at(-1), name = c ? c[1] : 'rail', lip = c && name !== 'path' ? 1.2 * k : .45, up = name === 'path' ? .7 : .9, deep = 1.5;
+    const paints = [C(look[name]), C(look.edge), look.snow ? C(look.snow) : C(look.edge), C(look.edge).multiplyScalar(.8)];
+    // Two carriageways are two decks that overlap: no parapet where the other one's roadway begins. Nor on a piece a few metres long, where a bridge fans out at its end: there they are only litter.
+    const joined = (p, h) => decks.some(w => w !== v && near(w, p, w.half) && (([d, e]) => d < w.half - .2 && Math.abs(e - h) < 1.5)(onto(w, p)));
+    const rows = pts.map((p, i) => { const q = pts[Math.min(i + 1, pts.length - 1)], w = pts[Math.max(i - 1, 0)], l = Math.hypot(q[0] - w[0], q[1] - w[1]) || 1, d = [(q[0] - w[0]) / l, (q[1] - w[1]) / l], e = n => [p[0] - d[1] * n, p[1] + d[0] * n], out = [e(half + lip), e(-half - lip)];
+      const y = (m[i] - BASE) * LIFT, off = y - surface(...p), flat = Math.min(smooth(.3, 2.6, off), smooth(0, .15, o.deck.k[i])), lie = q => lerp(surface(...q) + .35, y, flat), inner = [e(half), e(-half)];
+      return { p, d, y, up: off > .7, in: inner, out, yi: inner.map(lie), yo: out.map(lie), bare: out.map(q => joined(q, m[i])), tone: slopeLight(...p).map(v => lerp(v, 1, smooth(1.5, 8, off))) }; });
+    // It begins where it leaves the ground: up to there the road is the one painted under it.
+    for (let i = 1; i < rows.length; i++) { const f = rows[i - 1], t = rows[i]; if (!f.up && !t.up) continue;
+      const [face, stone, cap, dark] = paints.map(c => new T.Color(c.r * t.tone[0], c.g * t.tone[1], c.b * t.tone[2]));
+      roofs.quad(V(f.in[0], f.yi[0]), V(f.in[1], f.yi[1]), V(t.in[1], t.yi[1]), V(t.in[0], t.yi[0]), face);
+      if (L >= 12) for (const s of [0, 1]) if (!f.bare[s] || !t.bare[s]) { roofs.quad(V(f.in[s], f.yi[s]), V(t.in[s], t.yi[s]), V(t.in[s], t.yi[s] + up), V(f.in[s], f.yi[s] + up), stone); roofs.quad(V(f.in[s], f.yi[s] + up), V(t.in[s], t.yi[s] + up), V(t.out[s], t.yo[s] + up), V(f.out[s], f.yo[s] + up), cap); roofs.quad(V(f.out[s], f.yo[s] + up), V(t.out[s], t.yo[s] + up), V(t.out[s], t.yo[s] - deep), V(f.out[s], f.yo[s] - deep), dark); }
+    }
+    // A pier every thirty metres or so and where two pieces of the bridge meet, wherever there is room under the deck.
+    const n = Math.max(1, Math.round(L / 30)), stands = Array.from({ length: n - 1 }, (_, j) => L * (j + 1) / n); if (!a) stands.push(0); if (!b) stands.push(L);
+    for (const s of stands) { const { p, d, y } = rows[Math.max(0, at.findIndex(e => e >= s - .01))], foot = ground(...p) - 1, w = Math.max(1, half * .7), q = [[1, 1], [1, -1], [-1, -1], [-1, 1]].map(([i, j]) => [p[0] - d[1] * w * i + d[0] * .9 * j, p[1] + d[0] * w * i + d[1] * .9 * j]); if (y - deep - foot > 3.5) for (let e = 0; e < 4; e++) roofs.quad(V(q[e], foot), V(q[(e + 1) % 4], foot), V(q[(e + 1) % 4], y - deep), V(q[e], y - deep), paints[3]); }
+  }
   scene.add(walls.mesh(new T.MeshLambertMaterial({ vertexColors: true, map: win.map, emissiveMap: win.glow, emissive: look.winLit ? '#ffffff' : '#000000', emissiveIntensity: 1 })));
   const solid = new T.MeshLambertMaterial({ vertexColors: true, flatShading: true, side: T.DoubleSide }); scene.add(roofs.mesh(solid));
 
@@ -333,7 +450,7 @@ export async function build(chunk, lookName = 'day') {
 
   // --- light
   scene.add(new T.HemisphereLight(C(look.amb), C(look.ground2), look.ambI));
-  const sun = new T.DirectionalLight(C(look.sun), look.sunI), span = Math.hypot(W, D) / 2 + 200, mh = hs / hn; sun.position.set(center[0] - 2460, mh + 3450, -center[1] + 2940); sun.target.position.set(center[0], mh, -center[1]); scene.add(sun, sun.target);
+  const sun = new T.DirectionalLight(C(look.sun), look.sunI), span = Math.hypot(W, D) / 2 + 200, mh = hs / hn; sun.position.set(center[0] + SUN[0], mh + SUN[1], -center[1] + SUN[2]); sun.target.position.set(center[0], mh, -center[1]); scene.add(sun, sun.target);
   sun.castShadow = true; sun.shadow.mapSize.set(8192, 8192); Object.assign(sun.shadow.camera, { left: -span, right: span, top: span, bottom: -span, near: 10, far: 12000 }); sun.shadow.bias = -.0006; sun.shadow.normalBias = .9; sun.shadow.radius = 2.2; sun.shadow.intensity = .62;
 
   // --- a map-like camera: no perspective, so the picture can slide and pins stay put

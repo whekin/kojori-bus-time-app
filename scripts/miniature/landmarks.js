@@ -29,6 +29,8 @@ export const landmarks = {
   /** Walled gardens: lawn and paths go on the ground, and the woods keep out. */
   yards: [{ ring: udzo([...UDZO.wall, ...UDZO.back]), lawn: udzo(UDZO.wall), paths: UDZO.paths.map(udzo) }],
   clear: [...udzo([[-62, 42], [-52, 2], [-44, -40], [2, -66], [34, -40]]).map((q, i) => [...q, [34, 32, 26, 30, 20][i]]), [...AT.justice, 58], [...AT.fountain, 44], [...AT.gate, 17], [...AT.azeula, 44], [AT.azeula[0] - 78, AT.azeula[1], 36], [AT.azeula[0] + 78, AT.azeula[1], 36], [...AT.liberty, 38], [...AT.mother, 14], [...AT.memorial, 16], [...AT.chronicle, 42], [...AT.wheel, 30], [...AT.lost, 10], [-1476, 0, 14], [-1523, 17, 14], [-1585, 196, 14], [-1504, 101, 12], [...AT.market, 34], [...AT.tree, 13], [...AT.tower, 50], [AT.tower[0] - 72, AT.tower[1], 46]],
+  /** Bridges drawn by hand: a mapped bridge within the radius gets no deck of its own, [x, y, radius]. */
+  spans: [[...AT.peace, 130]],
   /** Paved squares: the ground is levelled under them, [x, y, radius]. */
   flats: [[...AT.fountain, 62], [...AT.chronicle, 53], [...AT.liberty, 53], [...AT.market, 37]],
   style(o, c) { if (Math.hypot(c[0] + 6909, c[1] + 3007) < 330 && Math.hypot(c[0] + 6970, c[1] + 2865) > 70) return { wall: '#b98a60', roof: 'grass' }; if (o.t.building === 'greenhouse') return { wall: '#d4ece4', roof: '#bfe0d8', pitch: true }; if (Math.hypot(c[0] + 13162, c[1] + 5630) < 270) return { wall: '#f7ead0', roof: '#98a3a5', pitch: true }; },

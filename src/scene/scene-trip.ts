@@ -58,7 +58,11 @@ const APART_M = 60;
 
 function linkTo(road: Road, first: PlacedStop | undefined, direction: TripRoute['direction']): ScenePoint[] {
   if (!first) return [];
-  if (direction === 'toKojori' && first.id === KOJORI_FIRST_STOP) return OVER_THE_BRIDGE.flatMap(([lat, lon]) => toScene(lat, lon) ?? []);
+  if (direction === 'toKojori' && first.id === KOJORI_FIRST_STOP) {
+    // Laid like a road, so it runs on the deck of the bridge and not on the river under it.
+    const { road: way } = layRoad(OVER_THE_BRIDGE.map(([latitude, longitude]) => ({ latitude, longitude })));
+    return way.x.map((x, i) => ({ x, y: way.y[i]! }));
+  }
   const { east, north } = ground(first.stop.lat, first.stop.lon);
   const apart = Math.hypot(road.east[0]! - east, road.north[0]! - north);
   return apart > APART_M ? [first, { x: road.x[0]!, y: road.y[0]! }] : [];
