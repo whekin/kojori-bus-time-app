@@ -58,6 +58,8 @@
 - Less storage writing during normal use: the TTC request log is saved in batches.
 
 ### Fixed
+- On Android, the opened list of buses scrolls to the last departure, a pull down from its top lowers the sheet, and the map behind it no longer moves along.
+- On Android, the app no longer crashes when you swipe to another tab from the map.
 - Without a connection, the Timetable of a trip whose times were never loaded says so and offers to try again, instead of claiming there are no departures that day.
 - "Open the nearest trip" no longer says it cannot find you when you are half-way between Kojori and Tbilisi or away from both, and indoors it goes by where the phone was a few minutes ago. Your last place is no longer kept in the app's storage.
 - Android widgets: the trip's switch wears the trip's colour, the same as its card in the app, instead of always the first colour, the widget picker preview shows the new colours, and the text changes with the phone's day or night theme at once instead of a minute later.

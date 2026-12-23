@@ -81,6 +81,11 @@ const MARGIN = 40;
 const CLOUDY = { width: 420, height: 700 };
 /** Flying to a place from far out comes at least this close to its usual zoom, or it would stay a speck. */
 const LEAST_ZOOM = 0.8;
+/**
+ * On Android the gesture library reports a cancelled touch halfway through ending the gesture. Failing it then as well
+ * crashes the app, for example when the tab swipe takes the finger that was on the map.
+ */
+const CANCELS_BY_ITSELF = Platform.OS === 'android';
 /** A finger that moves less than this is still tapping. */
 const TAP_SLOP = 6;
 const TAP_MS = 350;
@@ -573,7 +578,7 @@ export function SceneMap({
     })
     .onTouchesCancelled((_event, manager) => {
       touch.set(NO_TOUCH);
-      manager.fail();
+      if (!CANCELS_BY_ITSELF) manager.fail();
     });
 
   // A mouse wheel or a trackpad zooms, and the keyboard moves, as on any web map.

@@ -76,6 +76,8 @@ export type MapCover = {
   least: number;
   usual: number;
   lowered: boolean;
+  /** It covers all of the map but a strip, which is no longer there to be touched. */
+  raised: boolean;
   /** Asks for it to be lowered. */
   lower: () => void;
 };
@@ -383,7 +385,7 @@ export function TripMapPane({ trip, isActive, suspended = false, cover }: {
   const TripMap = scene ? TripScene : StreetMap;
   return (
     <View style={styles.screen}>
-      <Animated.View style={[styles.map, { top: -spare }, slide]}>
+      <Animated.View style={[styles.map, { top: -spare }, slide]} pointerEvents={cover?.raised ? 'none' : 'auto'}>
         <TripMap
           ref={mapRef}
           trip={trip}

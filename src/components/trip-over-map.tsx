@@ -145,6 +145,9 @@ function MapAndSheet({ trip, isActive, suspendMap, now, size: { width, height } 
     },
   );
   const body = useAnimatedStyle(() => ({ opacity: 1 - lowering.get() }));
+  // Told only to fill the sheet, on Android the list stays as tall as before the sheet was measured: all of its rows,
+  // with nothing left to scroll.
+  const listHeight = most - HANDLE_HEIGHT - headHeight;
 
   const moveTo = (next: number) => sheet.current?.snapToIndex(next);
   // Whoever points at a stop, here or on another tab, wants to see both the stop and its buses.
@@ -182,7 +185,7 @@ function MapAndSheet({ trip, isActive, suspendMap, now, size: { width, height } 
     return () => node.removeEventListener('wheel', onWheel);
   }, []);
 
-  const lowered = stand === LOWERED;
+  const cover = { edge, least, usual, lowered: stand === LOWERED, raised: stand === RAISED, lower: () => moveTo(LOWERED) };
   const side = Math.max((width - MEDIUM_COLUMN_WIDTH) / 2, 0);
   const top = (
     <>
@@ -206,7 +209,7 @@ function MapAndSheet({ trip, isActive, suspendMap, now, size: { width, height } 
   );
   return (
     <>
-      <TripMapPane trip={trip} isActive={isActive} suspended={suspendMap} cover={{ edge, least, usual, lowered, lower: () => moveTo(LOWERED) }} />
+      <TripMapPane trip={trip} isActive={isActive} suspended={suspendMap} cover={cover} />
       <View ref={area} pointerEvents="box-none" style={[styles.area, { left: side, right: side }]}>
         <SheetTopContext value={top}>
         <BottomSheet
@@ -231,7 +234,7 @@ function MapAndSheet({ trip, isActive, suspendMap, now, size: { width, height } 
           accessible={false}
           accessibilityRole={null}
           accessibilityLabel={null}>
-          <Animated.View style={[styles.fill, body]}>
+          <Animated.View style={[{ height: listHeight }, body]}>
             <UnderCover covered={faded}>
               <BottomSheetScrollView
                 ref={list}
