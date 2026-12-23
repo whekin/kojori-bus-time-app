@@ -147,7 +147,9 @@ export async function load() {
       const off = (p, r) => { let d = 1e9; for (let n = 1; n < r.length; n++) { const a = r[n - 1], b = r[n], t = clamp(((p[0] - a[0]) * (b[0] - a[0]) + (p[1] - a[1]) * (b[1] - a[1])) / ((b[0] - a[0]) ** 2 + (b[1] - a[1]) ** 2 || 1), 0, 1); d = Math.min(d, Math.hypot(p[0] - lerp(a[0], b[0], t), p[1] - lerp(a[1], b[1], t))); } return d; };
       /** Does most of one way run within `d` metres of another? */
       const along = (o, u, d) => { if (o.b[0] > u.b[2] + d || o.b[2] < u.b[0] - d || o.b[1] > u.b[3] + d || o.b[3] < u.b[1] - d) return false; const { pts } = walk(o.r[0], 8); return pts.filter(p => off(p, u.r[0]) < d).length >= pts.length * .6; };
-      let spans = data.line.filter(o => o.r.length === 1 && o.t.bridge && o.t.bridge !== 'no' && (ROAD.test(o.t.highway ?? '') || RAIL.includes(o.t.railway)) && !landmarks.spans.some(([x, y, d]) => o.r[0].some(p => Math.hypot(p[0] - x, p[1] - y) < d)));
+      const handmade = o => landmarks.spans.some(([x, y, d]) => o.r[0].some(p => Math.hypot(p[0] - x, p[1] - y) < d));
+      let spans = data.line.filter(o => o.r.length === 1 && o.t.bridge && o.t.bridge !== 'no'); for (const o of spans) if (handmade(o)) o.air = true;
+      spans = spans.filter(o => !o.air && (ROAD.test(o.t.highway ?? '') || RAIL.includes(o.t.railway)));
       // A footway along a road bridge is its pavement: it is part of that deck and has none of its own.
       const drive = spans.filter(o => o.t.highway && !foot(o)), paves = new Map(); for (const o of spans) if (foot(o)) { const u = drive.find(u => along(o, u, 14)); if (u) paves.set(o, u); }
       spans = spans.filter(o => !paves.has(o));

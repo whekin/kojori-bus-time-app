@@ -73,9 +73,20 @@ window.routes = async () => (await load()).routes;
  * `keep` lists the tiles of the two sharpest levels that are worth having.
  * With snow `lines` the look is baked as sets: `all` under snow, `bare` without it and, for each line, only the tiles it runs through.
  * What lies wholly above or below a line is the same picture in `all` or `bare`; the answer lists the tiles above each line.
+ * `only` is a small rectangle of the picture: nothing but the tiles it touches is baked again. The coarse ones would take the whole
+ * city, so there the rectangle alone is new, laid into the tile as it was (`bakedTile`).
  */
-window.bake = async (look, world, keep, lines) => {
+window.bake = async (look, world, keep, lines, only) => {
   const { x0, v0, width, height, tile, bleed, levels } = world, wanted = new Set(keep), top = levels.length - 1, C = tile / levels[top - 1], PAD = bleed / levels[top - 1];
+  const touched = (level, x, y, pad = PAD) => { const S = tile / levels[level]; return !only || x0 + x * S - pad < only.x1 && x0 + (x + 1) * S + pad > only.x0 && v0 + y * S - pad < only.v1 && v0 + (y + 1) * S + pad > only.v0; };
+  /** The tile as it was with the new part laid into it; nothing if this set has no such tile. */
+  const mended = async (set, layer, level, x, y, fresh) => {
+    const old = await window.bakedTile(set, layer, level, x, y); if (!old) return layer === 'front' ? fresh : null; if (level >= top - 1) return fresh;
+    const q = levels[level], [c, g] = canvas(fresh.width, fresh.height), edge = (at, from, n, round) => level === top - 2 ? (round === Math.ceil ? tile : 0) + bleed : round((at - from) * q) - n * tile + bleed;
+    const left = edge(only.x0, x0, x, Math.floor), up = edge(only.v0, v0, y, Math.floor), rect = [left, up, edge(only.x1, x0, x, Math.ceil) - left, edge(only.v1, v0, y, Math.ceil) - up];
+    g.drawImage(await createImageBitmap(new Blob([Uint8Array.from(atob(old), k => k.charCodeAt(0))], { type: 'image/png' })), 0, 0);
+    g.beginPath(); g.rect(...rect); g.clip(); g.clearRect(...rect); g.drawImage(fresh, 0, 0); return c;
+  };
   const names = lines ? ['full', 'front', 'bare', 'bareFront', 'high'] : ['full', 'front'], above = Object.fromEntries((lines ?? []).map(line => [line, []]));
   const save = (set, layer, level, x, y, c) => png(c).then(b => window.saveTile(set, layer, level, x, y, b));
   /** Tiles where something stands in front of the line are few, so only those are kept. */
@@ -84,6 +95,7 @@ window.bake = async (look, world, keep, lines) => {
     const px = levels[level], w = Math.min(tile, width * px - x * tile) + bleed * 2, h = Math.min(tile, height * px - y * tile) + bleed * 2;
     const t = {}; for (const n of names) { const [c, g] = canvas(w, h); draw(g, n); t[n] = c; }
     const keepSet = async (set, full, front) => {
+      if (only) { full = await mended(set, 'art', level, x, y, full); if (!full) return; front = await mended(set, 'front', level, x, y, front); }
       if (seen(front, front.getContext('2d'))) await save(set, 'front', level, x, y, front);
       // repeat the outermost pixels under the bleed, so a tile at the end of the world never fades out
       const [f, fg] = canvas(w, h); fg.drawImage(full, bleed, bleed, w - bleed * 2, h - bleed * 2, 0, 0, w, h); fg.drawImage(full, 0, 0); await save(set, 'art', level, x, y, f);
@@ -92,28 +104,29 @@ window.bake = async (look, world, keep, lines) => {
     await keepSet(`${look}-all`, t.full, t.front); await keepSet(`${look}-bare`, t.bare, t.bareFront);
     for (const line of lines) {
       const { share, all, none } = snowAlong(t.high, line);
-      if (all) above[line].push(`${level}_${x}_${y}`); else if (!none) await keepSet(`${look}-${line}`, blend(t.full, t.bare, share), blend(t.front, t.bareFront, share));
+      if (all && !only) above[line].push(`${level}_${x}_${y}`); else if (only || !none) await keepSet(`${look}-${line}`, blend(t.full, t.bare, share), blend(t.front, t.bareFront, share));
     }
   };
   // The two sharpest levels are cut straight from each rendered piece; the rest shrinks from one canvas of the whole world.
   const small = levels.slice(0, top - 1).map(px => Object.fromEntries(names.map(n => [n, canvas(width * px, height * px)])));
   const across = width / C, down = height / C;
   for (let cy = 0; cy < down; cy++) for (let cx = 0; cx < across; cx++) {
+    if (!touched(top - 2, cx >> 1, cy >> 1, 2 / levels[0])) continue;
     const chunk = { x0: x0 + cx * C - PAD, x1: x0 + (cx + 1) * C + PAD, v0: v0 + cy * C - PAD, v1: v0 + (cy + 1) * C + PAD }, b = await render(chunk, look, 1, !!lines), last = small.length - 1, q = levels[last];
     if (lines) { const o = await render(chunk, `${look}bare`, 1); b.bare = o.full; b.bareFront = o.front; }
     for (const n of names) small[last][n][1].drawImage(b[n], PAD, PAD, C, C, cx * C * q, cy * C * q, C * q, C * q);
-    if (wanted.has(`${top - 1}_${cx}_${cy}`)) await put(top - 1, cx, cy, (g, n) => g.drawImage(b[n], 0, 0, tile + bleed * 2, tile + bleed * 2));
-    for (let j = 0; j < 2; j++) for (let i = 0; i < 2; i++) if (wanted.has(`${top}_${cx * 2 + i}_${cy * 2 + j}`)) await put(top, cx * 2 + i, cy * 2 + j, (g, n) => g.drawImage(b[n], bleed - PAD - i * tile, bleed - PAD - j * tile));
+    if (wanted.has(`${top - 1}_${cx}_${cy}`) && touched(top - 1, cx, cy)) await put(top - 1, cx, cy, (g, n) => g.drawImage(b[n], 0, 0, tile + bleed * 2, tile + bleed * 2));
+    for (let j = 0; j < 2; j++) for (let i = 0; i < 2; i++) if (wanted.has(`${top}_${cx * 2 + i}_${cy * 2 + j}`) && touched(top, cx * 2 + i, cy * 2 + j)) await put(top, cx * 2 + i, cy * 2 + j, (g, n) => g.drawImage(b[n], bleed - PAD - i * tile, bleed - PAD - j * tile));
     window.progress((cy * across + cx + 1) / (across * down));
   }
   for (let l = small.length - 2; l >= 0; l--) for (const n of names) { const s = small[l + 1][n][0], d = small[l][n]; d[1].drawImage(s, 0, 0, d[0].width, d[0].height); }
   // At the two furthest levels a main road is thinner than a pixel, and shrinking washed it out. So there the main roads are drawn again, as lines of the road's own colour: the map without them is fields and roofs with no way through.
   { const roads = await highways(x0, v0); for (let l = 0; l < Math.min(FAR.length, small.length); l++) for (const [n, from] of [['full', look], ['bare', `${look}bare`]]) if (small[l][n]) roadsOver(small[l][n][1], roads, levels[l], FAR[l], lit(from, 'main')); }
-  for (let l = small.length - 1; l >= 0; l--) for (let y = 0; y * tile < height * levels[l]; y++) for (let x = 0; x * tile < width * levels[l]; x++) await put(l, x, y, (g, n) => g.drawImage(small[l][n][0], bleed - x * tile, bleed - y * tile));
+  for (let l = small.length - 1; l >= 0; l--) for (let y = 0; y * tile < height * levels[l]; y++) for (let x = 0; x * tile < width * levels[l]; x++) if (touched(l, x, y)) await put(l, x, y, (g, n) => g.drawImage(small[l][n][0], bleed - x * tile, bleed - y * tile));
   check();
   return above;
 };
-window.world = async () => { const { dem } = await load(); return { PITCH, BASE, LIFT, eggs: Object.values(landmarks.AT).map(([x, y]) => [x, -(y * Math.sin(PITCH) + (dem(x, y) - BASE) * LIFT * Math.cos(PITCH))]) }; };
+window.world = async () => { const { dem } = await load(); return { PITCH, BASE, LIFT, eggs: Object.fromEntries(Object.entries(landmarks.AT).map(([name, [x, y]]) => [name, [x, -(y * Math.sin(PITCH) + (dem(x, y) - BASE) * LIFT * Math.cos(PITCH))]])) }; };
 /** Ground heights on a grid, for anything the app places by itself. */
 window.heights = async (x0, y0, step, nx, ny) => { const { dem } = await load(); return Array.from({ length: nx * ny }, (_, i) => Math.round(dem(x0 + (i % nx) * step, y0 + Math.floor(i / nx) * step))); };
 /**

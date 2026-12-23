@@ -1,4 +1,5 @@
-// Bakes the illustrated world: bun bake.ts [day,evening,winter,winternight] [--data-only]
+// Bakes the illustrated world: bun bake.ts [day,evening,winter,winternight] [--data-only] [--near=peace[,130]]
+//   All of it takes an hour. `--near` bakes only the tiles that show a place of landmarks.js, with so many metres around it, in two minutes.
 //   assets/scene/<look>/<layer>/<level>_<x>_<y>.avif             tiles that ship inside the app
 //   out/map/<look>-<version>/<layer>/<level>_<x>_<y>.avif        all the others; the app downloads them (see docs/agents/scene.md)
 //   src/scene/world.json                                         projection, heights and bridge decks
@@ -23,6 +24,7 @@ const SNOW_INSIDE = 800;
 const snowy = (look: string) => look.startsWith('winter');
 const looks = (Bun.argv[2] && !Bun.argv[2].startsWith('--') ? Bun.argv[2] : LOOKS.join()).split(',');
 const dataOnly = Bun.argv.includes('--data-only');
+const [near, reach = '130'] = Bun.argv.find(arg => arg.startsWith('--near='))?.slice(7).split(',') ?? [];
 // The last level is sharp enough for a phone at walking zoom. The two sharpest exist only where a rider has a reason to look.
 // Tiles overlap by `bleed` pixels on each side; less would let a seam show where a tile is drawn smaller than it is.
 const world = { ...WORLD, tile: 768, bleed: 2, levels: [1 / 32, 1 / 16, 1 / 8, 1 / 4, 1 / 2, 1] };
@@ -34,7 +36,9 @@ const STOP = [[TOP, 420, 330], [TOP - 1, 1300, 1000]] as const, ROUTE = [[TOP, 5
 
 const s = await stage();
 type Pt = [x: number, y: number];
-const { PITCH, BASE, LIFT, eggs } = (await s.call('world')) as { PITCH: number; BASE: number; LIFT: number; eggs: Pt[] };
+const { PITCH, BASE, LIFT, eggs } = (await s.call('world')) as { PITCH: number; BASE: number; LIFT: number; eggs: Record<string, Pt> };
+if (near && !eggs[near]) throw new Error(`There is no "${near}" in landmarks.js, only ${Object.keys(eggs).join(', ')}`);
+const only = near ? { x0: eggs[near]![0] - +reach, x1: eggs[near]![0] + +reach, v0: eggs[near]![1] - +reach, v1: eggs[near]![1] + +reach } : undefined;
 const project = (points: Pt[]) => s.call('project', points) as Promise<Pt[]>;
 const routes = (await s.call('routes')) as Record<string, { line: Pt[]; stops: { p: Pt }[] }>;
 const metres = ([lat, lon]: Pt): Pt => [(lon - ORIGIN.lon) * ORIGIN.mPerLon, (lat - ORIGIN.lat) * ORIGIN.mPerLat];
@@ -51,7 +55,7 @@ const mark = (sets: Set<string>[], points: Pt[], reaches: readonly (readonly [nu
   }
 };
 for (const r of Object.values(routes)) mark([worth, bundled], await project([...dense(r.line), ...r.stops.map(stop => stop.p)]), ROUTE);
-mark([worth, bundled], eggs, EGG);
+mark([worth, bundled], Object.values(eggs), EGG);
 mark([worth], await project((await Bun.file('data/stops.json').json() as Pt[]).map(metres)), STOP);
 const shipped = (key: string) => +key.split('_')[0]! <= INSIDE || bundled.has(key);
 
@@ -94,22 +98,34 @@ if (!dataOnly) {
   let bytes: Record<string, number> = {}, count = 0, told = 0;
   const jobs = new Set<Promise<void>>();
   await s.expose('progress', (part: number) => { if (part - told >= 0.1) { told = part; console.log(`  ${Math.round(part * 100)} %`); } });
+  const home = (set: string, key: string) => `${!snowy(set) && shipped(key) ? assets : online}/${set}`;
+  await s.expose('bakedTile', async (set: string, layer: string, level: number, x: number, y: number) => {
+    const key = `${level}_${x}_${y}`, file = `${home(set, key)}/${layer}/${key}.avif`;
+    return await Bun.file(file).exists() ? (await sharp(file).png().toBuffer()).toString('base64') : null;
+  });
   await s.expose('saveTile', async (set: string, layer: string, level: number, x: number, y: number, b64: string) => {
     const art = layer === 'art', key = `${level}_${x}_${y}`, inside = !snowy(set) && shipped(key);
     const job = sharp(Buffer.from(b64, 'base64')).avif({ quality: art ? 50 : 60, effort: 5, chromaSubsampling: art ? '4:2:0' : '4:4:4' }).toBuffer().then(async picture => {
       const group = `${inside ? 'app' : 'online'}/${layer}/${level}`; bytes[group] = (bytes[group] ?? 0) + picture.length; count++;
-      await Bun.write(`${inside ? assets : online}/${set}/${layer}/${key}.avif`, picture);
+      await Bun.write(`${home(set, key)}/${layer}/${key}.avif`, picture);
     }).finally(() => { jobs.delete(job); });
     jobs.add(job);
     // Waiting here slows the page down to the speed of the encoder, so pictures never pile up in memory.
     if (jobs.size > 24) await Promise.race(jobs);
   });
   for (const look of looks) {
-    bytes = {}; count = 0; told = 0; const t = performance.now();
-    await rm(`${assets}/${look}`, { recursive: true, force: true }); await mkdir(online, { recursive: true });
-    for (const old of await readdir(online)) if (old === look || old.startsWith(`${look}-`)) await rm(`${online}/${old}`, { recursive: true });
-    for (const old of await readdir(online)) if (old === `${look}.json`) await rm(`${online}/${old}`);
-    const above = await s.call('bake', look, world, [...worth], snowy(look) ? SNOW_LINES : undefined) as Record<string, string[]>; await Promise.all(jobs);
+    bytes = {}; count = 0; told = 0; const t = performance.now(), listed = `${online}/${look}.json`;
+    await mkdir(online, { recursive: true });
+    if (only) {
+      // The sets lose the version from their names until it is counted again.
+      for (const old of await readdir(online)) if (old.startsWith(`${look}-`)) await rename(`${online}/${old}`, `${online}/${old.replace(/-[0-9a-f]{10}$/, '')}`);
+    } else {
+      await rm(`${assets}/${look}`, { recursive: true, force: true });
+      for (const old of await readdir(online)) if (old === look || old.startsWith(`${look}-`)) await rm(`${online}/${old}`, { recursive: true });
+      await rm(listed, { force: true });
+    }
+    const baked = await s.call('bake', look, world, [...worth], snowy(look) ? SNOW_LINES : undefined, only) as Record<string, string[]>; await Promise.all(jobs);
+    const above = only && snowy(look) ? await Bun.file(listed).json() as Record<string, string[]> : baked;
     if (snowy(look)) {
       const high = new Set(above[SNOW_INSIDE]), has = (path: string) => Bun.file(path).exists();
       for (const file of new Bun.Glob('art/[0-2]_*.avif').scanSync(`${online}/${look}-all`)) for (const layer of ['art', 'front']) {
@@ -117,7 +133,7 @@ if (!dataOnly) {
         const from = `${online}/${look}-${line ? SNOW_INSIDE : high.has(key) ? 'all' : 'bare'}/${layer}/${key}.avif`;
         if (await has(from)) await Bun.write(`${assets}/${look}/${layer}/${key}.avif`, Bun.file(from));
       }
-      await Bun.write(`${online}/${look}.json`, JSON.stringify(above));
+      await Bun.write(listed, JSON.stringify(above));
     }
     for (const set of snowy(look) ? ['all', 'bare', ...SNOW_LINES].map(line => `${look}-${line}`) : [look]) {
       const hash = createHash('sha256');
