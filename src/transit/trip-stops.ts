@@ -1,6 +1,10 @@
-import type { StopInfo } from '@/services/ttc';
+import { resolveTtcLookupStopId, type StopInfo } from '@/services/ttc';
+import { distanceMeters } from '@/utils/route-progress';
 
-import { lookupStopId, tripPatterns, tripStops, type Boarding, type Favorite } from './model';
+import { lookupStopId, tripPatterns, tripStopId, tripStops, type Boarding, type Favorite } from './model';
+
+/** Stops nearer to each other than this are in one place: a village, or a part of town. */
+const ONE_PLACE_METERS = 3_000;
 
 export function hasCoordinates(stop: StopInfo): stop is StopInfo & { lat: number; lon: number } {
   return typeof stop.lat === 'number' && typeof stop.lon === 'number';
@@ -58,6 +62,36 @@ export function tripFrom(trip: Favorite, patternStops: readonly (StopInfo[] | un
   if (tripHasStop(trip, stop.id)) return { ...trip, stopId: stop.id };
   const additions = stopAdditions(trip, patternStops, plainStop(stop));
   return additions.length ? { ...trip, boardings: [...trip.boardings, ...additions], stopId: stop.id } : null;
+}
+
+/** NaN, which no comparison holds for, when nobody knows where one of them is. */
+function metersApart(a: StopInfo | undefined, b: StopInfo | undefined) {
+  if (!a || !b || !hasCoordinates(a) || !hasCoordinates(b)) return NaN;
+  return distanceMeters({ latitude: a.lat, longitude: a.lon }, { latitude: b.lat, longitude: b.lon });
+}
+
+/**
+ * Where to board `back` when the rider turns `trip` around: at its far end. The stop boarded at last stays, unless it
+ * is by the place `trip` starts from, or by the end of `back`. One may be picked there to see when a bus comes by, but
+ * nobody rides back from it. `patternStops` follows `tripPatterns(back)` order. The only saved stop always stays.
+ */
+export function farEndStopId(back: Favorite, trip: Favorite, patternStops: readonly (StopInfo[] | undefined)[]) {
+  const saved = tripStops(back);
+  const start = tripStops(trip).find(({ id }) => id === tripStopId(trip));
+  const placeOn = (line: StopInfo[], { id }: StopInfo) =>
+    line.findIndex(stop => resolveTtcLookupStopId(stop.id) === resolveTtcLookupStopId(id));
+  const atNearEnd = (stop: StopInfo) => patternStops.some((line = []) => {
+    const place = placeOn(line, stop);
+    return saved.some(other => {
+      const earlier = placeOn(line, other);
+      const ride = metersApart(line[earlier], line[place]);
+      // In the last quarter of the way from the other stop.
+      return earlier < place && ride >= ONE_PLACE_METERS &&
+        [start, line.at(-1)].some(end => metersApart(line[place], end) < ride / 3);
+    });
+  });
+  const boarded = saved.filter(({ id }) => id === tripStopId(back));
+  return [...boarded, ...saved].find(stop => !atNearEnd(stop))?.id ?? tripStopId(back);
 }
 
 export function tripHasStop(trip: Favorite, stopId: string) {

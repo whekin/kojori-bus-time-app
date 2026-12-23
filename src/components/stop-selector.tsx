@@ -14,6 +14,7 @@ import { RenameStop } from '@/components/rename-stop';
 import { StopMapPicker } from '@/components/stop-map-picker';
 import { alpha, Fonts, Spacing } from '@/constants/theme';
 import { useAppColors } from '@/hooks/use-app-colors';
+import { useFarEnd } from '@/hooks/use-far-end';
 import { useI18n } from '@/hooks/use-i18n';
 import { useMapBeside } from '@/hooks/use-layout';
 import { useMapFocus } from '@/hooks/use-map-focus';
@@ -60,6 +61,7 @@ export function TripSwitch({
   style?: StyleProp<ViewStyle>;
 }) {
   const { state, selected, select } = useFavorites();
+  const boardAtFarEnd = useFarEnd();
   const { openPicker } = useTripUi();
   const tripTitle = useFavoriteTitle();
   if (!selected) return null;
@@ -68,15 +70,21 @@ export function TripSwitch({
   const origin = reverse ? tripTitle(reverse) : null;
   const many = state.favorites.length > 2 || !reverse;
 
+  function turnAround() {
+    if (!selected || !reverse) return;
+    boardAtFarEnd(reverse, selected);
+    select(reverse.id);
+  }
+
   function handlePress(event: GestureResponderEvent) {
     event.stopPropagation();
-    if (reverse && !many) select(reverse.id);
-    else openPicker();
+    if (many) openPicker();
+    else turnAround();
   }
 
   return <DirectionToggle origin={origin} destination={destination} accentColor={accentColor}
     compact={compact} style={style} many={many} onPress={handlePress}
-    onLongPress={reverse ? () => select(reverse.id) : undefined} />;
+    onLongPress={reverse ? turnAround : undefined} />;
 }
 
 /** Shared direction control; callers own selection and persistence. */

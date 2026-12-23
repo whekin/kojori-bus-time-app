@@ -19,6 +19,7 @@ import { BrandMark } from '@/components/brand-mark';
 import { TtcStatusButton } from '@/components/ttc-status-button';
 import { alpha, Fonts, MaxContentWidth, type AppColors } from '@/constants/theme';
 import { useAppColors } from '@/hooks/use-app-colors';
+import { useFarEnd } from '@/hooks/use-far-end';
 import { useI18n } from '@/hooks/use-i18n';
 import { capitalize } from '@/i18n/capitalize';
 import { useReducedMotion } from '@/hooks/use-reduced-motion';
@@ -260,6 +261,7 @@ function TripCard({
   const { t, resolvedLanguage, localizedStopName } = useI18n();
   const stopNames = useStopNames();
   const tripTitle = useFavoriteTitle();
+  const boardAtFarEnd = useFarEnd();
   const storageKey = '@trip_card_direction:' + trips.map(trip => trip.id).sort().join('|');
   /** Undefined until it is read. */
   const [turned, setTurned] = useState(() => turnedByHand.get(storageKey));
@@ -295,6 +297,7 @@ function TripCard({
 
   function turnAround() {
     if (!other) return;
+    boardAtFarEnd(other, trip);
     setTurned(rememberTurn(storageKey, other.id));
   }
 

@@ -5,6 +5,7 @@ import Svg, { Defs, LinearGradient, Rect, Stop } from 'react-native-svg';
 
 import { RoundButton } from '@/components/round-button';
 import { Fonts } from '@/constants/theme';
+import { useFarEnd } from '@/hooks/use-far-end';
 import { useI18n } from '@/hooks/use-i18n';
 import { useFavorites } from '@/transit/favorites';
 import { reverseTrip } from '@/transit/model';
@@ -42,6 +43,7 @@ export function TripHeader({ sky, ink, top, actions, children }: {
   const fade = `sky${useId().replace(/\W/g, '')}`;
   const { t } = useI18n();
   const { state, selected, select } = useFavorites();
+  const boardAtFarEnd = useFarEnd();
   const { openPicker } = useTripUi();
   const tripTitle = useFavoriteTitle();
   if (!selected) return null;
@@ -86,7 +88,10 @@ export function TripHeader({ sky, ink, top, actions, children }: {
           <RoundButton
             icon="swap-horizontal"
             label={t('directionAccessibility', { origin: tripTitle(reverse), destination })}
-            onPress={() => select(reverse.id)}
+            onPress={() => {
+              boardAtFarEnd(reverse, selected);
+              select(reverse.id);
+            }}
             onLongPress={openPicker}
             testID="boarding-direction-toggle"
             large
