@@ -11,10 +11,39 @@ import {
   tripRouteAccentIndex,
   scheduledDepartures,
   transitTime,
+  type Boarding,
   type Favorite,
 } from "./model";
+import { bakedTypical, dayType, typicalSlotFor, usualLead } from "./typical";
 
 export const FAVORITES_WIDGET_SCHEMA = 3;
+
+const WEEK = ["MONDAY", "TUESDAY", "WEDNESDAY", "THURSDAY", "FRIDAY", "SATURDAY", "SUNDAY"];
+/** A date of each day in WEEK, to ask for its usual times. */
+const A_WEEK = ["2026-01-05", "2026-01-06", "2026-01-07", "2026-01-08", "2026-01-09", "2026-01-10", "2026-01-11"];
+type WidgetPeriod = { fromDay: string; toDay: string; serviceDates: string[]; minutes: number[] };
+
+/**
+ * The widget reads plain times, so where buses usually come before the
+ * timetable it is given the time to be at the stop, as the app shows it. That
+ * differs by day, so a period is told day by day; one whose dates do not fill
+ * its days stays whole and official.
+ */
+function usualPeriods(boarding: Boarding, period: WidgetPeriod): WidgetPeriod[] {
+  const usual = bakedTypical(boarding);
+  const first = WEEK.indexOf(period.fromDay), last = WEEK.indexOf(period.toDay);
+  if (!usual || first < 0 || last < 0) return [period];
+  const days = WEEK.map((_, day) => day).filter((day) =>
+    first <= last ? day >= first && day <= last : day >= first || day <= last);
+  const datesOn = (day: number) => period.serviceDates.filter((date) => (new Date(`${date}T12:00:00Z`).getUTCDay() + 6) % 7 === day);
+  if (period.serviceDates.length && (days.some((day) => !datesOn(day).length) ||
+    days.flatMap(datesOn).length !== period.serviceDates.length)) return [period];
+  return days.map((day) => ({
+    fromDay: WEEK[day]!, toDay: WEEK[day]!, serviceDates: datesOn(day),
+    minutes: period.minutes.map((minutes) =>
+      Math.max(0, minutes + Math.floor(usualLead(usual.slots.get(`${dayType(A_WEEK[day]!)}/${minutes}`)) / 60_000))),
+  }));
+}
 
 export function buildFavoritesWidget(
   favorites: Favorite[],
@@ -32,7 +61,7 @@ export function buildFavoritesWidget(
       id: boardingKey(boarding),
       routeId: boarding.route.id,
       bus: boarding.route.shortName,
-      periods: (schedules.get(patternKey(boarding)) ?? []).map((period) => ({
+      periods: (schedules.get(patternKey(boarding)) ?? []).flatMap((period) => usualPeriods(boarding, {
         fromDay: period.fromDay,
         toDay: period.toDay,
         serviceDates: period.serviceDates,
@@ -56,7 +85,10 @@ export function buildFavoritesWidget(
           schedules.get(patternKey(boarding)) ?? [],
           now,
           now + 7 * 86_400_000,
-        ),
+        ).map((dep) => {
+          const usual = bakedTypical(boarding);
+          return { ...dep, epochMs: dep.epochMs + Math.floor(usualLead(usual && typicalSlotFor(usual, dep.scheduledEpochMs)) / 60_000) * 60_000 };
+        }).filter((dep) => dep.epochMs >= now),
       )
       .sort((a, b) => a.epochMs - b.epochMs)
       .slice(0, 32)

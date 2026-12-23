@@ -45,6 +45,17 @@ describe("passedDepartures", () => {
   it("closes the departure of an evening bus that drives faster than planned", () => {
     expect(passed(["20:08", "20:52", "21:28"], [at("1:8")], "20:52")).toEqual([key("20:52")]);
   });
+  it("goes by the usual time where it is known", () => {
+    const usual = (minutes: number) => ({
+      modelKey: "m", validUntil: Infinity,
+      slots: new Map([["weekday/1012", { offsetMs: minutes * 60_000, offsetFromMs: minutes * 60_000, offsetToMs: minutes * 60_000, samples: 9, basis: "slot" as const }]]),
+    });
+    // Half-way between two departures: the 16:52 by its usual time, nobody's by the timetable.
+    const run = (model?: ReturnType<typeof usual>) =>
+      passedDepartures(mine, [line(["16:20", "16:52", "17:30"])], [at("1:3")], {}, ms("16:39"), model);
+    expect(run()).toEqual([]);
+    expect(run(usual(-12))).toEqual([key("16:52")]);
+  });
   it("says nothing of a bus too early for any departure", () => {
     expect(passed(["19:30", "20:52", "21:28"], [at("1:8")], "20:47")).toEqual([]);
   });

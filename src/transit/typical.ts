@@ -1,6 +1,7 @@
 import { GZAAP_CONTRACT_VERSION, type TypicalDayType, type TypicalWireSlot } from "./gzaap-contract";
-import { serviceMidnight, transitDate, type Boarding } from "./model";
+import { lookupStopId, serviceMidnight, transitDate, type Boarding } from "./model";
 import { withTimeout } from "@/services/fetch-timeout";
+import { TYPICAL_BAKED } from "@/assets/typical-baked";
 
 /**
  * Learned timetable: how far buses usually run from TTC's timetable at a stop,
@@ -91,9 +92,43 @@ function demoModel(): TypicalModel {
   return { modelKey: "demo", slots, validUntil: Date.now() + 3_600_000 };
 }
 
-function dayType(date: string): TypicalDayType {
+/** How much sooner than the timetable to be at the stop: the usual window's start, never later than the timetable. */
+export function usualLead(slot: TypicalSlot | null | undefined) {
+  return slot ? Math.min(0, slot.offsetFromMs) : 0;
+}
+
+export function dayType(date: string): TypicalDayType {
   const day = new Date(`${date}T12:00:00Z`).getUTCDay();
   return day === 6 ? "saturday" : day === 0 ? "sunday" : "weekday";
+}
+
+const HALF_MINUTE_MS = 30_000;
+const baked = new Map<string, TypicalModel | null>();
+
+/**
+ * The usual times the app carries with it, learned once from a month of
+ * passages (assets/typical-baked.ts). They need no network and do not expire:
+ * a departure TTC moves no longer finds its slot and keeps the official time.
+ * Where a line starts buses leave by the timetable, so nothing is kept there.
+ */
+export function bakedTypical(boarding: Boarding): TypicalModel | null {
+  const key = `${boarding.route.id}/${boarding.pattern.patternSuffix}/${lookupStopId(boarding)}`;
+  const known = baked.get(key);
+  if (known !== undefined) return known;
+  const days = TYPICAL_BAKED[key];
+  const slots = new Map<string, TypicalSlot>();
+  days?.forEach((day, i) => {
+    for (const row of day ? day.split(";") : []) {
+      const [minutes, from, middle, to, samples] = row.split(",").map(Number) as [number, number, number, number, number];
+      slots.set(`${DAY_TYPES[i]}/${minutes}`, {
+        offsetFromMs: from * HALF_MINUTE_MS, offsetMs: middle * HALF_MINUTE_MS, offsetToMs: to * HALF_MINUTE_MS,
+        samples, basis: "slot",
+      });
+    }
+  });
+  const model = slots.size ? { modelKey: "baked", slots, validUntil: Infinity } : null;
+  baked.set(key, model);
+  return model;
 }
 
 /**

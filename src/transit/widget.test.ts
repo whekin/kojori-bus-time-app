@@ -51,3 +51,31 @@ it("names stops as the rider does", () => {
   expect(label({ "1:1": "Дом" }).directions.n.stopLabel).toBe("Дом");
   expect(label({ "1:1": "Дом" }).iosSchedule.stops[0].names.en).toBe("Дом");
 });
+
+describe("widget times", () => {
+  const center: Boarding = {
+    route: { id: "1:R98445", shortName: "316", longName: "", mode: "BUS" },
+    pattern: { patternSuffix: "0:01", headsign: "Tbilisi" },
+    stop: { id: "1:3078", label: "Kojori Center" },
+  };
+  const trip = { id: "t", title: "", boardings: [center], stopId: "1:3078" } as Favorite;
+  const week = ["2026-12-23", "2026-12-24", "2026-12-25", "2026-12-26", "2026-12-27", "2026-12-28", "2026-12-29"];
+  const build = (serviceDates: string[], boardingId = "1:3078") =>
+    buildFavoritesWidget([{ ...trip, boardings: [{ ...center, stop: { ...center.stop, id: boardingId } }] }],
+      new Map([["1:R98445/0:01", [{ fromDay: "MONDAY", toDay: "SUNDAY", serviceDates, stops: [{ id: boardingId, name: "", position: 1, arrivalTimes: "16:48,16:50" }] }]]]),
+      "en", palette, {}, "gzaap", Date.parse("2026-12-23T16:00:00+04:00")).directions.t!;
+
+  it("are when to be at the stop, day by day, as in the app", () => {
+    const { periodGroups, items } = build(week);
+    const periods = periodGroups[0]!.periods;
+    expect(periods.map((p) => p.fromDay)).toEqual(["MONDAY", "TUESDAY", "WEDNESDAY", "THURSDAY", "FRIDAY", "SATURDAY", "SUNDAY"]);
+    expect(periods[2]!.serviceDates).toEqual(["2026-12-23"]);
+    // The 16:48 leaves from 16:41 on; TTC has no 16:50, so nothing is known of it.
+    expect(periods[2]!.minutes).toEqual([16 * 60 + 41, 16 * 60 + 50]);
+    expect(items[0]!.time).toBe("16:41");
+  });
+  it("stay official where days are missing or nothing is known", () => {
+    expect(build(week.slice(0, 3)).periodGroups[0]!.periods).toHaveLength(1);
+    expect(build(week, "1:999").periodGroups[0]!.periods[0]!.minutes).toEqual([16 * 60 + 48, 16 * 60 + 50]);
+  });
+});

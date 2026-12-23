@@ -73,3 +73,12 @@ cd android
 ```
 
 Swift calendar tests also cover arbitrary routes, legacy widget identifiers, Tbilisi timezone and midnight. The extension's SwiftUI/App Intents sources were typechecked against the iOS simulator SDK. Signed iOS device/App Group behavior still needs a provisioned native build.
+
+## Usual times
+
+`assets/typical-baked.ts` holds how far from TTC's timetable the buses of 380 and 316 usually come, per stop, departure and kind of day. It was learned once from passages seen between 24 November and 23 December 2026 and needs no server. Eight buses in ten came inside each window. In weeks the model had not seen, a rider at the stop from the window's start missed 7–11% of buses; one who went by the timetable missed 41–90%.
+
+- `bakedTypical` (`src/transit/typical.ts`) reads it; a live estimate always wins, and a departure TTC has moved no longer finds its slot and keeps the official time. First stops are left out: buses leave there by the timetable.
+- `passedDepartures` weighs a bus that has driven by against the usual time.
+- Widgets get plain times already moved to the window's start (`usualPeriods` in `src/transit/widget.ts`).
+- To regenerate: `bun scripts/export-typical.ts <history dir> <app repo>` in gzaap-backend.

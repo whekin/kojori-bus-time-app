@@ -3,7 +3,7 @@ import {watchDeadline,displayNow} from './deadline';
 import {withOurTimes,withRecentSlots} from './our-times';
 import {emptySlotMemory,rememberSlots,settleRows,withLastLive,withoutPassed,type SlotMemory} from './slot-memory';
 import {passageMatters,passedDepartures} from './passed-stop';
-import {fetchTypical,typicalBoardingEnabled} from './typical';
+import {bakedTypical,fetchTypical,typicalBoardingEnabled} from './typical';
 import { useQueries } from "@tanstack/react-query";
 import { useEffect, useState } from "react";
 import { AppState } from "react-native";
@@ -102,7 +102,7 @@ export function useFavoriteDepartures(
   });
   // The picture above the card asks for the same positions more often; both read one cache.
   const wantsPositions = patterns.map((b, i) =>
-    places || requiresVehicleEvidence(b) || passageMatters(b, schedules[i]?.data ?? [], now));
+    places || requiresVehicleEvidence(b) || passageMatters(b, schedules[i]?.data ?? [], now, bakedTypical(b)));
   const positions = useQueries({
     queries: patterns.map((b, i) => positionsQuery(b, active && wantsPositions[i]!, 30_000)),
   });
@@ -229,7 +229,7 @@ export function useFavoriteDepartures(
   });
   const typicalModels = new Map(boardings.map((boarding, index) => {
     const model = typical[index]?.data;
-    return [boardingKey(boarding), model && model.validUntil > now ? model : null] as const;
+    return [boardingKey(boarding), model && model.validUntil > now ? model : bakedTypical(boarding)] as const;
   }));
   const [storedMemory, setMemory] = useState<SlotMemory>(emptySlotMemory);
   const passedKeys = passedEarlyCards.flatMap((card) => card.departureKey ? [card.departureKey] : []);
@@ -274,7 +274,7 @@ export function useFavoriteDepartures(
     if (!query?.data || query.isError || now - query.dataUpdatedAt > 90_000) return [];
     const schedule = scheduleFor(boarding);
     return [
-      ...passedDepartures(boarding, schedule, query.data, memory.lastLive, cardNow),
+      ...passedDepartures(boarding, schedule, query.data, memory.lastLive, cardNow, typicalModels.get(boardingKey(boarding))),
       ...settled.overdue
         .filter((row) => boardingKey(row.boarding) === boardingKey(boarding) &&
           departedFromStart(boarding, schedule, query.data, row.scheduledEpochMs, cardNow))

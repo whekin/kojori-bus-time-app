@@ -9,6 +9,7 @@ import {
   transitDate,
   type Boarding,
 } from "./model";
+import { typicalSlotFor, type TypicalModel } from "./typical";
 
 const MINUTE_MS = 60_000;
 /** Further down the line nobody can say any more when a bus was at the stop. */
@@ -26,17 +27,31 @@ const LATE_GAP_MS = 15 * MINUTE_MS;
 /** How far around now departures are weighed against each other. */
 const SLOTS_AROUND_MS = 3 * 60 * MINUTE_MS;
 
+/** The departures around now with when their buses are expected: at the usual time where it is known. */
+function slotsAround(boarding: Boarding, periods: SchedulePeriod[], now: number, usual?: TypicalModel | null) {
+  return scheduledDepartures(boarding, periods, now - SLOTS_AROUND_MS, now + SLOTS_AROUND_MS)
+    .map(({ key, scheduledEpochMs }) => ({
+      key,
+      expected: scheduledEpochMs + ((usual && typicalSlotFor(usual, scheduledEpochMs)?.offsetMs) || 0),
+    }))
+    .sort((a, b) => a.expected - b.expected);
+}
+
 /**
  * Whether seeing the buses could close a departure now: one is due about now,
  * and it stands far enough from its neighbours to tell its bus from theirs.
  * Spares the request where the answer would change nothing.
  */
-export function passageMatters(boarding: Boarding, periods: SchedulePeriod[], now: number): boolean {
-  const slots = scheduledDepartures(boarding, periods, now - SLOTS_AROUND_MS, now + SLOTS_AROUND_MS)
-    .map((slot) => slot.scheduledEpochMs);
-  return slots.some((planned, i) =>
-    planned >= now - MAX_LATE_MS && planned <= now + MAX_EARLY_MS &&
-    (planned - (slots[i - 1] ?? -Infinity) >= EARLY_GAP_MS || (slots[i + 1] ?? Infinity) - planned >= LATE_GAP_MS));
+export function passageMatters(
+  boarding: Boarding,
+  periods: SchedulePeriod[],
+  now: number,
+  usual?: TypicalModel | null,
+): boolean {
+  const slots = slotsAround(boarding, periods, now, usual).map((slot) => slot.expected);
+  return slots.some((expected, i) =>
+    expected >= now - MAX_LATE_MS && expected <= now + MAX_EARLY_MS &&
+    (expected - (slots[i - 1] ?? -Infinity) >= EARLY_GAP_MS || (slots[i + 1] ?? Infinity) - expected >= LATE_GAP_MS));
 }
 
 /**
@@ -53,6 +68,7 @@ export function passedDepartures(
   /** The last live estimate per departure, see SlotMemory. */
   lastLive: Readonly<Record<string, number>>,
   now: number,
+  usual?: TypicalModel | null,
 ): string[] {
   const { period } = periodForDate(periods, transitDate(now));
   if (!period) return [];
@@ -63,8 +79,8 @@ export function passedDepartures(
   // A line that comes by twice cannot tell a bus that has left from one coming round again.
   if (calls.length !== 1) return [];
   const selected = calls[0]!;
-  const slots = scheduledDepartures(boarding, periods, now - SLOTS_AROUND_MS, now + SLOTS_AROUND_MS)
-    .map((slot) => ({ key: slot.key, planned: slot.scheduledEpochMs, live: lastLive[slot.key] ?? null }));
+  const slots = slotsAround(boarding, periods, now, usual)
+    .map((slot) => ({ ...slot, live: lastLive[slot.key] ?? null }));
   const { lat, lon } = boarding.stop;
 
   const passed = new Set<string>();
@@ -92,13 +108,13 @@ export function passedDepartures(
     }
     let index = -1;
     slots.forEach((slot, i) => {
-      if (index < 0 || Math.abs(slot.planned - at) < Math.abs(slots[index]!.planned - at)) index = i;
+      if (index < 0 || Math.abs(slot.expected - at) < Math.abs(slots[index]!.expected - at)) index = i;
     });
     if (index < 0) continue;
-    const { key, planned } = slots[index]!;
-    const before = planned - (slots[index - 1]?.planned ?? -Infinity);
-    const after = (slots[index + 1]?.planned ?? Infinity) - planned;
-    const off = at - planned;
+    const { key, expected } = slots[index]!;
+    const before = expected - (slots[index - 1]?.expected ?? -Infinity);
+    const after = (slots[index + 1]?.expected ?? Infinity) - expected;
+    const off = at - expected;
     const clear = off < 0
       ? before >= EARLY_GAP_MS && -off <= Math.min(MAX_EARLY_MS, before / 3)
       : after >= LATE_GAP_MS && off <= MAX_LATE_MS;
