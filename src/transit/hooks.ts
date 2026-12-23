@@ -2,6 +2,7 @@ import {etaPreviewEnabled,etaPreviewBoardingEnabled,fetchEtaPreview,selectEtaPre
 import {watchDeadline,displayNow} from './deadline';
 import {withOurTimes,withRecentSlots} from './our-times';
 import {emptySlotMemory,rememberSlots,settleRows,withLastLive,withoutPassed,type SlotMemory} from './slot-memory';
+import {passedDepartures} from './passed-stop';
 import {fetchTypical,typicalBoardingEnabled} from './typical';
 import { useQueries } from "@tanstack/react-query";
 import { useEffect, useState } from "react";
@@ -260,17 +261,26 @@ export function useFavoriteDepartures(
   const memory = rememberSlots(storedMemory, passedKeys, cardNow, matched);
   const estimated = withLastLive(matched, memory, cardNow);
   const settled = settleRows(estimated, memory, cardNow);
-  const rows = settled.catchable;
-  // At a route's first stop the bus that left is on the map: a departure whose
-  // bus TTC shows driving away is gone, not "not confirmed". Remembered, so a
-  // later gap in the feed does not bring the notice back.
-  const departedKeys = settled.overdue
-    .filter((row) => {
-      const query = positionsFor(row.boarding);
-      const fresh = query?.data && !query.isError && now - query.dataUpdatedAt <= 90_000 ? query.data : null;
-      return fresh != null && departedFromStart(row.boarding, scheduleFor(row.boarding), fresh, row.scheduledEpochMs, cardNow);
-    })
+  // The bus that has gone is on the map: a departure whose bus TTC shows driving
+  // away from the stop is over, neither next nor "not confirmed". Remembered, so
+  // a later gap in the feed does not bring it back.
+  const gone = new Set(boardings.flatMap((boarding) => {
+    const query = positionsFor(boarding);
+    if (!query?.data || query.isError || now - query.dataUpdatedAt > 90_000) return [];
+    const schedule = scheduleFor(boarding);
+    return [
+      ...passedDepartures(boarding, schedule, query.data, memory.lastLive, cardNow),
+      ...settled.overdue
+        .filter((row) => boardingKey(row.boarding) === boardingKey(boarding) &&
+          departedFromStart(boarding, schedule, query.data, row.scheduledEpochMs, cardNow))
+        .map((row) => row.key),
+    ];
+  }));
+  // A bus TTC still times is still coming.
+  const departedKeys = [...settled.catchable, ...settled.overdue]
+    .filter((row) => !row.live && gone.has(row.key))
     .map((row) => row.key);
+  const rows = settled.catchable.filter((row) => !departedKeys.includes(row.key));
   const overdue = settled.overdue.filter((row) => !departedKeys.includes(row.key));
   const nextMemory = departedKeys.length ? rememberSlots(memory, departedKeys, cardNow) : memory;
   if (nextMemory !== storedMemory) setMemory(nextMemory);

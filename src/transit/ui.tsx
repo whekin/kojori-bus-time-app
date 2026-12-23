@@ -43,18 +43,20 @@ export function RouteTag({
   route,
   trip,
   large = false,
+  compact = false,
 }: {
   route: TransitRoute;
   trip: Favorite;
   large?: boolean;
+  compact?: boolean;
 }) {
   const colors = useAppColors();
   return (
-    <View style={[tagStyles.tag, large && tagStyles.tagLarge, { backgroundColor: routeColor(route, colors, trip) }]}>
+    <View style={[tagStyles.tag, large && tagStyles.tagLarge, compact && tagStyles.compact, { backgroundColor: routeColor(route, colors, trip) }]}>
       {!isPlainBus(route) ? (
         <MaterialCommunityIcons name={transitModeIcon(route)} size={large ? 19 : 14} color={colors.bg} />
       ) : null}
-      <Text style={[tagStyles.text, large && tagStyles.textLarge, { color: colors.bg }]} maxFontSizeMultiplier={1.3}>
+      <Text style={[tagStyles.text, large && tagStyles.textLarge, compact && tagStyles.compactText, { color: colors.bg }]} maxFontSizeMultiplier={1.3}>
         {route.shortName}
       </Text>
     </View>
@@ -72,14 +74,16 @@ const tagStyles = StyleSheet.create({
     justifyContent: "center",
     gap: 4,
   },
+  compact: { minWidth: 36, height: 22, paddingHorizontal: 6, gap: 2 },
+  compactText: { fontSize: 12, lineHeight: 16 },
   tagLarge: { minWidth: 64, height: 42, paddingHorizontal: 13, borderRadius: 21, gap: 6 },
   text: { fontSize: 14, lineHeight: 18, fontWeight: "800", fontVariant: ["tabular-nums"] },
   textLarge: { fontSize: 21, lineHeight: 26, fontFamily: Fonts.rounded },
 });
 
 export function useFavoriteTitle() {
-  const { t } = useI18n();
+  const { t, resolvedLanguage } = useI18n();
   return (favorite: Favorite) =>
     favorite.title.trim() ||
-    [...new Set(favorite.boardings.map((boarding) => patternLabel(boarding, t)))].join(" / ");
+    [...new Set(favorite.boardings.map((boarding) => patternLabel(boarding, t, resolvedLanguage)))].join(" / ");
 }

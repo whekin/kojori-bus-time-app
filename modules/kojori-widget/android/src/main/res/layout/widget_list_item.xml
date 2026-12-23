@@ -3,82 +3,48 @@
   android:id="@+id/item_root"
   android:layout_width="match_parent"
   android:layout_height="wrap_content"
-  android:orientation="vertical">
-
-  <LinearLayout
-    android:layout_width="match_parent"
-    android:layout_height="wrap_content"
-    android:gravity="center_vertical"
-    android:orientation="horizontal"
-    android:paddingVertical="6dp"
-    android:paddingHorizontal="2dp">
-
-    <TextView
-      android:id="@+id/item_bus"
-      android:layout_width="wrap_content"
-      android:layout_height="wrap_content"
-      android:minWidth="44dp"
-      android:background="@drawable/widget_bus_chip"
-      android:gravity="center"
-      android:paddingHorizontal="8dp"
-      android:paddingVertical="5dp"
-      android:textColor="@color/widget_text"
-      android:textSize="13sp"
-      android:textStyle="bold"
-      android:fontFamily="sans-serif-medium" />
-
-    <TextView
-      android:id="@+id/item_spacer"
-      android:layout_marginStart="10dp"
-      android:layout_width="0dp"
-      android:layout_height="wrap_content"
-      android:layout_weight="1" />
-
-    <TextView
-      android:id="@+id/item_countdown"
-      android:layout_marginEnd="6dp"
-      android:layout_width="wrap_content"
-      android:layout_height="wrap_content"
-      android:ellipsize="end"
-      android:gravity="end"
-      android:maxLines="1"
-      android:textColor="@color/widget_text_dim"
-      android:textSize="11sp"
-      android:textStyle="bold" />
-
-    <TextView
-      android:id="@+id/item_time"
-      android:layout_width="wrap_content"
-      android:layout_height="wrap_content"
-      android:gravity="end"
-      android:textColor="@color/widget_text"
-      android:textSize="18sp"
-      android:textStyle="bold"
-      android:fontFamily="sans-serif-medium"
-      android:fontFeatureSettings="tnum"
-      android:letterSpacing="-0.01" />
-  </LinearLayout>
+  android:gravity="center_vertical"
+  android:orientation="horizontal"
+  android:paddingHorizontal="10dp"
+  android:paddingVertical="5dp">
 
   <TextView
-    android:id="@+id/item_last_today"
-    android:layout_width="match_parent"
+    android:id="@+id/item_bus"
+    android:layout_width="wrap_content"
+    android:layout_height="24sp"
+    android:background="@drawable/widget_bus_chip"
+    android:gravity="center"
+    android:includeFontPadding="false"
+    android:minWidth="40dp"
+    android:paddingHorizontal="6dp"
+    android:text="380"
+    android:textColor="#FFFFFFFF"
+    android:textSize="13sp"
+    android:textStyle="bold" />
+
+  <TextView
+    android:id="@+id/item_time"
+    android:layout_width="wrap_content"
     android:layout_height="wrap_content"
-    android:gravity="end"
+    android:layout_marginStart="8dp"
+    android:fontFeatureSettings="tnum"
+    android:includeFontPadding="false"
     android:maxLines="1"
-    android:paddingEnd="2dp"
-    android:paddingBottom="3dp"
-    android:text="@string/widget_last_today"
-    android:textColor="@color/widget_route_0"
-    android:textSize="9sp"
-    android:textStyle="bold"
-    android:visibility="gone" />
+    android:text="10:15"
+    android:textColor="@color/widget_text"
+    android:textSize="18sp"
+    android:textStyle="bold" />
 
-  <ImageView
-    android:id="@+id/item_divider"
-    android:layout_width="match_parent"
-    android:layout_height="1dp"
-    android:layout_marginStart="54dp"
-    android:background="@color/widget_border"
-    android:importantForAccessibility="no" />
-
+  <TextView
+    android:id="@+id/item_countdown"
+    android:layout_width="0dp"
+    android:layout_height="wrap_content"
+    android:layout_marginStart="8dp"
+    android:layout_weight="1"
+    android:ellipsize="end"
+    android:gravity="end"
+    android:includeFontPadding="false"
+    android:maxLines="1"
+    android:textColor="@color/widget_text_dim"
+    android:textSize="12sp" />
 </LinearLayout>

@@ -5,10 +5,8 @@
   <string name="widget_no_departures_soon">Скоро отправлений нет</string>
   <string name="widget_next_favorite">Следующее избранное</string>
   <string name="widget_city_kojori">Коджори</string>
-  <string name="widget_city_tbilisi">Тбилиси</string>
   <string name="widget_today">Сегодня</string>
-  <string name="widget_next_departure">Следующий рейс</string>
   <string name="widget_last_today">Последний рейс</string>
-  <string name="widget_preview_stop">от ул. Сулхан-Саба [#853]</string>
+  <string name="widget_preview_stop">Мост Бараташвили</string>
   <string name="widget_preview_countdown">через 12 мин</string>
 </resources>

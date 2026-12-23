@@ -2,12 +2,13 @@ import MaterialCommunityIcons from '@expo/vector-icons/MaterialCommunityIcons';
 import React, { useState } from 'react';
 import { ActivityIndicator, Pressable, StyleSheet, Text, useWindowDimensions, View } from 'react-native';
 
+import { Heading } from '@/components/heading';
 import { ApproachRoad } from '@/components/approach-road';
 import { LiveDot } from '@/components/live-dot';
 import { PassedEarlyNotice } from '@/components/passed-early-card';
 import { PlannedTime } from '@/components/planned-time';
 import { TimeSourcesPanel } from '@/components/time-sources';
-import { Fonts, type AppColors } from '@/constants/theme';
+import { TripFonts, type AppColors } from '@/constants/theme';
 import { useAppColors } from '@/hooks/use-app-colors';
 import { useCountdown } from '@/hooks/use-countdown';
 import { useI18n } from '@/hooks/use-i18n';
@@ -134,7 +135,7 @@ export function NextBusCard({ dep, trip, isLoading, news, approach, passed, star
         <View style={styles.head}>
           <RouteTag route={dep.route} trip={trip} large />
           <View style={styles.headCopy}>
-            <Text style={styles.title} numberOfLines={2}>{news ?? t('homeNextDeparture')}</Text>
+            <Heading style={styles.title} numberOfLines={2}>{news ?? t('homeNextDeparture')}</Heading>
             <View style={styles.statusRow}>
               {seen ? <LiveDot /> : null}
               <Text style={[styles.status, seen && { color: colors.live }]} numberOfLines={2}>{statusText}</Text>
@@ -208,9 +209,9 @@ const getStyles = createThemedStyles((C: AppColors) => StyleSheet.create({
   status: { flexShrink: 1, color: C.textDim, fontSize: 13.5, lineHeight: 18, fontWeight: '600' },
   answer: { minHeight: 66, flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', columnGap: 8 },
   stacked: { flexWrap: 'wrap' },
-  figure: { flexShrink: 0, color: C.text, fontFamily: Fonts.rounded, fontWeight: '800', letterSpacing: -1 },
+  figure: { flexShrink: 0, color: C.text, fontFamily: TripFonts.clock, letterSpacing: -1 },
   unit: { fontSize: 24, fontWeight: '700', letterSpacing: 0 },
-  anyMinute: { flexShrink: 1, maxWidth: '50%', color: C.text, fontFamily: Fonts.rounded, fontSize: 27, lineHeight: 36, fontWeight: '800', letterSpacing: -0.5 },
+  anyMinute: { flexShrink: 1, maxWidth: '50%', color: C.text, fontFamily: TripFonts.clock, fontSize: 27, lineHeight: 36, letterSpacing: -0.5 },
   longWord: { fontSize: 23, lineHeight: 31 },
   wholeRow: { maxWidth: '100%' },
   beside: { flexShrink: 1, maxWidth: 150, marginLeft: 'auto', alignItems: 'flex-end' },

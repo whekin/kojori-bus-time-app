@@ -1,5 +1,6 @@
 import React, { useImperativeHandle, useMemo, useRef } from 'react';
 import { StyleSheet } from 'react-native';
+import { useAnimatedStyle, useDerivedValue, useSharedValue } from 'react-native-reanimated';
 
 import type { TripMapProps, TripMapStop } from '@/components/trip-map';
 import { VehicleCallout } from '@/components/vehicle-callout';
@@ -13,11 +14,11 @@ import { toScene, type ScenePoint } from './projection';
 import { SceneBus } from './scene-bus';
 import { SCENE_INK, sceneLookFor } from './scene-look';
 import { useWinterMap } from './use-scene-look';
-import { SceneMap, SceneMarker, type SceneCamera, type SceneMapHandle, type SceneView } from './scene-map';
+import { MarkerStand, markerStyle, SceneMap, SceneMarker, type SceneCamera, type SceneMapHandle, type SceneView } from './scene-map';
 import { PlaceName, RiderDot } from './scene-pins';
 import { busAt, depth, ORDINARY_RANK, SceneSigns, signAt, signsInView, TAP_REACH_DP, type SceneSign } from './scene-signs';
 import { sceneRoutes, sceneStops, type PlacedStop } from './scene-trip';
-import { nameCovered, numberSpots, spread } from './spread';
+import { nameFits, nameCovered, numberSpots, spreadNames } from './spread';
 import type { SceneLook } from './tiles';
 import { usualScale } from './usual-scale';
 import { busesInView, useDrivenBuses } from './use-driven-buses';
@@ -32,7 +33,7 @@ const FRAME_DP = { top: 66, right: 84, bottom: 92, left: 40 };
 
 /** The illustrated map, for trips that run inside it. */
 export function TripScene({
-  ref, trip, routes, stops, vehicles, focusedStop, userPosition, openVehicleKey, isActive, themeMode, insets, focus,
+  ref, trip, routes, stops, vehicles, focusedStop, userPosition, openVehicleKey, isActive, themeMode, insets, focus, hiddenBottom,
   onReady, onExplore, onPressStop, onPressVehicle, onPressMap,
 }: TripMapProps) {
   const look = sceneLookFor(themeMode, useWinterMap());
@@ -102,14 +103,19 @@ export function TripScene({
         isActive={isActive}
         focus={focus}
         covered={insets}
+        hiddenBottom={hiddenBottom}
         onExplore={onExplore}
         onTap={handleTap}
         onReady={onReady}>
         {(camera, view) => {
-          const numbers = numberSpots(buses, bigSigns, view?.scale ?? 1);
+          const visible = busesInView(buses, view);
+          const numbers = numberSpots(visible, bigSigns, view?.scale ?? 1);
           return (
             <>
-              <PlaceNames camera={camera} view={view} look={look} buses={buses} signs={bigSigns} />
+              <PlaceNames
+                camera={camera} view={view} look={look} buses={visible} signs={bigSigns}
+                focus={focus} insets={insets}
+              />
               <SceneSigns
                 camera={camera}
                 view={view}
@@ -121,7 +127,7 @@ export function TripScene({
               {rider ? (
                 <SceneMarker camera={camera} at={rider} zIndex={depth(rider, 'rider')} glideMs={800} anchor="center"><RiderDot color={ink.rider} /></SceneMarker>
               ) : null}
-              {busesInView(buses, view).map(bus => {
+              {visible.map(bus => {
                 const vehicle = vehicles.find(({ key }) => key === bus.key);
                 if (!vehicle) return null;
                 const { title, subtitle, mode, line } = vehicle;
@@ -172,8 +178,7 @@ function signsOf(
   return signs;
 }
 
-const NAME_GAP_DP = 62;
-function PlaceNames({ camera, view, look, buses, signs }: {
+function PlaceNames({ camera, view, look, buses, signs, focus, insets }: Pick<TripMapProps, 'focus' | 'insets'> & {
   camera: SceneCamera;
   view: SceneView | null;
   look: SceneLook;
@@ -184,10 +189,10 @@ function PlaceNames({ camera, view, look, buses, signs }: {
   const { resolvedLanguage } = useI18n();
   if (!view) return null;
   const { left, top, right, bottom } = view.rect;
-  const shown = spread(
+  const shown = spreadNames(
     PLACES.filter(({ x, y, from, to }) =>
       view.scale >= from && view.scale < to && x > left && x < right && y > top && y < bottom),
-    NAME_GAP_DP / view.scale,
+    view.scale,
   );
   return shown.map(place => (
     <Name
@@ -196,22 +201,46 @@ function PlaceNames({ camera, view, look, buses, signs }: {
       look={look}
       place={place}
       name={place.names[resolvedLanguage]}
+      focus={focus}
+      above={insets.top}
+      below={insets.bottom}
       hidden={nameCovered(place, buses, signs, view.scale)}
     />
   ));
 }
 
 /** Drawn again only when it changes itself, not every second with the buses. */
-const Name = React.memo(function Name({ camera, look, place, name, hidden }: {
+const Name = React.memo(function Name({ camera, look, place, name, hidden, focus, above, below }: {
+  focus: number;
+  above: number;
+  below: number;
   camera: SceneCamera;
   look: SceneLook;
   place: NamedPlace;
   name: string;
   hidden: boolean;
 }) {
+  const labelWidth = useSharedValue(120);
+  const { x, y } = place;
+  // The parent moves all labels together. Only a change in visibility or zoom
+  // needs to update an individual marker's style while the map moves.
+  const visible = useDerivedValue(() => {
+    const width = camera.width.get();
+    const height = camera.height.get();
+    const scale = camera.scale.get();
+    return nameFits(
+      width / 2 + (x - camera.x.get()) * scale,
+      height * focus + (y - camera.y.get()) * scale,
+      labelWidth.get(), width, above, height - below,
+    );
+  });
+  const style = useAnimatedStyle(() => ({
+    ...markerStyle(x, y, camera.scale.get(), true),
+    opacity: visible.get() ? 1 : 0,
+  }));
   return (
-    <SceneMarker camera={camera} at={place} steady>
-      <PlaceName look={look} kind={place.kind} name={name} hidden={hidden} />
-    </SceneMarker>
+    <MarkerStand style={style}>
+      <PlaceName look={look} kind={place.kind} name={name} hidden={hidden} onWidth={width => labelWidth.set(width)} />
+    </MarkerStand>
   );
 });

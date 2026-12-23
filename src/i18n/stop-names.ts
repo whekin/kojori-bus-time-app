@@ -1,6 +1,7 @@
 import type { ResolvedLanguage } from '@/i18n/languages';
 import type { StopInfo } from '@/services/ttc';
 
+import { russianName } from './russian-names';
 import { LANDMARK_NAMES, OFFICIAL_NAMES } from './stop-name-table';
 
 /** The rider's own names by stop id, from Settings. */
@@ -19,6 +20,7 @@ export function officialStopName(stop: StopOrId, language: ResolvedLanguage, fal
   const id = idOf(stop);
   const label = typeof stop === 'string' ? fallback : stop.label;
   return OFFICIAL.get(id)?.[language]
+    ?? (language === 'ru' && label ? russianName(label) : null)
     ?? (label || `Stop #${id.split(':')[1] ?? id}`);
 }
 

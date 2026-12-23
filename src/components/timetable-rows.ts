@@ -1,9 +1,11 @@
 import type { SchedulePeriod } from "@/services/ttc";
 import {
+  lookupStopId,
   patternKey,
   periodForDate,
   scheduledDepartures,
   serviceMidnight,
+  shiftTransitDate,
   type Boarding,
   type TransitDeparture,
 } from "@/transit/model";
@@ -55,22 +57,44 @@ export function groupByHour(rows: TimetableRow[]): TimetableHour[] {
   return hours;
 }
 
+/** The days of the coming week that run by one and the same timetable. */
+export type DayPlan = {
+  /** `YYYY-MM-DD`, the nearest first. */
+  dates: string[];
+  /** Runs of weekdays, Monday is 0: [[0, 4]] for Monday to Friday. */
+  runs: [number, number][];
+};
+
 /**
- * Whether TTC confirmed the date's timetable for every boarding that runs
- * that day. `null` when no boarding has a timetable for the date at all.
+ * The seven days from `from`, put together by what runs on them. Most Kojori
+ * buses run alike all week; in the city Saturday and Sunday often differ.
  */
-export function dayConfirmation(
-  boardings: Boarding[],
-  periods: PeriodsByPattern,
-  date: string,
-): "confirmed" | "weekly" | null {
-  const found = boardings
-    .map((b) => periods[patternKey(b)])
-    .filter((p): p is SchedulePeriod[] => Boolean(p?.length))
-    .map((p) => periodForDate(p, date))
-    .filter((result) => result.period);
-  if (!found.length) return null;
-  return found.every((result) => result.confirmed) ? "confirmed" : "weekly";
+export function dayPlans(boardings: Boarding[], periods: PeriodsByPattern, from: string): DayPlan[] {
+  const plans = new Map<string, string[]>();
+  for (let offset = 0; offset < 7; offset += 1) {
+    const date = shiftTransitDate(from, offset);
+    const plan = boardings
+      .map((b) => {
+        const { period } = periodForDate(periods[patternKey(b)] ?? [], date);
+        return period?.stops.find((stop) => stop.id === lookupStopId(b))?.arrivalTimes ?? "";
+      })
+      .join("|");
+    plans.set(plan, [...(plans.get(plan) ?? []), date]);
+  }
+  return [...plans.values()]
+    .map((dates) => ({ dates, runs: weekdayRuns(dates) }))
+    .sort((a, b) => a.runs[0][0] - b.runs[0][0]);
+}
+
+function weekdayRuns(dates: string[]) {
+  const days = dates.map((date) => (new Date(`${date}T12:00:00Z`).getUTCDay() + 6) % 7).sort((a, b) => a - b);
+  const runs: [number, number][] = [];
+  for (const day of days) {
+    const last = runs[runs.length - 1];
+    if (last?.[1] === day - 1) last[1] = day;
+    else runs.push([day, day]);
+  }
+  return runs;
 }
 
 /** Distinct routes boardable at the active stop, in trip order. */

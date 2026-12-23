@@ -1,4 +1,5 @@
 import MaterialCommunityIcons from '@expo/vector-icons/MaterialCommunityIcons';
+import { useQueries } from '@tanstack/react-query';
 import * as Location from 'expo-location';
 import React, { useEffect, useEffectEvent, useMemo, useRef, useState } from 'react';
 import { Linking, Platform, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
@@ -29,20 +30,24 @@ import { useBackStep } from '@/hooks/use-back-step';
 import { findPlace, type RiderPlace } from '@/services/rider-place';
 import { getClosestStopCandidate } from '@/hooks/use-closest-stop';
 import { useI18n } from '@/hooks/use-i18n';
-import { useBottomTabInset, useMapBeside, useScreenSize } from '@/hooks/use-layout';
+import { capitalize } from '@/i18n/capitalize';
+import { useOnScreen } from '@/hooks/use-on-screen';
+import { MEDIUM_COLUMN_WIDTH, useBottomTabInset, useMapBeside, useScreenSize } from '@/hooks/use-layout';
 import { useReducedMotion } from '@/hooks/use-reduced-motion';
 import { useSettings } from '@/hooks/use-settings';
 import { useStopInHand } from '@/hooks/use-stop-in-hand';
 import { useTabNav } from '@/hooks/use-tab-nav';
-import { useTripRoutes, useTripVehicles } from '@/hooks/use-trip-map';
+import { combineData, useTripRoutes, useTripVehicles } from '@/hooks/use-trip-map';
 import { useTtcStatusRefresh } from '@/hooks/use-ttc-status-refresh';
 import { useWatchedPosition } from '@/map';
 import { SCENE_INK, sceneLookFor } from '@/scene/scene-look';
 import { tripInScene } from '@/scene/scene-trip';
 import { TripScene } from '@/scene/trip-scene';
 import { useWinterMap } from '@/scene/use-scene-look';
-import { findStop, type StopInfo } from '@/services/ttc';
-import { isPlainBus, patternKey, tripStops, type Favorite } from '@/transit/model';
+import { findStop, type SchedulePeriod, type StopInfo } from '@/services/ttc';
+import { scheduleQuery } from '@/transit/data';
+import { useTransitNow } from '@/transit/hooks';
+import { isPlainBus, nextLineStart, patternKey, transitTime, tripStops, type Favorite } from '@/transit/model';
 import { hasCoordinates } from '@/transit/trip-stops';
 import { patternLabel } from '@/transit/kojori';
 import { routeColor, transitModeIcon } from '@/transit/ui';
@@ -97,7 +102,7 @@ async function findRider(): Promise<Found> {
     if (permission.status !== 'granted') {
       return { denied: true, opensSettings: Platform.OS !== 'web' && permission.canAskAgain === false };
     }
-    return { place: await findPlace() };
+    return { place: await findPlace(true) };
   } catch {
     return {};
   }
@@ -108,13 +113,25 @@ async function findRider(): Promise<Found> {
  * list of buses on phones and beside it on wide screens. A tap on a stop, or the arrows, puts that
  * stop in hand; what is known about it is shown by the list.
  */
-export function TripMapPane({ trip, isActive, suspended = false, cover }: {
+type TripMapPaneProps = {
   trip: Favorite;
   isActive: boolean;
   /** Takes the native street map away while nothing of it is on screen. */
   suspended?: boolean;
   cover?: MapCover;
-}) {
+};
+
+export function TripMapPane(props: TripMapPaneProps) {
+  const visible = useOnScreen() && props.isActive;
+  // The picker can open a different trip. Do not download a map for the last one
+  // behind it. Once seen, keep the camera when the picker or another tab opens.
+  const [started, setStarted] = useState(visible);
+  if (!started && !visible) return <View style={{ flex: 1 }} />;
+  if (!started) setStarted(true);
+  return <MountedMap {...props} isActive={visible} />;
+}
+
+function MountedMap({ trip, isActive, suspended = false, cover }: TripMapPaneProps) {
   const liveColors = useAppColors();
   const liveThemeMode = useResolvedAppThemeMode();
   // A hidden map keeps its colours: restyling it behind another tab costs as much as in front.
@@ -125,7 +142,7 @@ export function TripMapPane({ trip, isActive, suspended = false, cover }: {
   const { colors, themeMode } = theme;
   const styles = getStyles(colors);
   const winter = useWinterMap();
-  const { t } = useI18n();
+  const { t, formatCount, resolvedLanguage } = useI18n();
   const insets = useSafeAreaInsets();
   const tabInset = useBottomTabInset();
   const mapBeside = useMapBeside();
@@ -162,11 +179,22 @@ export function TripMapPane({ trip, isActive, suspended = false, cover }: {
     return () => clearTimeout(id);
   }, [gone, isActive, mapReady]);
 
+  const now = useTransitNow(isActive);
+  const schedules = useQueries({
+    queries: routes.map(({ boarding: line }) => ({ ...scheduleQuery(line), enabled: isActive })),
+    combine: combineData<SchedulePeriod[]>,
+  });
+
   // Estimates walk the route in steps of 500 m for every bus.
-  const buses = useMemo(() => vehicles.map(({ key, route, fix, track }) => {
+  const buses = useMemo(() => vehicles.map(({ key, route, fix, track, waiting, nextStopId }) => {
     const boards = trip.boardings.some(item => item.stop.id === boarding.id && patternKey(item) === route.key);
-    const etaMinutes = boards ? estimateVehicleEtaMinutes(fix, track, boarding) : null;
+    // How far away it is says nothing before it sets off.
+    const etaMinutes = boards && !waiting ? estimateVehicleEtaMinutes(fix, track, boarding) : null;
+    // Counted in stops, as on the card: minutes guessed from the distance would argue with TTC's.
+    const mine = route.stops.findIndex(({ id }) => id === boarding.id), heading = route.stops.findIndex(({ id }) => id === nextStopId);
+    const stopsAway = heading >= 0 ? mine - heading : -1;
     const { route: line, pattern } = route.boarding;
+    const leavesAt = waiting ? nextLineStart(route.boarding, schedules[routes.indexOf(route)] ?? [], now) : null;
     const marker: TripMapVehicle = {
       key,
       routeKey: route.key,
@@ -175,13 +203,16 @@ export function TripMapPane({ trip, isActive, suspended = false, cover }: {
       fix,
       track,
       accent: routeColor(line, colors, trip),
-      title: t('mapVehicleTitle', { route: line.shortName, headsign: patternLabel({ route: line, pattern }, t) }),
-      subtitle: etaMinutes != null
-        ? t('mapVehicleEta', { minutes: etaMinutes })
+      title: t('mapVehicleTitle', { route: line.shortName, headsign: patternLabel({ route: line, pattern }, t, resolvedLanguage) }),
+      subtitle: etaMinutes != null && stopsAway >= 0
+        ? stopsAway ? t('homeStopsAway', { stops: formatCount('stops', stopsAway) }) : capitalize(t('homeYourStopNext'))
+        : etaMinutes != null ? t('mapVehicleEta', { minutes: etaMinutes })
+        : leavesAt != null ? t('mapVehicleLeaves', { time: transitTime(leavesAt) })
+        : waiting ? t('mapVehicleWaiting')
         : t(boards && vehiclePassedStop(fix, track, boarding) ? 'mapVehiclePassed' : 'mapVehicleNoTime'),
     };
     return { marker, etaMinutes };
-  }), [boarding, colors, t, trip, vehicles]);
+  }), [boarding, colors, formatCount, now, routes, schedules, t, trip, vehicles]);
   const markers = useMemo(() => buses.map(({ marker }) => marker), [buses]);
 
   const stops = useMemo((): TripMapStop[] => {
@@ -400,6 +431,8 @@ export function TripMapPane({ trip, isActive, suspended = false, cover }: {
           colors={colors}
           themeMode={themeMode}
           insets={openInsets(cover?.lowered ?? false)}
+          // Even with the sheet down, this strip never appears. On tablets its sides may be visible.
+          hiddenBottom={cover && screen.width <= MEDIUM_COLUMN_WIDTH ? spare + cover.least : 0}
           focus={focus}
           onReady={() => {
             setReadyMap(mapKind);

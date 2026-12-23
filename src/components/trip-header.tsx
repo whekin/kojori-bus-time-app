@@ -3,8 +3,8 @@ import React, { useId } from 'react';
 import { Pressable, StyleSheet, Text, View } from 'react-native';
 import Svg, { Defs, LinearGradient, Rect, Stop } from 'react-native-svg';
 
+import { Heading } from '@/components/heading';
 import { RoundButton } from '@/components/round-button';
-import { Fonts } from '@/constants/theme';
 import { useFarEnd } from '@/hooks/use-far-end';
 import { useI18n } from '@/hooks/use-i18n';
 import { useFavorites } from '@/transit/favorites';
@@ -71,17 +71,20 @@ export function TripHeader({ sky, ink, top, actions, children }: {
           onPress={openPicker}
           testID={reverse ? undefined : 'boarding-direction-toggle'}
           style={({ pressed }) => [styles.titlePress, pressed && { opacity: 0.6 }]}>
-          <Text
+          <Heading
             style={[styles.title, { fontSize, lineHeight, color: ink }]}
             numberOfLines={lines}
             adjustsFontSizeToFit
             minimumFontScale={0.6}
             maxFontSizeMultiplier={1.25}>
+            {/* The way it goes, not the place on the map under it. */}
+            {selected.title.trim() ? null : <MaterialCommunityIcons name="arrow-right" size={Math.round(fontSize * 0.86)} color={ink} />}
+            {selected.title.trim() ? null : '\u00A0'}
             {destination}
             {/* Part of the text, so that it follows the last word; the space before it does not break. */}
             {'\u00A0'}
             <MaterialCommunityIcons name="chevron-down" size={Math.round(fontSize * 0.5) + 10} color={ink} />
-          </Text>
+          </Heading>
         </Pressable>
         {actions}
         {reverse ? (
@@ -109,6 +112,6 @@ const styles = StyleSheet.create({
   sky: { position: 'absolute', left: 0, right: 0, top: 0, bottom: -36 },
   titleRow: { minHeight: TITLE_ROW, marginLeft: 22, marginRight: 16, flexDirection: 'row', alignItems: 'center', gap: 10 },
   titlePress: { flex: 1, minWidth: 0, minHeight: TITLE_ROW, justifyContent: 'center' },
-  title: { fontWeight: '800', fontFamily: Fonts.rounded, letterSpacing: -0.6 },
+  title: { fontWeight: '800', letterSpacing: -0.6 },
   row: { marginTop: 8, marginLeft: 20, marginRight: 16, flexDirection: 'row', flexWrap: 'wrap', gap: 8 },
 });

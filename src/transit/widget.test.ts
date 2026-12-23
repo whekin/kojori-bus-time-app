@@ -19,46 +19,28 @@ const boarding = (id: string, shortName: string): Boarding => ({
   pattern: { patternSuffix: "0:01", headsign: "Somewhere" },
   stop: { id: "1:1", label: "Stop" },
 });
-const pill = (favorite: Favorite) =>
-  buildFavoritesWidget([favorite], new Map(), "en", palette).directions[
-    favorite.id
-  ].pill;
+const colors = (favorite: Favorite) =>
+  buildFavoritesWidget([favorite], new Map(), "en", palette).routeColors;
 
-describe("widget trip pill", () => {
-  it("wears the trip's colour, as its card in the app", () => {
-    // Kojori trips: 380's colour towards Kojori, 316's towards Tbilisi.
+describe("widget route tags", () => {
+  it("wear the colours the routes have in the trip, as in the app", () => {
     expect(
-      pill({ id: "k", title: "", boardings: [boarding("1:R97505", "380")] }),
-    ).toEqual({ accent: 0, dark: "#E0", light: "#F0" });
-    expect(
-      pill({
-        id: "t",
-        title: "",
-        boardings: [
-          { ...boarding("1:R97505", "380"), pattern: { patternSuffix: "1:01", headsign: "Tbilisi" } },
-        ],
-      }),
-    ).toEqual({ accent: 1, dark: "#E1", light: "#F1" });
-    expect(
-      pill({
-        id: "a",
-        title: "",
-        boardings: [boarding("1:R98445", "316"), boarding("1:R97505", "380")],
-      }),
-    ).toEqual({ accent: 1, dark: "#E1", light: "#F1" });
-    // A minibus first in the trip is blue, as in the app.
-    expect(
-      pill({ id: "b", title: "", boardings: [boarding("1:R1", "402")] }),
-    ).toEqual({ accent: 2, dark: "#E2", light: "#F2" });
-  });
-
-  it("falls back to the first colour for a trip without boardings", () => {
-    expect(pill({ id: "c", title: "Empty", boardings: [] })).toEqual({
-      accent: 0,
-      dark: "#E0",
-      light: "#F0",
+      colors({ id: "a", title: "", boardings: [boarding("1:R98445", "316"), boarding("1:R97505", "380")] }),
+    ).toEqual({
+      "1:R97505": { accent: 0, dark: "#D0", light: "#L0", fillDark: "#E0", fillLight: "#F0" },
+      "1:R98445": { accent: 1, dark: "#D1", light: "#L1", fillDark: "#E1", fillLight: "#F1" },
     });
+    // A minibus first in the trip is blue, as in the app.
+    expect(colors({ id: "b", title: "", boardings: [boarding("1:R1", "402")] })["1:R1"].fillLight).toBe("#F2");
   });
+});
+
+it("tells a name the rider gave from a destination", () => {
+  const named = (title: string) => buildFavoritesWidget(
+    [{ id: "n", title, boardings: [boarding("1:R97505", "380")] }], new Map(), "en", palette,
+  ).directions.n;
+  expect(named("Work")).toMatchObject({ named: true, title: "Work" });
+  expect(named(" ").named).toBe(false);
 });
 
 it("names stops as the rider does", () => {

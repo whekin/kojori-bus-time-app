@@ -12,11 +12,11 @@ import {
 
 import { RenameStop } from '@/components/rename-stop';
 import { StopMapPicker } from '@/components/stop-map-picker';
-import { alpha, Fonts, Spacing } from '@/constants/theme';
+import { Heading } from '@/components/heading';
+import { alpha, Spacing } from '@/constants/theme';
 import { useAppColors } from '@/hooks/use-app-colors';
 import { useFarEnd } from '@/hooks/use-far-end';
 import { useI18n } from '@/hooks/use-i18n';
-import { useMapBeside } from '@/hooks/use-layout';
 import { useMapFocus } from '@/hooks/use-map-focus';
 import { useTabNav } from '@/hooks/use-tab-nav';
 import { useFavorites } from '@/transit/favorites';
@@ -118,7 +118,7 @@ export function DirectionToggle({
           })}>
           <MaterialCommunityIcons name="swap-horizontal" size={23} color={colors.text} />
         </Pressable>
-        <Text style={styles.headingDestination} numberOfLines={2}>{destination}</Text>
+        <Heading style={styles.headingDestination} numberOfLines={2}>{destination}</Heading>
       </View>
     );
   }
@@ -202,7 +202,6 @@ export function StopSelector({
   const { lookAt } = useMapFocus();
   const navigateToTab = useTabNav();
   const resolvedLabel = label ?? t('sceneYourStop');
-  const mapBeside = useMapBeside();
   const { state } = useFavorites();
   const [renaming, setRenaming] = useState(false);
 
@@ -214,8 +213,7 @@ export function StopSelector({
 
   function handleOpenFullMap() {
     lookAt(tripId, null);
-    // The map beside the panel shows the stop without leaving the tab.
-    if (!mapBeside) navigateToTab?.('index');
+    navigateToTab?.('index');
   }
 
   const mapPicker = (
@@ -238,15 +236,13 @@ export function StopSelector({
     stop => typeof stop.lat === 'number' && typeof stop.lon === 'number',
   );
 
-  // Beside the live map the stop is chosen from chips and shown on the big map.
-  if (!hasGeometry || mapBeside) {
+  if (!hasGeometry) {
     return (
       <View style={styles.fallbackStack}>
-      {/* The header of the map beside turns the trip around. */}
-      {showDirectionSwitch && !mapBeside ? <TripSwitch accentColor={accentColor} compact style={styles.fallbackSwitch} /> : null}
+      {showDirectionSwitch ? <TripSwitch accentColor={accentColor} compact style={styles.fallbackSwitch} /> : null}
       <View style={styles.fallbackRow}>
         <View style={styles.fallbackCopy}>
-          <Text style={styles.fallbackName} numberOfLines={2}>{activeStop.label}</Text>
+          <Heading style={styles.fallbackName} numberOfLines={2}>{activeStop.label}</Heading>
           <Text style={styles.fallbackLabel} numberOfLines={1}>{resolvedLabel}</Text>
         </View>
         {ttcStop ? (
@@ -297,7 +293,6 @@ function createStyles(C: ReturnType<typeof useAppColors>) {
     headingDestination: {
       flex: 1,
       color: C.text,
-      fontFamily: Fonts.rounded,
       fontSize: 21,
       lineHeight: 28,
       fontWeight: '800',

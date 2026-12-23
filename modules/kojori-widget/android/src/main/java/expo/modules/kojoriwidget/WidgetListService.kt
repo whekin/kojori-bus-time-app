@@ -8,6 +8,7 @@ import android.widget.RemoteViews
 import android.widget.RemoteViewsService
 import org.json.JSONObject
 import java.util.Calendar
+
 class WidgetListService : RemoteViewsService() {
   override fun onGetViewFactory(intent: Intent): RemoteViewsFactory {
     return WidgetListFactory(
@@ -17,9 +18,8 @@ class WidgetListService : RemoteViewsService() {
   }
 }
 
-// Rows keep the text colours their layouts set from resources, and route
-// colours go in as day/night pairs (WidgetTheme), so the launcher picks the
-// right ones when the phone switches between day and night.
+// Colours are resources or day/night pairs (WidgetTheme), so the launcher picks
+// the right ones when the phone switches between day and night.
 class WidgetListFactory(
   private val context: Context,
   private val appWidgetId: Int,
@@ -34,7 +34,7 @@ class WidgetListFactory(
     const val COUNTDOWN_FULL_BELOW_WIDTH_DP = 250
   }
 
-  private enum class RowType { HEADER, DAY_HEADER, FEATURED_DEPARTURE, DEPARTURE }
+  private enum class RowType { DAY_HEADER, FEATURED_DEPARTURE, DEPARTURE }
   private enum class CountdownMode { HIDDEN, SHORT, FULL }
   private data class WidgetRow(
     val id: Long,
@@ -57,9 +57,9 @@ class WidgetListFactory(
 
   private var direction: String = "kojori"
   private var countdownMode: CountdownMode = CountdownMode.FULL
-  private var stopLabel: String = ""
   private var stopId: String = ""
   private var rows: List<WidgetRow> = emptyList()
+  private var sizes = WidgetRows.of(context, appWidgetId)
   private var strings: JSONObject? = null
   private var stateRoot: JSONObject? = null
 
@@ -68,7 +68,7 @@ class WidgetListFactory(
   override fun onDataSetChanged() {
     rows = emptyList()
     stopId = ""
-    stopLabel = ""
+    sizes = WidgetRows.of(context, appWidgetId)
     val stateJson = WidgetPrefs.getStateJson(context) ?: return
     val root = runCatching { JSONObject(stateJson) }.getOrNull() ?: return
     if (!isSupportedWidgetState(root)) return
@@ -79,12 +79,8 @@ class WidgetListFactory(
     val items = WidgetSchedules.items(snapshot, System.currentTimeMillis())
 
     countdownMode = resolveCountdownMode()
-    val label = snapshot.optString("stopLabel", "")
     stopId = snapshot.optString("stopId", "")
     val syncedAtEpochMs = snapshot.optLong("syncedAtEpochMs", 0L)
-    val stopCode = stopId.substringAfter(":", stopId)
-    val from = localizedString("from", "from")
-    stopLabel = if (stopCode.isNotBlank()) "$from $label [#$stopCode]" else "$from $label"
     val nowMs = System.currentTimeMillis()
     val windowEndMs = nowMs + DISPLAY_WINDOW_MS
     val todayKey = localDayKey(nowMs)
@@ -117,18 +113,17 @@ class WidgetListFactory(
       .filter { it.departureEpochMs >= nowMs && it.departureEpochMs < windowEndMs }
 
     val lastTodayEpochMs = departures.lastOrNull { it.dayKey == todayKey }?.departureEpochMs
-    val todayLabel = localizedString("today", "Today")
     val tomorrowLabel = localizedString("tomorrow", "Tomorrow")
     rows = buildList {
-      add(WidgetRow(id = 2L, type = RowType.HEADER))
-      var previousDayKey: Int? = null
+      // Today goes without saying.
+      var previousDayKey = todayKey
       departures.forEachIndexed { index, row ->
         if (row.dayKey != previousDayKey) {
           add(
             WidgetRow(
               id = -row.dayKey.toLong(),
               type = RowType.DAY_HEADER,
-              label = if (row.dayKey == todayKey) todayLabel else tomorrowLabel,
+              label = tomorrowLabel,
             ),
           )
           previousDayKey = row.dayKey
@@ -157,13 +152,9 @@ class WidgetListFactory(
   override fun getViewAt(position: Int): RemoteViews {
     val row = rows[position]
     return when (row.type) {
-      RowType.HEADER -> headerRow()
       RowType.DAY_HEADER -> dayHeaderRow(row)
       RowType.FEATURED_DEPARTURE -> featuredDepartureRow(row)
-      RowType.DEPARTURE -> departureRow(
-        row,
-        position == rows.lastIndex || rows.getOrNull(position + 1)?.type == RowType.DAY_HEADER,
-      )
+      RowType.DEPARTURE -> departureRow(row)
     }
   }
 
@@ -172,76 +163,82 @@ class WidgetListFactory(
   override fun getItemId(position: Int): Long = rows[position].id
   override fun hasStableIds(): Boolean = false
 
-  private fun headerRow(): RemoteViews {
-    val views = RemoteViews(context.packageName, R.layout.widget_list_header)
-    views.setTextViewText(R.id.header_stop, stopLabel)
-    views.setOnClickFillInIntent(R.id.header_stop, openAppIntent())
-    return views
-  }
-
   private fun dayHeaderRow(row: WidgetRow): RemoteViews {
     val views = RemoteViews(context.packageName, R.layout.widget_list_day_header)
     views.setTextViewText(R.id.day_label, row.label ?: "")
+    WidgetTheme.dress(views, stateRoot, text = mapOf(R.id.day_label to WidgetTheme.Ink.DIM))
+    setRowHeight(views, R.id.day_root, sizes.rowPadding)
+    views.setOnClickFillInIntent(R.id.day_root, openAppIntent())
     return views
   }
 
   private fun featuredDepartureRow(row: WidgetRow): RemoteViews {
     val views = RemoteViews(context.packageName, R.layout.widget_list_featured)
     val bus = row.bus ?: "--"
-    val busColor = WidgetTheme.routeAccent(context, stateRoot, row.routeId ?: bus)
+    val countdown = featuredCountdownLabel(row.remainingMins)
 
-    views.setTextViewText(
-      R.id.featured_label,
-      if (row.isLastToday) {
-        localizedString("lastToday", "Last bus today")
-      } else {
-        localizedString("nextDeparture", "Next departure")
-      },
-    )
-    WidgetTheme.setTextColor(context, views, R.id.featured_label, busColor)
     views.setTextViewText(R.id.featured_bus, bus)
-    WidgetTheme.setTextColor(context, views, R.id.featured_bus, busColor)
-    views.setTextViewText(R.id.featured_countdown, featuredCountdownLabel(row.remainingMins))
+    WidgetTheme.setRouteTag(context, views, R.id.featured_bus, stateRoot, row.routeId ?: bus)
     views.setTextViewText(R.id.featured_time, row.time ?: "--:--")
+    views.setTextViewText(
+      R.id.featured_countdown,
+      if (row.isLastToday) "$countdown · ${localizedString("lastToday", "Last bus today")}" else countdown,
+    )
+    WidgetTheme.dress(
+      views, stateRoot,
+      text = mapOf(R.id.featured_time to WidgetTheme.Ink.TEXT, R.id.featured_countdown to WidgetTheme.Ink.DIM),
+      background = mapOf(R.id.featured_root to WidgetTheme.Ink.RAISED),
+    )
+    setRowHeight(views, R.id.featured_root, sizes.featuredPadding)
     views.setOnClickFillInIntent(R.id.featured_root, openAppIntent())
     return views
   }
 
-  private fun departureRow(row: WidgetRow, isLast: Boolean): RemoteViews {
+  private fun departureRow(row: WidgetRow): RemoteViews {
     val views = RemoteViews(context.packageName, R.layout.widget_list_item)
     val bus = row.bus ?: "--"
-    val busColor = WidgetTheme.routeAccent(context, stateRoot, row.routeId ?: bus)
 
     views.setTextViewText(R.id.item_bus, bus)
-    WidgetTheme.setTextColor(context, views, R.id.item_bus, busColor)
-    val countdown = countdownLabel(row.remainingMins)
-    views.setTextViewText(R.id.item_countdown, countdown)
-    views.setViewVisibility(R.id.item_countdown, if (countdown.isBlank()) View.GONE else View.VISIBLE)
+    WidgetTheme.setRouteTag(context, views, R.id.item_bus, stateRoot, row.routeId ?: bus)
     views.setTextViewText(R.id.item_time, row.time ?: "--:--")
-    views.setTextViewText(R.id.item_last_today, localizedString("lastToday", "Last bus today"))
-    WidgetTheme.setTextColor(context, views, R.id.item_last_today, busColor)
-    views.setViewVisibility(R.id.item_last_today, if (row.isLastToday) View.VISIBLE else View.GONE)
-    views.setViewVisibility(R.id.item_divider, if (isLast) View.GONE else View.VISIBLE)
+    // In a narrow widget the day that follows says it: "Tomorrow" stands right below the last bus.
+    val note = when {
+      countdownMode == CountdownMode.HIDDEN -> ""
+      row.isLastToday -> localizedString("lastToday", "Last bus today")
+      else -> countdownLabel(row.remainingMins)
+    }
+    views.setTextViewText(R.id.item_countdown, note)
+    WidgetTheme.dress(
+      views, stateRoot,
+      text = mapOf(R.id.item_time to WidgetTheme.Ink.TEXT, R.id.item_countdown to WidgetTheme.Ink.DIM),
+    )
+    setRowHeight(views, R.id.item_root, sizes.rowPadding)
     views.setOnClickFillInIntent(R.id.item_root, openAppIntent())
     return views
   }
+
+  private fun setRowHeight(views: RemoteViews, viewId: Int, padding: Int) {
+    views.setViewPadding(viewId, sidePadding, padding, sidePadding, padding)
+  }
+
+  private val sidePadding = (10 * context.resources.displayMetrics.density).toInt()
 
   private fun localizedString(key: String, fallback: String): String {
     return strings?.optString(key, fallback)?.ifBlank { fallback } ?: fallback
   }
 
-  // Very narrow widgets show only the departure time; medium widgets use a
-  // compact countdown that survives long localized copy like Russian
-  // "через {minutes} мин"; wide widgets show the localized label.
+  // Narrow widgets show only the departure time; medium ones a short countdown,
+  // which fits in Russian too; wide ones the full label.
   private fun countdownLabel(remainingMins: Int?): String {
-    if (countdownMode == CountdownMode.HIDDEN || remainingMins == null) return ""
+    if (remainingMins == null) return ""
     if (remainingMins <= 0) return localizedString("now", "now")
     return relativeLabel(remainingMins, countdownMode != CountdownMode.FULL)
   }
 
+  // It has a line of its own, in the narrowest widget too.
   private fun featuredCountdownLabel(remainingMins: Int?): String {
     if (remainingMins == null || remainingMins <= 0) return localizedString("now", "now")
-    return relativeLabel(remainingMins, countdownMode != CountdownMode.FULL)
+    return relativeLabel(remainingMins, compact = false)
   }
 
   // Departures an hour or more out still get a countdown — the list spans a
@@ -249,7 +246,7 @@ class WidgetListFactory(
   private fun relativeLabel(remainingMins: Int, compact: Boolean): String {
     if (remainingMins < 60) {
       val key = if (compact) "countdownCompactMinutes" else "inMinutes"
-      val fallback = if (compact) "+{minutes}m" else "in {minutes} mins"
+      val fallback = if (compact) "{minutes} min" else "in {minutes} mins"
       return localizedString(key, fallback).replace("{minutes}", remainingMins.toString())
     }
 

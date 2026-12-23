@@ -18,7 +18,7 @@ import KojoriWidget from "../../modules/kojori-widget";
 export function WidgetSync() {
   const { state, isLoaded } = useFavorites();
   const { resolvedLanguage } = useI18n();
-  const { settings: { stopNames } } = useSettings();
+  const { settings: { stopNames, colorSource } } = useSettings();
   const client = useQueryClient();
   const fromStart = useTripStart();
   const queue = useRef(Promise.resolve());
@@ -51,6 +51,7 @@ export function WidgetSync() {
       resolvedLanguage,
       { dark: colors("dark"), light: colors("light") },
       stopNames,
+      colorSource,
     );
     await KojoriWidget.syncWidgetState(
       JSON.stringify({
@@ -97,6 +98,6 @@ export function WidgetSync() {
       unsubscribe();
       subscription.remove();
     };
-  }, [client, isLoaded, state.favorites, resolvedLanguage, stopNames]);
+  }, [client, isLoaded, state.favorites, resolvedLanguage, stopNames, colorSource]);
   return null;
 }

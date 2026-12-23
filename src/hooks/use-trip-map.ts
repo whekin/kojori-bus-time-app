@@ -70,7 +70,14 @@ export type TripVehicle = {
   route: TripRoute;
   fix: VehicleFix;
   track: VehicleTrack | undefined;
+  /** It stands where its line starts and has not left yet. */
+  waiting: boolean;
+  /** The stop TTC says it is heading for. */
+  nextStopId: string;
 };
+
+/** Close enough to the start of its line to be standing there. */
+const LINE_START_M = 150;
 
 /** The trip's live buses, each with its last fix on its route line. */
 export function useTripVehicles(
@@ -97,12 +104,18 @@ export function useTripVehicles(
     return routes.flatMap((route, index): TripVehicle[] => [
       ...demo.filter(({ bus }) => ROUTES[bus].id === route.boarding.route.id),
       ...(live[index] ?? NO_VEHICLES).filter(({ vehicleId }) => !demoDirection || !vehicleId.startsWith('demo-')),
-    ].map(position => ({
-      key: `${route.key}-${position.vehicleId}`,
-      route,
-      fix: buildVehicleFix(position, tracks[index]),
-      track: tracks[index],
-    })));
+    ].map(position => {
+      const fix = buildVehicleFix(position, tracks[index]);
+      const early = !position.nextStopId || route.stops.slice(0, 2).some(({ id }) => id === position.nextStopId);
+      return {
+        key: `${route.key}-${position.vehicleId}`,
+        route,
+        fix,
+        track: tracks[index],
+        nextStopId: position.nextStopId,
+        waiting: early && fix.onRoute && fix.routeMeters <= LINE_START_M,
+      };
+    }));
   }, [demoDirection, demoNow, live, routes, tracks]);
 
   return {

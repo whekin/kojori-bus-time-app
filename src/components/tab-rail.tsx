@@ -131,10 +131,10 @@ export function TabRail({
                   style={[
                     styles.pill,
                     focused
-                      ? { backgroundColor: C.primary }
+                      ? { backgroundColor: C.surfaceRaised }
                       : (hovered || pressed) && { backgroundColor: alpha(C.text, '0A') },
                   ]}>
-                  <MaterialCommunityIcons name={tab.icon} size={22} color={focused ? C.bg : C.textDim} />
+                  <MaterialCommunityIcons name={tab.icon} size={22} color={focused ? C.text : C.textDim} />
                 </View>
                 <Text style={[styles.label, { color: focused ? C.text : C.textDim }]} numberOfLines={2}>
                   {tab.title}

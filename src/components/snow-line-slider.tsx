@@ -4,7 +4,7 @@ import { Gesture, GestureDetector } from 'react-native-gesture-handler';
 import { scheduleOnRN } from 'react-native-worklets';
 import Svg, { ClipPath, Defs, G, Path } from 'react-native-svg';
 
-import { Fonts } from '@/constants/theme';
+import { Heading } from '@/components/heading';
 import { useAppColors, useResolvedAppThemeMode } from '@/hooks/use-app-colors';
 import { useI18n, type TranslationKey } from '@/hooks/use-i18n';
 import { SNOW_STEPS } from '@/scene/season';
@@ -113,7 +113,7 @@ export function SnowLineSlider({ value, onChange }: { value: SnowLine; onChange:
         )) : null}
       </View>
       <View style={styles.body}>
-        <Text style={[styles.title, { color: colors.text }]}>{title}</Text>
+        <Heading style={[styles.title, { color: colors.text }]}>{title}</Heading>
         <Text style={[styles.reach, { color: colors.textDim }]}>{reach}</Text>
         <GestureDetector gesture={Gesture.Race(drag, tap)}>
           <View style={styles.track} collapsable={false}>
@@ -135,7 +135,7 @@ const styles = StyleSheet.create({
   placeName: { fontSize: 11, lineHeight: 15, fontWeight: '700' },
   dot: { width: 7, height: 7, borderRadius: 4 },
   body: { paddingHorizontal: 16, paddingTop: 14, paddingBottom: 8 },
-  title: { fontFamily: Fonts.rounded, fontSize: 17, lineHeight: 23, fontWeight: '800' },
+  title: { fontSize: 17, lineHeight: 23, fontWeight: '800' },
   reach: { fontSize: 13, lineHeight: 18, marginTop: 1 },
   track: { height: TRACK_HEIGHT, justifyContent: 'center', marginTop: 4 },
   rail: { height: 6, borderRadius: 3, marginHorizontal: THUMB / 2 - 3 },

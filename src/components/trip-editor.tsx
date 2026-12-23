@@ -16,7 +16,8 @@ import {
 } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
-import { alpha, Fonts, MaxContentWidth, type AppColors } from '@/constants/theme';
+import { Heading, useHeadingFace } from '@/components/heading';
+import { alpha, MaxContentWidth, type AppColors } from '@/constants/theme';
 import { useAppColors } from '@/hooks/use-app-colors';
 import { useI18n } from '@/hooks/use-i18n';
 import { useLocation } from '@/hooks/use-location';
@@ -50,7 +51,7 @@ import {
   type TransitPattern,
   type TransitRoute,
 } from '@/transit/model';
-import { patternLabel } from '@/transit/kojori';
+import { patternLabel, routeName } from '@/transit/kojori';
 import type { TripEditorHandle, TripEditorOptions } from '@/transit/trip-ui';
 import { RouteTag, routeColor, transitModeIcon, tripAccent, useFavoriteTitle } from '@/transit/ui';
 import type { StopInfo } from '@/services/ttc';
@@ -129,7 +130,8 @@ export function TripEditor({
   const styles = useStyles();
   const insets = useSafeAreaInsets();
   const copy = useTransitCopy();
-  const { t, ttcLocale, localizedStopName } = useI18n();
+  const { t, ttcLocale, resolvedLanguage, localizedStopName } = useI18n();
+  const headingFace = useHeadingFace();
   const tripTitle = useFavoriteTitle();
   const client = useQueryClient();
   const { state, save, remove, select, saveError } = useFavorites();
@@ -382,7 +384,7 @@ export function TripEditor({
             <StepDots step={step} accent={accent} />
           ) : null}
         </View>
-        <Text style={styles.title}>{title}</Text>
+        <Heading style={styles.title}>{title}</Heading>
         {saveError ? (
           <View accessibilityRole="alert" style={styles.saveError}>
             <MaterialCommunityIcons name="alert-circle-outline" size={16} color={colors.error} />
@@ -478,7 +480,7 @@ export function TripEditor({
                   placeholder={tripTitle({ ...draft, title: '' })}
                   placeholderTextColor={colors.text}
                   accessibilityLabel={copy('tripName')}
-                  style={styles.heroName}
+                  style={[styles.heroName, headingFace]}
                   maxLength={40}
                 />
                 <View style={styles.heroBadges}>
@@ -497,10 +499,10 @@ export function TripEditor({
                   <RouteTag route={p.route} trip={draft} />
                   <View style={styles.rowCopy}>
                     <Text style={styles.rowTitle} numberOfLines={1}>
-                      → {patternLabel(p, t)}
+                      → {patternLabel(p, t, resolvedLanguage)}
                     </Text>
                     <Text style={styles.rowSub} numberOfLines={1}>
-                      {p.route.longName}
+                      {routeName(p.route, resolvedLanguage)}
                     </Text>
                   </View>
                   {tripRoutes(draft).length > 1 ? (
@@ -536,7 +538,7 @@ export function TripEditor({
                         {p.route.shortName}
                       </Text>
                       <Text style={styles.suggestionText} numberOfLines={1}>
-                        → {patternLabel(p, t)}
+                        → {patternLabel(p, t, resolvedLanguage)}
                       </Text>
                     </Pressable>
                   ))}
@@ -615,7 +617,7 @@ export function TripEditor({
           <View style={[styles.doneIcon, { backgroundColor: alpha(accent, '22') }]}>
             <MaterialCommunityIcons name="check" size={36} color={accent} />
           </View>
-          <Text style={styles.doneTitle}>{copy('tripReturnPrompt')}</Text>
+          <Heading style={styles.doneTitle}>{copy('tripReturnPrompt')}</Heading>
           <Text style={styles.doneNote}>{copy('tripReturnNote')}</Text>
           <View style={styles.doneActions}>
             <PrimaryButton
@@ -679,6 +681,7 @@ function RouteStep({
 }) {
   const styles = useStyles();
   const copy = useTransitCopy();
+  const { resolvedLanguage } = useI18n();
   const query = search.trim().toLocaleLowerCase();
   const kindOf = (route: TransitRoute) => (isMinibus(route) ? 'MINIBUS' : route.mode);
   const modes = [
@@ -692,7 +695,7 @@ function RouteStep({
     .filter(
       r =>
         (mode === 'all' || kindOf(r) === mode) &&
-        `${r.shortName} ${r.longName}`.toLocaleLowerCase().includes(query),
+        `${r.shortName} ${r.longName} ${routeName(r, resolvedLanguage)}`.toLocaleLowerCase().includes(query),
     )
     .sort(
       (a, b) =>
@@ -769,7 +772,7 @@ function StopStep({
   const styles = useStyles();
   const colors = useAppColors();
   const copy = useTransitCopy();
-  const { t, localizedStopName } = useI18n();
+  const { t, resolvedLanguage, localizedStopName } = useI18n();
   const { resolvedLocation, permission, isLocating, requestLocationAccess } = useLocation(true);
   // The first pattern sets the order; stops only other routes call at follow.
   const all = patterns
@@ -807,7 +810,7 @@ function StopStep({
                 <RouteTag key={patternKey(p)} route={p.route} trip={preview} />
               ))}
               <Text style={styles.rowSub} numberOfLines={1}>
-                → {patternLabel(patterns[0], t)}
+                → {patternLabel(patterns[0], t, resolvedLanguage)}
               </Text>
             </View>
           ) : null}
@@ -912,11 +915,12 @@ function StopStep({
 // ── Pieces ──────────────────────────────────────────────────────────────────
 function RouteLine({ route, trip }: { route: TransitRoute; trip: Favorite }) {
   const styles = useStyles();
+  const { resolvedLanguage } = useI18n();
   return (
     <View style={styles.routeLine}>
       <RouteTag route={route} trip={trip} />
       <Text style={styles.rowSub} numberOfLines={2}>
-        {route.longName}
+        {routeName(route, resolvedLanguage)}
       </Text>
     </View>
   );
@@ -937,11 +941,13 @@ function RouteRow({
 }) {
   const styles = useStyles();
   const colors = useAppColors();
-  const [from, to] = route.longName.split(/\s+[-–—]\s+/);
+  const { resolvedLanguage } = useI18n();
+  const name = routeName(route, resolvedLanguage);
+  const [from, to] = name.split(/\s+[-–—]\s+/);
   return (
     <Pressable
       accessibilityRole="button"
-      accessibilityLabel={`${route.shortName} ${route.longName}`}
+      accessibilityLabel={`${route.shortName} ${name}`}
       disabled={taken}
       onPress={onPress}
       style={({ pressed }) => [
@@ -962,7 +968,7 @@ function RouteRow({
       </View>
       <View style={styles.rowCopy}>
         <Text style={styles.rowTitle} numberOfLines={1}>
-          {from ?? route.longName}
+          {from ?? name}
         </Text>
         {to ? (
           <Text style={styles.rowSub} numberOfLines={1}>
@@ -994,7 +1000,7 @@ function DirectionCard({
 }) {
   const styles = useStyles();
   const colors = useAppColors();
-  const { t, localizedStopName } = useI18n();
+  const { t, resolvedLanguage, localizedStopName } = useI18n();
   const accent = routeColor(route, colors, trip);
   const from = pattern.firstStop ? localizedStopName({ id: pattern.firstStop.id, label: pattern.firstStop.name }) : null;
   return (
@@ -1011,13 +1017,13 @@ function DirectionCard({
         <Text style={[styles.heroTo, { color: accent }]}>
           {capitalize(t('directionTo'))}
         </Text>
-        <Text
+        <Heading
           style={styles.directionName}
           numberOfLines={2}
           adjustsFontSizeToFit
           minimumFontScale={0.7}>
-          {patternLabel({ route, pattern }, t)}
-        </Text>
+          {patternLabel({ route, pattern }, t, resolvedLanguage)}
+        </Heading>
         {from ? (
           <Text style={styles.rowSub} numberOfLines={1}>
             {t('directionFrom', { origin: from })}
@@ -1081,7 +1087,7 @@ function Chip({ label, selected, onPress }: { label: string; selected: boolean; 
 
 function SectionLabel({ label }: { label: string }) {
   const styles = useStyles();
-  return <Text style={styles.sectionLabel}>{label}</Text>;
+  return <Heading style={styles.sectionLabel}>{label}</Heading>;
 }
 
 function AddRow({ label, accent, onPress }: { label: string; accent: string; onPress: () => void }) {
@@ -1186,7 +1192,6 @@ function createStyles(C: AppColors) {
     pressed: { opacity: 0.6 },
     title: {
       color: C.text,
-      fontFamily: Fonts.rounded,
       fontSize: 32,
       lineHeight: 42,
       fontWeight: '800',
@@ -1286,7 +1291,6 @@ function createStyles(C: AppColors) {
     },
     routeNumber: {
       color: C.text,
-      fontFamily: Fonts.rounded,
       fontSize: 18,
       lineHeight: 23,
       fontWeight: '800',
@@ -1314,7 +1318,6 @@ function createStyles(C: AppColors) {
     directionCopy: { flex: 1, minWidth: 0, paddingVertical: 16, paddingLeft: 18, gap: 2 },
     directionName: {
       color: C.text,
-      fontFamily: Fonts.rounded,
       fontSize: 30,
       lineHeight: 39,
       fontWeight: '800',
@@ -1339,7 +1342,6 @@ function createStyles(C: AppColors) {
     heroTo: { fontSize: 15, lineHeight: 20, fontWeight: '700' },
     heroName: {
       color: C.text,
-      fontFamily: Fonts.rounded,
       fontSize: 32,
       lineHeight: 42,
       fontWeight: '800',
@@ -1352,7 +1354,6 @@ function createStyles(C: AppColors) {
     heroPencil: { marginLeft: 'auto' },
     sectionLabel: {
       color: C.text,
-      fontFamily: Fonts.rounded,
       fontSize: 17,
       lineHeight: 22,
       fontWeight: '800',
@@ -1420,7 +1421,6 @@ function createStyles(C: AppColors) {
     },
     suggestionNumber: {
       color: C.text,
-      fontFamily: Fonts.rounded,
       fontSize: 15,
       fontWeight: '800',
       fontVariant: ['tabular-nums'],
@@ -1507,7 +1507,6 @@ function createStyles(C: AppColors) {
     },
     doneTitle: {
       color: C.text,
-      fontFamily: Fonts.rounded,
       fontSize: 26,
       lineHeight: 34,
       fontWeight: '800',

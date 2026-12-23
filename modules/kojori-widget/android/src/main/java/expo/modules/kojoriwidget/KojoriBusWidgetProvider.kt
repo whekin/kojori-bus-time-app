@@ -21,8 +21,9 @@ open class KojoriBusWidgetProvider : AppWidgetProvider() {
       ACTION_SET_DIRECTION -> {
         if (!isTrustedWidgetAction(context, intent)) return
         val nextDirection = intent.getStringExtra(EXTRA_DIRECTION) ?: return
-        WidgetPrefs.setDirection(context, nextDirection, intent.getIntExtra(AppWidgetManager.EXTRA_APPWIDGET_ID, -1))
-        refreshAll(context)
+        val switchedId = intent.getIntExtra(AppWidgetManager.EXTRA_APPWIDGET_ID, -1)
+        WidgetPrefs.setDirection(context, nextDirection, switchedId)
+        refreshAll(context, switchedId)
       }
       ACTION_REFRESH -> {
         if (!isTrustedWidgetAction(context, intent)) return
@@ -88,7 +89,7 @@ open class KojoriBusWidgetProvider : AppWidgetProvider() {
     newOptions: android.os.Bundle,
   ) {
     super.onAppWidgetOptionsChanged(context, appWidgetManager, appWidgetId, newOptions)
-    // Row layout depends on widget width (countdown column), so re-query rows.
+    // The rows depend on the size of the widget (countdown, height), so re-query them.
     appWidgetManager.notifyAppWidgetViewDataChanged(intArrayOf(appWidgetId), R.id.widget_list)
     updateWidget(context, appWidgetManager, appWidgetId)
   }
@@ -113,7 +114,7 @@ open class KojoriBusWidgetProvider : AppWidgetProvider() {
       KojoriBusWidget3x3::class.java,
     )
 
-    fun refreshAll(context: Context) {
+    fun refreshAll(context: Context, switchedId: Int = -1) {
       val appWidgetManager = AppWidgetManager.getInstance(context)
       for (cls in PROVIDER_CLASSES) {
         val component = ComponentName(context, cls)
@@ -121,7 +122,7 @@ open class KojoriBusWidgetProvider : AppWidgetProvider() {
         if (appWidgetIds.isEmpty()) continue
         appWidgetManager.notifyAppWidgetViewDataChanged(appWidgetIds, R.id.widget_list)
         appWidgetIds.forEach { appWidgetId ->
-          updateWidget(context, appWidgetManager, appWidgetId)
+          updateWidget(context, appWidgetManager, appWidgetId, switched = appWidgetId == switchedId)
         }
       }
     }
@@ -133,25 +134,18 @@ open class KojoriBusWidgetProvider : AppWidgetProvider() {
       }
     }
 
-    private const val NARROW_WIDTH_THRESHOLD_DP = 180
-
-    private fun isNarrow(appWidgetManager: AppWidgetManager, appWidgetId: Int): Boolean {
-      val options = appWidgetManager.getAppWidgetOptions(appWidgetId)
-      val minWidth = options.getInt(AppWidgetManager.OPTION_APPWIDGET_MIN_WIDTH, 0)
-      return minWidth in 1 until NARROW_WIDTH_THRESHOLD_DP
-    }
-
     private fun updateWidget(
       context: Context,
       appWidgetManager: AppWidgetManager,
       appWidgetId: Int,
+      switched: Boolean = false,
     ) {
       val views = RemoteViews(context.packageName, R.layout.kojori_bus_widget)
       val currentDirection = WidgetPrefs.getDirection(context, appWidgetId)
       val stateJson = WidgetPrefs.getStateJson(context)
       val root = stateJson?.let { runCatching { JSONObject(it) }.getOrNull() }
 
-      bindDirectionSwitch(context, appWidgetManager, appWidgetId, views, root, currentDirection)
+      bindTop(context, appWidgetId, views, root, currentDirection)
 
       val listIntent = Intent(context, WidgetListService::class.java).apply {
         putExtra(AppWidgetManager.EXTRA_APPWIDGET_ID, appWidgetId)
@@ -188,13 +182,16 @@ open class KojoriBusWidgetProvider : AppWidgetProvider() {
       }
 
       views.setTextViewText(R.id.widget_message, displayMessage)
-      WidgetTheme.setTextColor(
-        context, views, R.id.widget_message,
-        if (snapshot.optString("status") == "error") R.color.widget_warning else R.color.widget_text_dim,
-      )
+      if (snapshot.optString("status") == "error") {
+        WidgetTheme.setTextColor(context, views, R.id.widget_message, R.color.widget_warning)
+      } else {
+        WidgetTheme.dress(views, root, text = mapOf(R.id.widget_message to WidgetTheme.Ink.DIM))
+      }
 
       views.setViewVisibility(R.id.widget_message, if (hasItems) View.GONE else View.VISIBLE)
       views.setViewVisibility(R.id.widget_list, if (hasItems) View.VISIBLE else View.GONE)
+      // The next bus of the other trip, not wherever the last list was scrolled.
+      if (switched && hasItems) views.setScrollPosition(R.id.widget_list, 0)
       appWidgetManager.updateAppWidget(appWidgetId, views)
     }
 
@@ -218,94 +215,63 @@ open class KojoriBusWidgetProvider : AppWidgetProvider() {
       return false
     }
 
-    private fun bindDirectionSwitch(
+    /** Where the trip goes, where it is boarded, and the switch to the next trip. */
+    private fun bindTop(
       context: Context,
-      appWidgetManager: AppWidgetManager,
       appWidgetId: Int,
       views: RemoteViews,
       root: JSONObject?,
       currentDirection: String,
     ) {
-      val narrow = isNarrow(appWidgetManager, appWidgetId)
-      views.setViewVisibility(R.id.toggle_row_h, if (narrow) View.GONE else View.VISIBLE)
-      views.setViewVisibility(R.id.toggle_row_v, if (narrow) View.VISIBLE else View.GONE)
-
+      val snapshot = root?.optJSONObject("directions")?.optJSONObject(currentDirection)
       val order = root?.optJSONArray("favoriteOrder")
+      val title: String
+      val next: String?
+      val label: String
       if (order != null) {
         val ids = (0 until order.length()).map { order.optString(it) }
-        val snapshot = root?.optJSONObject("directions")?.optJSONObject(currentDirection)
-        val next = if (ids.isEmpty()) "" else ids[(ids.indexOf(currentDirection).coerceAtLeast(0) + 1) % ids.size]
-        val title = snapshot?.optString("title", "") ?: ""
-        val number = snapshot?.optString("routeNumbers", "") ?: ""
-        val label = "$title. ${root.localizedString("nextFavorite", context.getString(R.string.widget_next_favorite))}."
-        val pending = directionPendingIntent(context, appWidgetId, next)
-        val pill = WidgetTheme.tripPill(context, snapshot)
-        bindDirectionControl(views, R.id.toggle_row_h, R.id.direction_route_h, R.id.direction_swap_h,
-          R.id.direction_origin_h, number, R.id.direction_destination_h, title, label, pill, pending)
-        bindDirectionControl(views, R.id.toggle_row_v, R.id.direction_route_v, R.id.direction_swap_v,
-          null, null, R.id.direction_destination_v, title, label, pill, pending)
-        return
-      }
-
-      val cityKojori = root.localizedString("cityKojori", context.getString(R.string.widget_city_kojori))
-      val cityTbilisi = root.localizedString("cityTbilisi", context.getString(R.string.widget_city_tbilisi))
-      val toKojori = currentDirection == "kojori"
-      val origin = if (toKojori) cityTbilisi else cityKojori
-      val destination = if (toKojori) cityKojori else cityTbilisi
-      val accessibilityKey = if (toKojori) {
-        "directionToKojoriAccessibility"
+        title = snapshot?.optString("title", "") ?: ""
+        next = if (ids.size < 2) null else ids[(ids.indexOf(currentDirection).coerceAtLeast(0) + 1) % ids.size]
+        label = "$title. ${root.localizedString("nextFavorite", context.getString(R.string.widget_next_favorite))}."
       } else {
-        "directionToTbilisiAccessibility"
+        // Before the app has synced its trips there are only the two ways of the Kojori buses.
+        val toKojori = currentDirection == "kojori"
+        title = root.localizedString(
+          if (toKojori) "cityKojori" else "cityTbilisi",
+          if (toKojori) context.getString(R.string.widget_city_kojori) else "Tbilisi",
+        )
+        next = if (toKojori) "tbilisi" else "kojori"
+        label = title
       }
-      val accessibilityLabel = root.localizedString(
-        accessibilityKey,
-        "$origin to $destination. Tap to change.",
-      )
-      val pill = WidgetTheme.legacyPill(context, root, toKojori)
-      val nextDirection = if (toKojori) "tbilisi" else "kojori"
-      val pendingIntent = directionPendingIntent(context, appWidgetId, nextDirection)
 
-      bindDirectionControl(
-        views, R.id.toggle_row_h, R.id.direction_route_h, R.id.direction_swap_h,
-        R.id.direction_origin_h, origin, R.id.direction_destination_h, destination,
-        accessibilityLabel, pill, pendingIntent,
-      )
-      bindDirectionControl(
-        views, R.id.toggle_row_v, R.id.direction_route_v, R.id.direction_swap_v,
-        null, null, R.id.direction_destination_v, destination,
-        accessibilityLabel, pill, pendingIntent,
-      )
-    }
+      views.setTextViewText(R.id.widget_title, title)
+      // A name the rider gave is no destination.
+      views.setViewVisibility(R.id.widget_arrow, if (snapshot?.optBoolean("named") == true) View.GONE else View.VISIBLE)
+      val stop = snapshot?.optString("stopLabel", "") ?: ""
+      views.setTextViewText(R.id.widget_stop, stop)
+      val showsStop = stop.isNotBlank() && WidgetRows.of(context, appWidgetId).showsStop
+      views.setViewVisibility(R.id.widget_stop, if (showsStop) View.VISIBLE else View.GONE)
 
-    private fun bindDirectionControl(
-      views: RemoteViews,
-      containerId: Int,
-      routeId: Int,
-      swapId: Int,
-      originId: Int?,
-      origin: String?,
-      destinationId: Int,
-      destination: String,
-      accessibilityLabel: String,
-      pill: WidgetTheme.Pill,
-      pendingIntent: PendingIntent,
-    ) {
-      if (originId != null && origin != null) {
-        views.setTextViewText(originId, origin)
+      views.setViewVisibility(R.id.widget_swap, if (next == null) View.GONE else View.VISIBLE)
+      if (next != null) {
+        val pending = directionPendingIntent(context, appWidgetId, next)
+        views.setContentDescription(R.id.widget_swap, label)
+        views.setOnClickPendingIntent(R.id.widget_swap, pending)
+        views.setOnClickPendingIntent(R.id.widget_heading, pending)
       }
-      views.setTextViewText(destinationId, destination)
-      WidgetTheme.setPill(views, routeId, pill)
-      views.setContentDescription(containerId, accessibilityLabel)
-      views.setOnClickPendingIntent(containerId, pendingIntent)
-      views.setOnClickPendingIntent(routeId, pendingIntent)
-      views.setOnClickPendingIntent(swapId, pendingIntent)
+      WidgetTheme.dress(
+        views, root,
+        text = mapOf(R.id.widget_title to WidgetTheme.Ink.TEXT, R.id.widget_stop to WidgetTheme.Ink.DIM),
+        background = mapOf(android.R.id.background to WidgetTheme.Ink.SURFACE, R.id.widget_swap_icon to WidgetTheme.Ink.RAISED),
+        icon = mapOf(R.id.widget_arrow to WidgetTheme.Ink.TEXT, R.id.widget_swap_icon to WidgetTheme.Ink.TEXT),
+      )
     }
 
     private fun bindEmptyState(
       context: Context, views: RemoteViews, root: JSONObject?,
     ) {
       views.setTextViewText(R.id.widget_message, root.localizedString("openAppToLoad", context.getString(R.string.widget_open_app_to_load)))
-      WidgetTheme.setTextColor(context, views, R.id.widget_message, R.color.widget_text_dim)
+      WidgetTheme.dress(views, root, text = mapOf(R.id.widget_message to WidgetTheme.Ink.DIM))
       views.setViewVisibility(R.id.widget_list, View.GONE)
       views.setViewVisibility(R.id.widget_message, View.VISIBLE)
     }

@@ -59,3 +59,22 @@ export function nameCovered(name: ScenePoint, buses: ScenePoint[], signs: SceneP
   return buses.some(bus => across(bus) && Math.abs(down(bus)) < BUS_HALF.y + NUMBER_HALF.y + NAME_HALF.y)
     || signs.some(sign => across(sign) && down(sign) > -NAME_HALF.y && down(sign) < PLATE_UP + PLATE_HALF.y + NAME_HALF.y);
 }
+
+/** A label is much wider than it is tall. Keep a clear line between adjacent names
+ * while allowing two on different streets to sit one above the other. */
+export function spreadNames<T extends ScenePoint>(places: T[], scale: number): T[] {
+  const kept: T[] = [];
+  for (const place of places) {
+    if (kept.every(other => Math.abs(other.x - place.x) * scale >= 124
+      || Math.abs(other.y - place.y) * scale >= 42)) kept.push(place);
+  }
+  return kept;
+}
+
+/** A clipped label reads like a different word. Reserve the header and the strip
+ * with the map credit, location and stop buttons, including on the lowered sheet. */
+export function nameFits(x: number, y: number, labelWidth: number, width: number, top: number, bottom: number) {
+  'worklet';
+  const half = labelWidth / 2 + 3;
+  return x >= half && x <= width - half && y >= top + 18 && y <= bottom - 80;
+}

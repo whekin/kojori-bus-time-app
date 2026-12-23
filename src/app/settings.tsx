@@ -1,3 +1,5 @@
+import { Heading } from '@/components/heading';
+import { WidgetSizeCards } from '@/components/widget-size-cards';
 import { PwaInstallCard } from '@/components/pwa-support';
 import { Asset } from 'expo-asset';
 import MaterialCommunityIcons from '@expo/vector-icons/MaterialCommunityIcons';
@@ -62,6 +64,7 @@ import {
   type TtcQueryLogEntry,
 } from '@/services/ttc-query-log';
 import { useQueryClient } from '@tanstack/react-query';
+import fontLicensesAsset from '../../assets/legal/font-licenses.md';
 import privacyPolicyAsset from '../../assets/legal/privacy-policy.md';
 import termsOfServiceAsset from '../../assets/legal/terms-of-service.md';
 import KojoriWidget from '../../modules/kojori-widget';
@@ -106,6 +109,7 @@ const LEGAL_URLS = {
 const LEGAL_DOC_MODULES = {
   privacy: privacyPolicyAsset,
   terms: termsOfServiceAsset,
+  fonts: fontLicensesAsset,
 } as const;
 
 type LegalDocument = keyof typeof LEGAL_DOC_MODULES;
@@ -244,18 +248,6 @@ function manualRefreshCooldownRemaining(timestamp: number | null) {
   return Math.max(0, TTC_MANUAL_REFRESH_COOLDOWN_MS - (Date.now() - timestamp));
 }
 
-function formatShortDuration(ms: number, formatDuration: ReturnType<typeof useI18n>['formatDuration']) {
-  const minutes = Math.ceil(ms / 60_000);
-  if (minutes <= 1) return formatDuration('minute', 1);
-  if (minutes < 60) return formatDuration('minute', minutes);
-
-  const hours = Math.floor(minutes / 60);
-  const remainingMinutes = minutes % 60;
-  if (remainingMinutes === 0) return formatDuration('hour', hours);
-
-  return `${formatDuration('hour', hours)} ${formatDuration('minute', remainingMinutes)}`;
-}
-
 function formatQueryKind(kind: TtcQueryLogEntry['kind'], t: ReturnType<typeof useI18n>['t']) {
   switch (kind) {
     case 'arrivals':
@@ -337,7 +329,7 @@ function TtcQueryLogCard({
       <View style={styles.queryConsoleHeader}>
         <View style={styles.queryConsoleCopy}>
           <Text style={styles.queryConsoleEyebrow}>{t('queryObservability')}</Text>
-          <Text style={styles.queryConsoleTitle}>{t('queryRealtimeOnly')}</Text>
+          <Heading style={styles.queryConsoleTitle}>{t('queryRealtimeOnly')}</Heading>
           <Text style={styles.queryConsoleBody}>
             {t('queryRealtimeBody')}
           </Text>
@@ -420,129 +412,63 @@ function TtcQueryLogCard({
 function DataRefreshCard({
   status,
   refreshingDataset,
-  showErrorDetail,
+  updatedLabel,
+  showDetails,
   onRefreshDataset,
   onRefreshAll,
 }: {
   status: ReturnType<typeof useTtcOfflineStatus>;
-  /** The raw, English-only failure text is for service tools only. */
-  showErrorDetail: boolean;
+  updatedLabel: string;
+  /** The parts one by one and the raw, English-only failure text are for service tools only. */
+  showDetails: boolean;
   refreshingDataset: TtcRefreshTarget | null;
   onRefreshDataset: (dataset: TtcOfflineDataset) => void;
   onRefreshAll: () => void;
 }) {
   const { colors, styles } = useStyles();
-  const { t, formatDuration, resolvedLanguage } = useI18n();
+  const { t, resolvedLanguage } = useI18n();
   const { width } = useScreenSize();
   const refreshBusy = status.status === 'warming' || refreshingDataset !== null;
-  const weeklyDue = isWeeklyRefreshDue(status.lastSyncAt);
   const completedSteps = status.status === 'warming' ? status.completedSteps : 0;
   const compactRows = width < 420;
-  const activeDatasetConfig = status.activeDataset
-    ? TTC_DATASETS.find(dataset => dataset.value === status.activeDataset)
-    : null;
-  const activeDatasetLabel = activeDatasetConfig ? t(activeDatasetConfig.syncTitleKey) : '';
   const progressTotal = status.totalRequests;
   const progressCompleted = status.completedRequests;
   const progressRatio = progressTotal > 0 ? Math.min(1, progressCompleted / progressTotal) : 0;
-  const currentRequestNumber = progressTotal > 0
-    ? Math.min(progressTotal, progressCompleted + (progressCompleted < progressTotal ? 1 : 0))
-    : 0;
-  const isWaiting = refreshBusy && status.nextRequestAt !== null;
   const allDatasetsCached = Object.values(status.datasetSync).every(sync => sync.source === 'cache');
-  const refreshAllCooldownMs = allDatasetsCached ? manualRefreshCooldownRemaining(status.lastSyncAt) : 0;
-  const refreshAllCoolingDown = refreshAllCooldownMs > 0;
-  const refreshAllDisabled = refreshBusy || refreshAllCoolingDown;
-  const refreshAllCooldownLabel = refreshAllCoolingDown ? formatShortDuration(refreshAllCooldownMs, formatDuration) : '';
-  const progressTitle = refreshBusy
-    ? progressTotal === 0
-      ? t('settingsSyncAlreadyFresh')
-      : t('settingsSyncFetching', { dataset: activeDatasetLabel })
-    : status.error
-      ? t('settingsSyncFailedPartial')
-    : status.lastCompletedDataset
-      ? t('settingsSyncCompleted')
-    : weeklyDue
-      ? t('settingsSyncDue')
-      : t('settingsSyncFresh');
-  const progressDetail = refreshBusy
-    ? progressTotal === 0
-      ? t('settingsSyncAlreadyFresh')
-      : isWaiting
-        ? t('settingsSyncWaiting')
-        : status.activeRequestLabel
-          ? t('settingsSyncRequestProgress', {
-              current: currentRequestNumber,
-              total: progressTotal,
-              label: status.activeRequestLabel,
-            })
-          : t('settingsSyncFetching', { dataset: activeDatasetLabel })
-    : refreshAllCoolingDown
-      ? t('settingsRefreshAllCooldown', { time: refreshAllCooldownLabel })
-    : t('settingsSyncNote');
-  const refreshAllTextColor = refreshAllDisabled ? colors.textFaint : colors.primary;
+  const justRefreshed = allDatasetsCached && manualRefreshCooldownRemaining(status.lastSyncAt) > 0;
+  const refreshDisabled = refreshBusy || justRefreshed;
+  const refreshTextColor = refreshDisabled ? colors.textFaint : colors.primary;
+  const refreshLabel = refreshBusy
+    ? t('settingsUpdateStatusUpdating')
+    : justRefreshed ? t('settingsRefreshAllFresh') : t('settingsUpdateStatusUpdate');
 
   return (
     <View style={[styles.card, styles.dataRefreshCard]}>
       <View style={styles.dataRefreshHero}>
-        <View style={styles.dataRefreshHeaderRow}>
-          <View style={styles.dataRefreshCopy}>
-            <Text style={styles.dataRefreshEyebrow}>{t('settingsSyncEyebrow')}</Text>
-            <Text style={styles.dataRefreshTitle}>{progressTitle}</Text>
-            <Text style={styles.dataRefreshNote}>
-              {progressDetail}
-            </Text>
+        <Heading style={styles.dataRefreshTitle}>{updatedLabel}</Heading>
+        {status.error && !refreshBusy ? <Text style={styles.dataRefreshNote}>{t('settingsSyncFailedPartial')}</Text> : null}
+        {refreshBusy ? (
+          <View style={styles.dataRefreshProgressTrack}>
+            <View style={[styles.dataRefreshProgressFill, { width: `${Math.max(8, progressRatio * 100)}%`, backgroundColor: colors.primary }]} />
           </View>
-          <View style={[styles.dataRefreshBadge, { backgroundColor: alpha(weeklyDue ? colors.warning : colors.primary, '1C') }]}>
-            {refreshBusy ? <ActivityIndicator color={colors.primary} size="small" /> : null}
-            <Text style={[styles.dataRefreshBadgeText, { color: weeklyDue ? colors.warning : colors.primary }]}>
-              {refreshBusy && progressTotal > 0 ? `${progressCompleted}/${progressTotal}` : refreshBusy ? `${status.completedSteps}/${status.totalSteps}` : weeklyDue ? t('settingsSyncWeekly') : t('settingsSyncOk')}
-            </Text>
-          </View>
-        </View>
+        ) : null}
         <Pressable
           accessibilityRole="button"
-          accessibilityLabel={refreshAllCoolingDown ? t('settingsRefreshAllFresh') : t('settingsRefreshAll')}
-          accessibilityHint={progressDetail}
-          accessibilityState={{ disabled: refreshAllDisabled, busy: refreshBusy }}
-          disabled={refreshAllDisabled}
+          accessibilityLabel={refreshLabel}
+          accessibilityState={{ disabled: refreshDisabled, busy: refreshBusy }}
+          disabled={refreshDisabled}
           onPress={onRefreshAll}
           style={({ pressed }) => [
             styles.dataRefreshAllButton,
-            {
-              backgroundColor: alpha(colors.primary, pressed && !refreshAllDisabled ? '2A' : '1C'),
-            },
-            refreshAllDisabled ? styles.dataRefreshAllButtonDisabled : null,
+            { backgroundColor: refreshDisabled ? colors.surfaceHigh : alpha(colors.primary, pressed ? '2A' : '1C') },
           ]}>
-          <MaterialCommunityIcons name="refresh" size={16} color={refreshAllTextColor} />
-          <Text style={[styles.dataRefreshAllButtonText, { color: refreshAllTextColor }]}>
-            {refreshAllCoolingDown ? t('settingsRefreshAllFresh') : t('settingsRefreshAll')}
-          </Text>
+          {refreshBusy
+            ? <ActivityIndicator color={colors.primary} size="small" />
+            : <MaterialCommunityIcons name={justRefreshed ? 'check' : 'refresh'} size={18} color={refreshTextColor} />}
+          <Text style={[styles.dataRefreshAllButtonText, { color: refreshTextColor }]}>{refreshLabel}</Text>
         </Pressable>
-        {refreshBusy ? (
-          <View style={styles.dataRefreshProgressBlock}>
-            <View style={styles.dataRefreshProgressTrack}>
-              <View
-                style={[
-                  styles.dataRefreshProgressFill,
-                  {
-                    width: `${Math.max(progressTotal > 0 ? 8 : 0, progressRatio * 100)}%`,
-                    backgroundColor: colors.primary,
-                  },
-                ]}
-              />
-            </View>
-            <Text style={styles.dataRefreshProgressText}>
-              {isWaiting ? t('settingsSyncWaiting') : progressTotal > 0 ? t('settingsSyncRequestProgress', {
-                current: Math.max(1, currentRequestNumber),
-                total: progressTotal,
-                label: status.activeRequestLabel ?? activeDatasetLabel,
-              }) : t('settingsSyncAlreadyFresh')}
-            </Text>
-          </View>
-        ) : null}
       </View>
-      {TTC_DATASETS.map((dataset, index) => {
+      {showDetails ? TTC_DATASETS.map((dataset, index) => {
         const accentColor = colors[dataset.accent];
         const stepNumber = index + 1;
         const refreshingAllDatasets = refreshingDataset === 'weekly' || refreshingDataset === 'all';
@@ -589,12 +515,12 @@ function DataRefreshCard({
                   <View style={[styles.dataRefreshPulseDot, { backgroundColor: active || done ? accentColor : colors.textFaint }]} />
                 </View>
                 <View style={styles.dataRefreshDatasetCopy}>
-                  <Text style={styles.dataRefreshDatasetTitle} numberOfLines={1} adjustsFontSizeToFit minimumFontScale={0.82}>{t(dataset.labelKey)}</Text>
+                  <Heading style={styles.dataRefreshDatasetTitle} numberOfLines={1} adjustsFontSizeToFit minimumFontScale={0.82}>{t(dataset.labelKey)}</Heading>
                   <Text style={styles.dataRefreshDatasetNote} numberOfLines={2}>{t(dataset.captionKey)}</Text>
                 </View>
               </View>
               <View style={[styles.dataRefreshAction, compactRows ? styles.dataRefreshActionCompact : null]}>
-                <View style={styles.dataRefreshActionCopy}>
+                <View style={[styles.dataRefreshActionCopy, compactRows ? styles.dataRefreshActionCopyCompact : null]}>
                   <Text style={[styles.dataRefreshRequests, { color: accentColor }]}>{t(dataset.requestsKey)}</Text>
                   <Text style={styles.dataRefreshFreshness} numberOfLines={1}>{freshnessLabel}</Text>
                 </View>
@@ -605,8 +531,8 @@ function DataRefreshCard({
             </Pressable>
           </React.Fragment>
         );
-      })}
-      {status.error && showErrorDetail ? (
+      }) : null}
+      {status.error && showDetails ? (
         <>
           <View style={styles.itemDivider} />
           <View style={styles.dataRefreshErrorRow}>
@@ -624,8 +550,8 @@ function ThemeModeCard<T extends string>({
   colors,
   onSelect,
 }: {
-  /** Without a caption the option explains itself somewhere else: three in a row leave no room for words. */
-  option: { value: T; label: string; caption?: string };
+  /** One word or two: with three in a row there is no room for an explanation, it goes under the row. */
+  option: { value: T; label: string };
   selected: boolean;
   colors: AppColors;
   onSelect: (value: T) => void;
@@ -636,14 +562,13 @@ function ThemeModeCard<T extends string>({
   return (
     <Pressable
       accessibilityRole="button"
-      accessibilityLabel={[option.label, option.caption].filter(Boolean).join('. ')}
+      accessibilityLabel={option.label}
       accessibilityState={{ selected }}
       onPress={() => onSelect(option.value)}
       style={styles.themeModePressable}>
       <View
         style={[
           styles.themeModeButton,
-          !option.caption && styles.themeModeShort,
           {
             backgroundColor: selected ? selectedBackground : colors.panel,
             borderColor: selected ? colors.primary : colors.border,
@@ -657,13 +582,6 @@ function ThemeModeCard<T extends string>({
           minimumFontScale={0.72}>
           {option.label}
         </Text>
-        {option.caption ? <Text
-          style={[styles.themeModeCaption, { color: selected ? colors.primary : colors.textFaint }]}
-          numberOfLines={2}
-          adjustsFontSizeToFit
-          minimumFontScale={0.78}>
-          {option.caption}
-        </Text> : null}
       </View>
     </Pressable>
   );
@@ -734,6 +652,7 @@ export default function SettingsScreen({ isActive = true, onSubmenuChange }: {
   const [legalContent, setLegalContent] = useState<Record<LegalDocument, string>>({
     privacy: '',
     terms: '',
+    fonts: '',
   });
   const [legalLoadError, setLegalLoadError] = useState<string | null>(null);
 
@@ -812,14 +731,15 @@ export default function SettingsScreen({ isActive = true, onSubmenuChange }: {
 
     async function loadLegalDocs() {
       try {
-        const [privacy, terms] = await Promise.all([
+        const [privacy, terms, fonts] = await Promise.all([
           readBundledTextAsset(LEGAL_DOC_MODULES.privacy),
           readBundledTextAsset(LEGAL_DOC_MODULES.terms),
+          readBundledTextAsset(LEGAL_DOC_MODULES.fonts),
         ]);
 
         if (cancelled) return;
 
-        setLegalContent({ privacy, terms });
+        setLegalContent({ privacy, terms, fonts });
         setLegalLoadError(null);
       } catch {
         if (cancelled) return;
@@ -1028,13 +948,13 @@ export default function SettingsScreen({ isActive = true, onSubmenuChange }: {
   })();
 
   const themeModeOptions = [
-    { value: 'system' as const, label: t('settingsThemeSystemShort'), caption: t('settingsThemeFollowDevice') },
-    { value: 'light' as const, label: t('settingsThemeLightShort'), caption: t('settingsThemeAlwaysBright') },
-    { value: 'dark' as const, label: t('settingsThemeDarkShort'), caption: t('settingsThemeAlwaysMoody') },
+    { value: 'system' as const, label: t('settingsThemeSystemShort') },
+    { value: 'light' as const, label: t('settingsThemeLightShort') },
+    { value: 'dark' as const, label: t('settingsThemeDarkShort') },
   ];
-  const colorSourceOptions: { value: AppColorSource; label: string; caption: string }[] = [
-    { value: 'gzaap', label: 'Gzaap', caption: t('settingsColorsGzaapNote') },
-    { value: 'device', label: t('settingsColorsDevice'), caption: t('settingsColorsDeviceNote') },
+  const colorSourceOptions: { value: AppColorSource; label: string }[] = [
+    { value: 'gzaap', label: 'Gzaap' },
+    { value: 'device', label: t('settingsColorsDevice') },
   ];
   const winterMapOptions = [
     { value: 'auto' as const, label: t('settingsWinterAuto'), caption: t('settingsWinterAutoNote') },
@@ -1055,7 +975,6 @@ export default function SettingsScreen({ isActive = true, onSubmenuChange }: {
     { value: 'schedule-stale', label: t('ttcScheduleStale'), caption: t('settingsTtcDemoScheduleNote') },
   ];
   const activeLanguageLabel = languageOptions.find(option => option.value === resolvedLanguage)?.label ?? t('commonEnglish');
-  const activeLanguageDetail = settings.language === 'system' ? t('commonSystem') : t('settingsPinnedLanguage');
   const activeColorsLabel = canUseDeviceColors
     ? colorSourceOptions.find(option => option.value === selectedColorSource)?.label ?? 'Gzaap'
     : null;
@@ -1103,7 +1022,7 @@ export default function SettingsScreen({ isActive = true, onSubmenuChange }: {
             <MaterialCommunityIcons name={row.icon} size={20} color={row.accentColor} />
           </View>
           <View style={styles.rootRowCopy}>
-            <Text style={styles.rootRowTitle} numberOfLines={1}>{row.title}</Text>
+            <Heading style={styles.rootRowTitle} numberOfLines={1}>{row.title}</Heading>
             <Text style={styles.rootRowSummary} numberOfLines={2}>{row.summary}</Text>
           </View>
           <MaterialCommunityIcons name="chevron-right" size={20} color={colors.textFaint} />
@@ -1132,7 +1051,7 @@ export default function SettingsScreen({ isActive = true, onSubmenuChange }: {
             <MaterialCommunityIcons name="arrow-left" size={24} color={colors.text} />
           </Pressable>
         ) : null}
-        <Text style={styles.headerTitle}>{headerTitle}</Text>
+        <Heading style={styles.headerTitle}>{headerTitle}</Heading>
         {activeSection ? <View style={styles.headerSpacer} /> : null}
       </View>
 
@@ -1182,7 +1101,7 @@ export default function SettingsScreen({ isActive = true, onSubmenuChange }: {
                   section: 'appearance',
                   icon: 'translate',
                   title: t('settingsLanguage'),
-                  summary: `${activeLanguageLabel} · ${activeLanguageDetail}`,
+                  summary: settings.language === 'system' ? `${activeLanguageLabel} · ${t('commonSystem')}` : activeLanguageLabel,
                   accentColor: colors.route380,
                   onPress: openLanguageSettings,
                 },
@@ -1193,11 +1112,8 @@ export default function SettingsScreen({ isActive = true, onSubmenuChange }: {
                   section: 'data',
                   icon: 'database-sync-outline',
                   title: t('settingsSectionData'),
-                  summary: t('settingsSectionDataSummary', {
-                    status: formatOfflineStatus(offlineStatus, t),
-                    refreshed: lastDataRefreshLabel,
-                  }),
-                  accentColor: colors.warning,
+                  summary: lastDataRefreshLabel,
+                  accentColor: colors.textDim,
                 },
                 {
                   key: 'about',
@@ -1221,7 +1137,7 @@ export default function SettingsScreen({ isActive = true, onSubmenuChange }: {
         {canUseDeviceColors ? (
           <>
             <View style={styles.sectionMeta}>
-              <Text style={styles.sectionHeader}>{t('settingsColors')}</Text>
+              <Heading style={styles.sectionHeader}>{t('settingsColors')}</Heading>
               <Text style={styles.sectionNote}>{t('settingsColorsNote')}</Text>
             </View>
             <View style={styles.card}>
@@ -1244,7 +1160,7 @@ export default function SettingsScreen({ isActive = true, onSubmenuChange }: {
         ) : null}
 
         <View style={styles.sectionMeta}>
-          <Text style={styles.sectionHeader}>{t('settingsColorMode')}</Text>
+          <Heading style={styles.sectionHeader}>{t('settingsColorMode')}</Heading>
           <Text style={styles.sectionNote}>
             {t('settingsColorModeNote')}
           </Text>
@@ -1266,19 +1182,15 @@ export default function SettingsScreen({ isActive = true, onSubmenuChange }: {
               );
             })}
           </View>
-          <View style={styles.itemDivider} />
-          <View style={styles.themeModeFooter}>
-            <Text style={styles.themeModeFooterText}>
-              {t('settingsActiveNow', {
-                mode: resolvedThemeMode === 'dark' ? t('settingsDark') : t('settingsLight'),
-                suffix: settings.themeMode === 'system' ? t('settingsFromDevice') : t('settingsPinnedMode'),
-              })}
+          {settings.themeMode === 'system' ? (
+            <Text style={styles.optionNote}>
+              {t('settingsActiveNow', { mode: t(resolvedThemeMode === 'dark' ? 'settingsThemeDarkShort' : 'settingsThemeLightShort').toLocaleLowerCase() })}
             </Text>
-          </View>
+          ) : null}
         </View>
 
         <View style={styles.sectionMeta}>
-          <Text style={styles.sectionHeader}>{t('settingsWinter')}</Text>
+          <Heading style={styles.sectionHeader}>{t('settingsWinter')}</Heading>
           <Text style={styles.sectionNote}>{t('settingsWinterNote')}</Text>
         </View>
         <View style={styles.card}>
@@ -1286,14 +1198,14 @@ export default function SettingsScreen({ isActive = true, onSubmenuChange }: {
             {winterMapOptions.map(option => (
               <ThemeModeCard
                 key={option.value}
-                option={{ value: option.value, label: option.label }}
+                option={option}
                 selected={settings.winterMap === option.value}
                 colors={colors}
                 onSelect={winterMap => update({ winterMap })}
               />
             ))}
           </View>
-          <Text style={styles.winterNote}>{winterMapOptions.find(({ value }) => value === settings.winterMap)?.caption}</Text>
+          <Text style={styles.optionNote}>{winterMapOptions.find(({ value }) => value === settings.winterMap)?.caption}</Text>
           {settings.winterMap !== 'off' ? (
             <SnowLineSlider value={settings.snowLine} onChange={snowLine => update({ snowLine })} />
           ) : null}
@@ -1306,28 +1218,26 @@ export default function SettingsScreen({ isActive = true, onSubmenuChange }: {
             languageSectionYRef.current = y;
             flushPendingScrollTarget('language', y);
           }}>
-          <Text style={styles.sectionHeader}>{t('settingsLanguage')}</Text>
+          <Heading style={styles.sectionHeader}>{t('settingsLanguage')}</Heading>
           <Text style={styles.sectionNote}>{t('settingsLanguageNote')}</Text>
         </View>
         <View style={styles.card}>
           {languageOptions.map((option, index) => {
             const selected = settings.language === option.value;
-            const label =
-              option.value === 'system' ? t('commonSystem')
-                : option.value === 'en' ? t('commonEnglish')
+            const label = option.value === 'system' ? t('commonSystem') : option.label;
+            const translated =
+              option.value === 'en' ? t('commonEnglish')
                 : option.value === 'ka' ? t('commonGeorgian')
-                : t('commonRussian');
-            const caption =
-              option.value === 'system' ? t('settingsLanguageNote')
-                : option.value === 'en' ? 'English'
-                : option.value === 'ka' ? 'ქართული'
-                : 'Русский';
+                : option.value === 'ru' ? t('commonRussian')
+                : selected ? activeLanguageLabel : null;
+            // The language's own name says it all where the app already speaks it.
+            const caption = translated === label ? null : translated;
             return (
               <React.Fragment key={option.value}>
                 {index > 0 ? <View style={styles.itemDivider} /> : null}
                 <Pressable
                   accessibilityRole="button"
-                  accessibilityLabel={`${label}. ${caption}`}
+                  accessibilityLabel={[label, caption].filter(Boolean).join('. ')}
                   accessibilityState={{ selected }}
                   onPress={() => setLanguage(option.value)}
                   style={({ pressed }) => [
@@ -1342,7 +1252,7 @@ export default function SettingsScreen({ isActive = true, onSubmenuChange }: {
                   ]}>
                   <View style={styles.launchBehaviorCopy}>
                     <Text style={styles.launchBehaviorLabel}>{label}</Text>
-                    <Text style={styles.launchBehaviorNote}>{caption}</Text>
+                    {caption ? <Text style={styles.launchBehaviorNote}>{caption}</Text> : null}
                   </View>
                   <View
                     style={[
@@ -1365,10 +1275,6 @@ export default function SettingsScreen({ isActive = true, onSubmenuChange }: {
               </React.Fragment>
             );
           })}
-          <View style={styles.itemDivider} />
-          <View style={styles.launchBehaviorFooter}>
-            <Text style={styles.launchBehaviorFooterTitle}>{t('settingsActiveLanguage', { language: activeLanguageLabel })}</Text>
-          </View>
         </View>
           </>
         ) : null}
@@ -1376,7 +1282,7 @@ export default function SettingsScreen({ isActive = true, onSubmenuChange }: {
         {activeSection === 'commute' ? (
           <>
         <View style={styles.sectionMeta}>
-          <Text style={styles.sectionHeader}>{copy('tripsHeader')}</Text>
+          <Heading style={styles.sectionHeader}>{copy('tripsHeader')}</Heading>
           <Text style={styles.sectionNote}>{copy('tripsHeaderNote')}</Text>
         </View>
         {favoritesSaveError ? (
@@ -1387,7 +1293,7 @@ export default function SettingsScreen({ isActive = true, onSubmenuChange }: {
         <SettingsTripsCard />
 
         <View style={styles.sectionMeta}>
-          <Text style={styles.sectionHeader}>{t('settingsOnLaunch')}</Text>
+          <Heading style={styles.sectionHeader}>{t('settingsOnLaunch')}</Heading>
           <Text style={styles.sectionNote}>{copy('settingsLaunchNote')}</Text>
         </View>
         <View style={styles.card}>
@@ -1445,20 +1351,25 @@ export default function SettingsScreen({ isActive = true, onSubmenuChange }: {
               </React.Fragment>
             );
           })}
-          <View style={styles.itemDivider} />
-          <View style={styles.launchBehaviorFooter}>
-            <Text style={styles.launchBehaviorFooterTitle}>{launchBehaviorStatus.title}</Text>
-            <Text style={styles.launchBehaviorFooterNote}>
-              {notFound ? t('locationErrorUnavailable') : launchBehaviorStatus.note}
-            </Text>
-          </View>
+          {/* The chosen option explains itself above. Only a place that cannot be told needs more words. */}
+          {settings.launchBehavior === 'smart' && (notFound || permission !== 'granted') ? (
+            <>
+              <View style={styles.itemDivider} />
+              <View style={styles.launchBehaviorFooter}>
+                <Text style={styles.launchBehaviorFooterTitle}>{launchBehaviorStatus.title}</Text>
+                <Text style={styles.launchBehaviorFooterNote}>
+                  {notFound ? t('locationErrorUnavailable') : launchBehaviorStatus.note}
+                </Text>
+              </View>
+            </>
+          ) : null}
         </View>
           </>
         ) : null}
 
         {activeSection === 'widget' && Platform.OS === 'ios' ? (
           <View style={styles.sectionMeta}>
-            <Text style={styles.sectionHeader}>{t('settingsSectionWidget')}</Text>
+            <Heading style={styles.sectionHeader}>{t('settingsSectionWidget')}</Heading>
             <Text style={styles.sectionNote}>{copy('settingsWidgetIosNote')}</Text>
           </View>
         ) : null}
@@ -1466,30 +1377,12 @@ export default function SettingsScreen({ isActive = true, onSubmenuChange }: {
         {activeSection === 'widget' && Platform.OS === 'android' ? (
           <>
             <View style={styles.sectionMeta}>
-              <Text style={styles.sectionHeader}>{t('settingsAndroidWidget')}</Text>
+              <Heading style={styles.sectionHeader}>{t('settingsAndroidWidget')}</Heading>
               <Text style={styles.sectionNote}>{t('settingsAndroidWidgetNote')} {copy('settingsWidgetAndroidNote')}</Text>
             </View>
             {KojoriWidget?.canPinWidget() ? (
               <View style={styles.card}>
-                {(['2x3', '3x3', '2x2'] as const).map((size, i) => {
-                  const label = size === '2x3'
-                    ? t('widgetSizeTall')
-                    : size === '3x3'
-                      ? t('widgetSizeLarge')
-                      : t('widgetSizeCompact');
-                  return (
-                    <React.Fragment key={size}>
-                      {i > 0 ? <View style={styles.itemDivider} /> : null}
-                      <Pressable
-                        accessibilityRole="button"
-                        accessibilityLabel={label}
-                        style={styles.manageBtn}
-                        onPress={() => KojoriWidget?.requestPinWidget(size)}>
-                        <Text style={[styles.manageBtnText, { color: i === 0 ? colors.primary : colors.textDim }]}>{label}</Text>
-                      </Pressable>
-                    </React.Fragment>
-                  );
-                })}
+                <WidgetSizeCards onPick={size => KojoriWidget?.requestPinWidget(size)} />
               </View>
             ) : null}
           </>
@@ -1498,72 +1391,62 @@ export default function SettingsScreen({ isActive = true, onSubmenuChange }: {
         {activeSection === 'data' ? (
           <>
         <View style={styles.sectionMeta}>
-          <Text style={styles.sectionHeader}>{t('settingsDataUpdates')}</Text>
+          <Heading style={styles.sectionHeader}>{t('settingsDataUpdates')}</Heading>
           <Text style={styles.sectionNote}>{t('settingsDataUpdatesNote')}</Text>
         </View>
         <DataRefreshCard
           status={offlineStatus}
           refreshingDataset={refreshingDataset}
-          showErrorDetail={settings.debugOptionsUnlocked}
+          updatedLabel={lastDataRefreshLabel}
+          showDetails={settings.debugOptionsUnlocked}
           onRefreshDataset={handleRefreshDataset}
           onRefreshAll={handleRefreshAll}
         />
 
-        <View style={styles.sectionMeta}>
-          <Text style={styles.sectionHeader}>{t('settingsDataSource')}</Text>
-        </View>
-        <View style={styles.card}>
+        <View style={[styles.card, styles.dataSource]}>
           <View style={styles.infoRow}>
             <Text style={styles.infoLabel}>{t('settingsProvider')}</Text>
             <Text style={styles.infoValue}>{t('settingsProviderValue')}</Text>
           </View>
-          <View style={styles.itemDivider} />
-          <View style={styles.infoRow}>
-            <Text style={styles.infoLabel}>{t('settingsRoutes')}</Text>
-            <View style={styles.infoTags}>
-              <View style={[styles.miniTag, { backgroundColor: colors.route380 }]}>
-                <Text style={[styles.miniTagText, { color: colors.bg }]}>380</Text>
+          {settings.debugOptionsUnlocked ? (
+            <>
+              <View style={styles.itemDivider} />
+              <View style={styles.infoRow}>
+                <Text style={styles.infoLabel}>{t('settingsStaticData')}</Text>
+                <Text style={[styles.infoValue, styles.infoValueWrap]}>{t('settingsStaticDataValue')}</Text>
               </View>
-              <View style={[styles.miniTag, { backgroundColor: colors.route316 }]}>
-                <Text style={[styles.miniTagText, { color: colors.bg }]}>316</Text>
+              <View style={styles.itemDivider} />
+              <View style={styles.infoRow}>
+                <Text style={styles.infoLabel}>{t('settingsLiveData')}</Text>
+                <Text style={[styles.infoValue, styles.infoValueWrap]}>{t('settingsLiveDataValue')}</Text>
               </View>
-            </View>
-          </View>
-          <View style={styles.itemDivider} />
-          <View style={styles.infoRow}>
-            <Text style={styles.infoLabel}>{t('settingsStaticData')}</Text>
-            <Text style={[styles.infoValue, styles.infoValueWrap]}>{t('settingsStaticDataValue')}</Text>
-          </View>
-          <View style={styles.itemDivider} />
-          <View style={styles.infoRow}>
-            <Text style={styles.infoLabel}>{t('settingsLiveData')}</Text>
-            <Text style={[styles.infoValue, styles.infoValueWrap]}>{t('settingsLiveDataValue')}</Text>
-          </View>
-          <View style={styles.itemDivider} />
-          <View style={styles.infoRow}>
-            <Text style={styles.infoLabel}>{t('settingsBakedAsset')}</Text>
-            <Text style={[styles.infoValue, styles.infoValueWrap]}>{formatBakedAt(BAKED_AT, resolvedLanguage)}</Text>
-          </View>
-          <View style={styles.itemDivider} />
-          <View style={styles.infoRow}>
-            <Text style={styles.infoLabel}>{t('settingsBakedCoverage')}</Text>
-            <Text style={[styles.infoValue, styles.infoValueWrap]}>
-              {formatBakedCoverageEnd(getBakedScheduleCoverageEnd(), resolvedLanguage)}
-            </Text>
-          </View>
+              <View style={styles.itemDivider} />
+              <View style={styles.infoRow}>
+                <Text style={styles.infoLabel}>{t('settingsBakedAsset')}</Text>
+                <Text style={[styles.infoValue, styles.infoValueWrap]}>{formatBakedAt(BAKED_AT, resolvedLanguage)}</Text>
+              </View>
+              <View style={styles.itemDivider} />
+              <View style={styles.infoRow}>
+                <Text style={styles.infoLabel}>{t('settingsBakedCoverage')}</Text>
+                <Text style={[styles.infoValue, styles.infoValueWrap]}>
+                  {formatBakedCoverageEnd(getBakedScheduleCoverageEnd(), resolvedLanguage)}
+                </Text>
+              </View>
+            </>
+          ) : null}
         </View>
 
         {settings.debugOptionsUnlocked ? (
           <View style={styles.adminSection}>
             <View style={styles.sectionMeta}>
-              <Text style={styles.sectionHeader}>{t('settingsAdmin')}</Text>
+              <Heading style={styles.sectionHeader}>{t('settingsAdmin')}</Heading>
               <Text style={styles.sectionNote}>{t('settingsAdminNote')}</Text>
             </View>
 
             <View style={styles.adminStack}>
               <View style={styles.adminCard}>
                 <View style={styles.adminCardHeader}>
-                  <Text style={styles.adminCardTitle}>{t('settingsHomeDebug')}</Text>
+                  <Heading style={styles.adminCardTitle}>{t('settingsHomeDebug')}</Heading>
                   <Text style={styles.adminCardNote}>{t('settingsHomeDebugNote')}</Text>
                 </View>
                 <View style={styles.itemDivider} />
@@ -1580,7 +1463,7 @@ export default function SettingsScreen({ isActive = true, onSubmenuChange }: {
                 </View>
                 <View style={styles.itemDivider} />
                 <View style={styles.adminCardHeader}>
-                  <Text style={styles.adminCardTitle}>{t('settingsTtcDemo')}</Text>
+                  <Heading style={styles.adminCardTitle}>{t('settingsTtcDemo')}</Heading>
                   <Text style={styles.adminCardNote}>{t('settingsTtcDemoNote')}</Text>
                 </View>
                 <View style={styles.itemDivider} />
@@ -1636,7 +1519,7 @@ export default function SettingsScreen({ isActive = true, onSubmenuChange }: {
 
               <View style={styles.adminSubsection}>
                 <View style={styles.adminCardHeader}>
-                  <Text style={styles.adminCardTitle}>{t('settingsTtcQueryLogger')}</Text>
+                  <Heading style={styles.adminCardTitle}>{t('settingsTtcQueryLogger')}</Heading>
                   <Text style={styles.adminCardNote}>{t('settingsTtcQueryLoggerNote')}</Text>
                 </View>
                 <TtcQueryLogCard
@@ -1650,7 +1533,7 @@ export default function SettingsScreen({ isActive = true, onSubmenuChange }: {
 
               <View style={styles.adminCard}>
                 <View style={styles.adminCardHeader}>
-                  <Text style={styles.adminCardTitle}>{t('settingsCacheDiagnostics')}</Text>
+                  <Heading style={styles.adminCardTitle}>{t('settingsCacheDiagnostics')}</Heading>
                   <Text style={styles.adminCardNote}>{t('settingsCacheDiagnosticsNote')}</Text>
                 </View>
                 <View style={styles.itemDivider} />
@@ -1715,7 +1598,7 @@ export default function SettingsScreen({ isActive = true, onSubmenuChange }: {
         {activeSection === 'about' ? (
           <>
         <View style={styles.sectionMeta}>
-          <Text style={styles.sectionHeader}>{t('settingsPrivacy')}</Text>
+          <Heading style={styles.sectionHeader}>{t('settingsPrivacy')}</Heading>
         </View>
         <View style={styles.card}>
           <View style={styles.toggleRow}>
@@ -1732,7 +1615,7 @@ export default function SettingsScreen({ isActive = true, onSubmenuChange }: {
         </View>
 
         <View style={styles.sectionMeta}>
-          <Text style={styles.sectionHeader}>{t('settingsLegal')}</Text>
+          <Heading style={styles.sectionHeader}>{t('settingsLegal')}</Heading>
         </View>
         <View style={styles.card}>
           <Pressable
@@ -1750,6 +1633,15 @@ export default function SettingsScreen({ isActive = true, onSubmenuChange }: {
             style={styles.infoRow}
             onPress={() => setLegalModal('terms')}>
             <Text style={[styles.infoLabel, { color: colors.text }]}>{t('settingsTermsOfService')}</Text>
+            <Text style={[styles.infoValue, { color: colors.textFaint }]}>→</Text>
+          </Pressable>
+          <View style={styles.itemDivider} />
+          <Pressable
+            accessibilityRole="button"
+            accessibilityLabel={t('settingsFontLicenses')}
+            style={styles.infoRow}
+            onPress={() => setLegalModal('fonts')}>
+            <Text style={[styles.infoLabel, { color: colors.text }]}>{t('settingsFontLicenses')}</Text>
             <Text style={[styles.infoValue, { color: colors.textFaint }]}>→</Text>
           </Pressable>
           <View style={styles.itemDivider} />
@@ -1812,7 +1704,8 @@ export default function SettingsScreen({ isActive = true, onSubmenuChange }: {
 
       <LegalModal
         visible={legalModal !== null}
-        title={legalModal === 'privacy' ? t('settingsPrivacyPolicy') : t('settingsTermsOfService')}
+        title={legalModal === 'privacy' ? t('settingsPrivacyPolicy')
+          : legalModal === 'fonts' ? t('settingsFontLicenses') : t('settingsTermsOfService')}
         content={legalModal ? legalContent[legalModal] : ''}
         isLoading={legalModal !== null && !legalLoadError && !legalContent[legalModal]}
         error={legalLoadError}
@@ -1906,7 +1799,7 @@ function createStyles(C: AppColors) {
       alignItems: 'center',
       gap: 8,
     },
-    headerTitle: { flex: 1, color: C.text, fontFamily: Fonts.rounded, fontSize: 24, fontWeight: '800', letterSpacing: -0.5 },
+    headerTitle: { flex: 1, color: C.text, fontSize: 24, fontWeight: '800', letterSpacing: -0.5 },
     headerBackButton: {
       width: 36,
       height: 36,
@@ -1930,12 +1823,12 @@ function createStyles(C: AppColors) {
     rootRow: { flexDirection: 'row', alignItems: 'center', minHeight: 66, paddingHorizontal: 14, paddingVertical: 12, gap: 14 },
     rootRowIcon: { width: 38, height: 38, borderRadius: 12, alignItems: 'center', justifyContent: 'center', flexShrink: 0 },
     rootRowCopy: { flex: 1, minWidth: 0, gap: 2 },
-    rootRowTitle: { color: C.text, fontFamily: Fonts.rounded, fontSize: 17, lineHeight: 22, fontWeight: '800', letterSpacing: -0.2 },
+    rootRowTitle: { color: C.text, fontSize: 17, lineHeight: 22, fontWeight: '800', letterSpacing: -0.2 },
     rootRowSummary: { color: C.textDim, fontSize: 13, lineHeight: 18 },
     rootDivider: { height: StyleSheet.hairlineWidth, backgroundColor: C.border, marginLeft: 66 },
 
     sectionMeta: { marginTop: 26, marginBottom: 10, paddingHorizontal: 4, gap: 3 },
-    sectionHeader: { color: C.text, fontFamily: Fonts.rounded, fontSize: 19, lineHeight: 24, fontWeight: '800', letterSpacing: -0.3 },
+    sectionHeader: { color: C.text, fontSize: 19, lineHeight: 24, fontWeight: '800', letterSpacing: -0.3 },
     sectionNote: { color: C.textDim, fontSize: 13, lineHeight: 18 },
 
     card: { backgroundColor: C.surface, borderRadius: 16, borderWidth: 1, borderColor: C.border, overflow: 'hidden' },
@@ -1955,12 +1848,13 @@ function createStyles(C: AppColors) {
       gap: 5,
       backgroundColor: alpha(C.panel, '88'),
     },
-    adminCardTitle: { color: C.text, fontFamily: Fonts.rounded, fontSize: 16, fontWeight: '800', letterSpacing: -0.2 },
+    adminCardTitle: { color: C.text, fontSize: 16, fontWeight: '800', letterSpacing: -0.2 },
     adminCardNote: { color: C.textDim, fontSize: 12, lineHeight: 17 },
     manageBtn: { paddingHorizontal: 16, paddingVertical: 14, alignItems: 'center' },
     manageBtnText: { fontSize: 14, fontWeight: '600' },
     itemDivider: { height: 1, backgroundColor: C.border, marginLeft: 16 },
 
+    dataSource: { marginTop: 12 },
     dataRefreshCard: { overflow: 'hidden' },
     dataRefreshHero: {
       padding: 16,
@@ -1968,12 +1862,8 @@ function createStyles(C: AppColors) {
       backgroundColor: C.panel,
       overflow: 'hidden',
     },
-    dataRefreshHeaderRow: { flexDirection: 'row', alignItems: 'flex-start', gap: 12 },
-    dataRefreshCopy: { flex: 1, gap: 4 },
-    dataRefreshEyebrow: { color: C.textDim, fontSize: 13, fontWeight: '600' },
-    dataRefreshTitle: { color: C.text, fontFamily: Fonts.rounded, fontSize: 26, lineHeight: 31, fontWeight: '800', letterSpacing: -0.6 },
+    dataRefreshTitle: { color: C.text, fontSize: 21, lineHeight: 28, fontWeight: '800', letterSpacing: -0.6 },
     dataRefreshNote: { color: C.textDim, fontSize: 13, lineHeight: 18 },
-    dataRefreshProgressBlock: { gap: 7 },
     dataRefreshProgressTrack: {
       height: 7,
       borderRadius: 999,
@@ -1984,31 +1874,16 @@ function createStyles(C: AppColors) {
       height: '100%',
       borderRadius: 999,
     },
-    dataRefreshProgressText: { color: C.textFaint, fontSize: 11, lineHeight: 15, fontWeight: '600' },
-    dataRefreshBadge: {
-      minWidth: 56,
-      minHeight: 36,
-      borderRadius: 999,
-      alignItems: 'center',
-      justifyContent: 'center',
-      paddingHorizontal: 14,
-      gap: 3,
-    },
-    dataRefreshBadgeText: { fontFamily: Fonts.rounded, fontSize: 14, fontWeight: '800', fontVariant: ['tabular-nums'] },
     dataRefreshAllButton: {
       alignSelf: 'flex-start',
       flexDirection: 'row',
       alignItems: 'center',
       gap: 7,
       borderRadius: 999,
-      paddingHorizontal: 14,
-      paddingVertical: 9,
+      paddingHorizontal: 16,
+      minHeight: 44,
     },
-    dataRefreshAllButtonDisabled: { opacity: 0.62 },
     dataRefreshAllButtonText: { fontSize: 14, fontWeight: '700' },
-    dataRefreshMetaRow: { flexDirection: 'row', alignItems: 'center', gap: 6, flexWrap: 'wrap' },
-    dataRefreshMetaText: { color: C.textFaint, fontSize: 11, fontWeight: '600' },
-    dataRefreshMetaDot: { color: C.textFaint, fontSize: 11 },
     dataRefreshRow: {
       flexDirection: 'row',
       alignItems: 'center',
@@ -2034,12 +1909,12 @@ function createStyles(C: AppColors) {
     },
     dataRefreshPulseDot: { width: 8, height: 8, borderRadius: 999 },
     dataRefreshDatasetCopy: { flex: 1, minWidth: 0, gap: 2 },
-    dataRefreshDatasetTitle: { color: C.text, fontFamily: Fonts.rounded, fontSize: 16, fontWeight: '800', letterSpacing: -0.2 },
+    dataRefreshDatasetTitle: { color: C.text, fontSize: 16, fontWeight: '800', letterSpacing: -0.2 },
     dataRefreshDatasetNote: { color: C.textDim, fontSize: 12, lineHeight: 17 },
     dataRefreshAction: { alignItems: 'flex-end', gap: 3, flexShrink: 0 },
     dataRefreshActionCopy: { alignItems: 'flex-end', gap: 2, minWidth: 0 },
+    dataRefreshActionCopyCompact: { flex: 1, alignItems: 'flex-start' },
     dataRefreshActionCompact: {
-      paddingLeft: 46,
       flexDirection: 'row',
       alignItems: 'center',
       justifyContent: 'space-between',
@@ -2047,7 +1922,6 @@ function createStyles(C: AppColors) {
     },
     dataRefreshRequests: { fontSize: 12, fontWeight: '700' },
     dataRefreshFreshness: { color: C.textFaint, fontSize: 12, lineHeight: 16, fontWeight: '500' },
-    dataRefreshActionText: { fontSize: 13, fontWeight: '800' },
     dataRefreshStatusPill: {
       borderRadius: 999,
       paddingHorizontal: 12,
@@ -2105,29 +1979,22 @@ function createStyles(C: AppColors) {
     themeModeRow: { flexDirection: 'row', gap: 10, padding: 12 },
     themeModePressable: { flex: 1 },
     themeModeButton: {
-      minHeight: 88,
+      minHeight: 48,
       borderRadius: 16,
       borderWidth: 1,
       borderColor: C.border,
       backgroundColor: C.panel,
-      paddingHorizontal: 14,
+      paddingHorizontal: 10,
       paddingVertical: 12,
-      justifyContent: 'space-between',
-      gap: 8,
+      justifyContent: 'center',
+      alignItems: 'center',
     },
-    themeModeShort: { minHeight: 48, justifyContent: 'center', alignItems: 'center' },
-    winterNote: { color: C.textDim, fontSize: 13, lineHeight: 18, paddingHorizontal: 16, paddingBottom: 14 },
+    optionNote: { color: C.textDim, fontSize: 13, lineHeight: 18, paddingHorizontal: 16, paddingBottom: 14 },
     themeModeLabel: { fontSize: 15, fontWeight: '700', letterSpacing: 0 },
-    themeModeCaption: { fontSize: 12, lineHeight: 16, fontWeight: '600' },
-    themeModeFooter: { paddingHorizontal: 16, paddingVertical: 12 },
-    themeModeFooterText: { color: C.textDim, fontSize: 12, lineHeight: 17 },
     infoRow: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', paddingHorizontal: 18, paddingVertical: 14, gap: 12 },
     infoLabel: { color: C.textDim, fontSize: 14, fontWeight: '500' },
     infoValue: { color: C.text, fontSize: 14, fontWeight: '500' },
     infoValueWrap: { flex: 1, textAlign: 'right' },
-    infoTags: { flexDirection: 'row', gap: 6 },
-    miniTag: { minWidth: 44, height: 26, borderRadius: 13, paddingHorizontal: 8, alignItems: 'center', justifyContent: 'center' },
-    miniTagText: { fontFamily: Fonts.rounded, fontSize: 14, fontWeight: '800', fontVariant: ['tabular-nums'] },
 
     queryConsoleCard: {
       position: 'relative',
@@ -2158,7 +2025,7 @@ function createStyles(C: AppColors) {
     queryConsoleHeader: { gap: 14 },
     queryConsoleCopy: { gap: 6 },
     queryConsoleEyebrow: { color: C.primary, fontSize: 13, fontWeight: '700' },
-    queryConsoleTitle: { color: C.text, fontFamily: Fonts.rounded, fontSize: 26, lineHeight: 31, fontWeight: '800', letterSpacing: -0.6 },
+    queryConsoleTitle: { color: C.text, fontSize: 26, lineHeight: 31, fontWeight: '800', letterSpacing: -0.6 },
     queryConsoleBody: { color: C.textDim, fontSize: 13, lineHeight: 19, maxWidth: 520 },
     queryClearButton: {
       alignSelf: 'flex-start',
@@ -2180,7 +2047,7 @@ function createStyles(C: AppColors) {
       borderWidth: 1,
       borderColor: alpha(C.borderStrong, '26'),
     },
-    queryMetricValue: { color: C.text, fontFamily: Fonts.rounded, fontSize: 26, fontWeight: '800', letterSpacing: -0.6, fontVariant: ['tabular-nums'] },
+    queryMetricValue: { color: C.text, fontSize: 26, fontWeight: '800', letterSpacing: -0.6, fontVariant: ['tabular-nums'] },
     queryMetricLabel: { color: C.textDim, fontSize: 12, lineHeight: 16 },
     queryListWrap: {
       backgroundColor: alpha(C.bg, '82'),
@@ -2210,7 +2077,7 @@ function createStyles(C: AppColors) {
     buildFooter: { alignItems: 'center', paddingTop: 32, paddingBottom: 12, gap: 10 },
     buildDivider: { width: 40, height: 1, backgroundColor: C.border, marginBottom: 6 },
     buildTapArea: { alignItems: 'center', gap: 2 },
-    buildAppName: { color: C.textDim, fontFamily: Fonts.rounded, fontSize: 15, fontWeight: '800' },
+    buildAppName: { color: C.textDim, fontSize: 15, fontWeight: '800' },
     buildVersion: { color: C.textFaint, fontSize: 12, fontVariant: ['tabular-nums'] },
     buildAuthor: { color: C.textFaint, fontSize: 11, marginTop: 2 },
     buildLink: { textDecorationLine: 'underline' },

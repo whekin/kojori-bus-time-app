@@ -8,7 +8,6 @@ import {
   favoriteTitle,
   lookupStopId,
   patternKey,
-  tripAccentIndex,
   tripRouteAccentIndex,
   scheduledDepartures,
   transitTime,
@@ -24,6 +23,8 @@ export function buildFavoritesWidget(
   /** Route colours to write with, and `fills` of the same routes to put white text on. */
   palette: Record<"dark" | "light", { text: string[]; fills: string[] }>,
   ownStopNames: OwnStopNames = {},
+  /** Whose colours the widget wears: the app's own or the phone's, as the app itself. */
+  colors: "gzaap" | "device" = "gzaap",
   now = Date.now(),
 ) {
   const snapshots = favorites.map((favorite) => {
@@ -73,25 +74,20 @@ export function buildFavoritesWidget(
         ),
       ].join(" · ");
     const title =
-      favorite.title ||
+      favorite.title.trim() ||
       [
         ...new Set(
           favorite.boardings.map((b) =>
-            patternLabel(b, (key) => translate(language, key)),
+            patternLabel(b, (key) => translate(language, key), language),
           ),
         ),
       ].join(" / ") ||
       favoriteTitle(favorite);
-    // The trip's switch is a pill in the trip's colour, as its card in the app, in white type.
-    const accent = tripAccentIndex(favorite);
     return {
       id: favorite.id,
       title,
-      pill: {
-        accent,
-        dark: palette.dark.fills[accent],
-        light: palette.light.fills[accent],
-      },
+      /** The rider named the trip, so its title is not simply where it goes. */
+      named: favorite.title.trim() !== "",
       routeNumbers: [
         ...new Set(favorite.boardings.map((b) => b.route.shortName)),
       ].join(" + "),
@@ -128,10 +124,7 @@ export function buildFavoritesWidget(
     schemaVersion: FAVORITES_WIDGET_SCHEMA,
     favoriteOrder: favorites.map((f) => f.id),
     directions,
-    palette: {
-      dark: { route380: palette.dark.fills[0], route316: palette.dark.fills[1] },
-      light: { route380: palette.light.fills[0], route316: palette.light.fills[1] },
-    },
+    colors,
     // Native widgets colour by route id; the first trip a route appears in
     // decides, matching how the app colours that trip.
     routeColors: Object.fromEntries(
@@ -141,7 +134,13 @@ export function buildFavoritesWidget(
             const index = tripRouteAccentIndex(b.route, f);
             return [
               b.route.id,
-              { dark: palette.dark.text[index], light: palette.light.text[index] },
+              {
+                accent: index,
+                dark: palette.dark.text[index],
+                light: palette.light.text[index],
+                fillDark: palette.dark.fills[index],
+                fillLight: palette.light.fills[index],
+              },
             ] as const;
           }),
         )
@@ -151,10 +150,7 @@ export function buildFavoritesWidget(
       openAppToLoad: translate(language, "widgetOpenLoad"),
       openAppToRefresh: translate(language, "widgetOpenRefresh"),
       noDeparturesSoon: translate(language, "widgetNoDepartures"),
-      from: language === "ru" ? "от" : language === "ka" ? "საიდან" : "from",
-      today: translate(language, "widgetToday"),
       tomorrow: translate(language, "widgetTomorrow"),
-      nextDeparture: translate(language, "homeNextDeparture"),
       lastToday: translate(language, "homeLastDeparture"),
       now: translate(language, "commonNow"),
       inMinutes: translate(language, "timePlusMinutes", {

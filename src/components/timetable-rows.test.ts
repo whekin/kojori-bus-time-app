@@ -4,7 +4,7 @@ import type { SchedulePeriod } from "@/services/ttc";
 import { patternKey, transitTime, type Boarding } from "@/transit/model";
 import {
   boardingRoutes,
-  dayConfirmation,
+  dayPlans,
   groupByHour,
   timetableRows,
 } from "./timetable-rows";
@@ -57,16 +57,30 @@ describe("timetable rows", () => {
     ]);
   });
 
-  it("reports confirmation only when every running route is confirmed", () => {
-    const confirmed = week("08:00", ["2026-10-29"]);
-    const weekly = week("08:00");
-    expect(dayConfirmation([a], { [patternKey(a)]: confirmed }, "2026-10-29")).toBe("confirmed");
-    expect(
-      dayConfirmation([a, b], { [patternKey(a)]: confirmed, [patternKey(b)]: weekly }, "2026-10-29"),
-    ).toBe("weekly");
-    // After the confirmed calendar ends, the weekly pattern takes over.
-    expect(dayConfirmation([a], { [patternKey(a)]: confirmed }, "2026-11-05")).toBe("weekly");
-    expect(dayConfirmation([a], {}, "2026-10-29")).toBeNull();
+  describe("days that run alike", () => {
+    const days = (from: string, to: string, times: string) => ({ ...week(times)[0], fromDay: from, toDay: to }) as SchedulePeriod;
+    const plans = (periods: Parameters<typeof dayPlans>[1], boardings = [a, b]) =>
+      dayPlans(boardings, periods, "2026-12-16").map(({ dates, runs }) => [dates[0], JSON.stringify(runs)]);
+
+    it("are one plan when the whole week is the same", () => {
+      expect(plans({ [patternKey(a)]: week("07:00"), [patternKey(b)]: week("08:00") })).toEqual([["2026-12-16", "[[0,6]]"]]);
+    });
+
+    it("split where any of the routes differs, from Monday on", () => {
+      const town = [days("MONDAY", "FRIDAY", "07:00"), days("SATURDAY", "SATURDAY", "08:00"), days("SUNDAY", "SUNDAY", "09:00")];
+      // It is Wednesday: the next Saturday and Sunday are this week's.
+      expect(plans({ [patternKey(a)]: town, [patternKey(b)]: week("08:00") })).toEqual([
+        ["2026-12-16", "[[0,4]]"], ["2026-12-19", "[[5,5]]"], ["2026-12-20", "[[6,6]]"],
+      ]);
+      const same = [days("MONDAY", "FRIDAY", "07:00"), days("SATURDAY", "SUNDAY", "07:00")];
+      expect(plans({ [patternKey(a)]: same }, [a])).toEqual([["2026-12-16", "[[0,6]]"]]);
+    });
+
+    it("keep a holiday in the middle of the week apart", () => {
+      const holiday = { ...week("10:00", ["2026-12-18"])[0] };
+      const usual = { ...week("07:00", ["2026-12-16", "2026-12-17", "2026-12-19", "2026-12-20", "2026-12-21", "2026-12-22"])[0] };
+      expect(plans({ [patternKey(a)]: [usual, holiday] }, [a])).toEqual([["2026-12-16", "[[0,3],[5,6]]"], ["2026-12-18", "[[4,4]]"]]);
+    });
   });
 
   it("lists each route once", () => {

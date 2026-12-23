@@ -245,10 +245,10 @@ function TabButton({
     const pressScale = 1 - pressProgress.value * 0.05;
     const activeScale = 1 + activationPulse.value * 0.04;
     return {
-      backgroundColor: interpolateColor(distance, [0, 1], [C.primary, alpha(C.primary, "00")]),
+      backgroundColor: interpolateColor(distance, [0, 1], [C.surfaceRaised, alpha(C.surfaceRaised, "00")]),
       transform: [{ scale: pressScale * activeScale }],
     };
-  }, [C.primary, index]);
+  }, [C.surfaceRaised, index]);
 
   const labelStyle = useAnimatedStyle(() => {
     const shown = 1 - Math.min(Math.abs(progress.value - index), 1);
@@ -271,8 +271,8 @@ function TabButton({
         style={({ hovered }) => [styles.navPressable, hovered && !focused && styles.navButtonHover]}
       >
         <Animated.View style={[styles.navPill, pillStyle]}>
-          <MaterialCommunityIcons name={icon} size={21} color={focused ? C.bg : C.textDim} />
-          <Animated.Text style={[styles.navLabel, { color: C.bg }, labelStyle]} numberOfLines={1}>
+          <MaterialCommunityIcons name={icon} size={21} color={focused ? C.text : C.textDim} />
+          <Animated.Text style={[styles.navLabel, { color: C.text }, labelStyle]} numberOfLines={1}>
             {title}
           </Animated.Text>
         </Animated.View>

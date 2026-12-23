@@ -13,8 +13,10 @@ test("the rider's own name wins, then the landmark, then TTC's name", () => {
   expect(localizedStopName({ id: '1:3642', label: 'x' }, 'en')).toBe('Kojori, Nikoloz Baratashvili Street');
 });
 
-test("a stop outside the table keeps TTC's label", () => {
-  expect(localizedStopName({ id: '1:1', label: 'Gergeti Street' }, 'ru')).toBe('Gergeti Street');
+test("a stop outside the table keeps TTC's label, said in Russian for a Russian", () => {
+  expect(localizedStopName({ id: '1:1', label: 'Gergeti Street' }, 'en')).toBe('Gergeti Street');
+  expect(localizedStopName({ id: '1:1', label: 'Gergeti Street' }, 'ru')).toBe('Улица Гергети');
+  expect(localizedStopName({ id: '1:1', label: 'Penitentiary Institution' }, 'ru')).toBe('Penitentiary Institution');
   expect(localizedStopName('1:77', 'en')).toBe('Stop #77');
 });
 

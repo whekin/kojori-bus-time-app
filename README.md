@@ -5,7 +5,7 @@ A focused TTC transit app built around the routes you actually use. Save a route
 - Save trips on any TTC bus, metro or cable-car route: one or more routes going the same way, boarded at your saved stops.
 - Group interchangeable routes into a single departures feed.
 - Keep timetables offline, with live predictions and a map when connected.
-- Choose any date in the timetable; reorder, edit and add return trips in Settings.
+- See the whole day's timetable at a glance, with weekdays and weekends apart only where they differ; reorder, edit and add return trips in Settings.
 - Show saved trips in Android and iPhone Home Screen widgets.
 - Use English, Georgian or Russian with light/dark themes and app palettes.
 

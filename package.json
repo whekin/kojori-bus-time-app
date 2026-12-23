@@ -39,6 +39,9 @@
     "release:revert": "sh -c 'TAG=$(git describe --tags --abbrev=0 2>/dev/null || echo \"no-tag\"); if [ \"$TAG\" = \"no-tag\" ]; then echo \"No tags found\"; exit 1; fi; echo \"Reverting release $TAG\"; gh release delete \"$TAG\" --yes && git tag -d \"$TAG\" && git push origin \":refs/tags/$TAG\"'"
   },
   "dependencies": {
+    "@expo-google-fonts/golos-text": "^0.4.2",
+    "@expo-google-fonts/noto-sans-georgian": "^0.4.4",
+    "@expo-google-fonts/nunito-sans": "^0.4.2",
     "@expo/ui": "~58.0.23",
     "@expo/vector-icons": "^15.0.2",
     "@gorhom/bottom-sheet": "^5",

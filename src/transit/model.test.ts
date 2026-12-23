@@ -497,13 +497,13 @@ it("builds arbitrary-route widgets with offline periods, stable favorite IDs, an
     "ru",
     palette,
     {},
+    "device",
     Date.parse("2026-10-30T06:50:00+04:00"),
   );
   expect(snapshot.schemaVersion).toBe(3);
-  // The widget writes in white on the palette, and in the route colours on its own dark surface.
-  expect(snapshot.palette.dark.route380).toBe("#111111");
-  expect(Object.values(snapshot.routeColors)).toEqual([
-    { dark: "#AAAAAA", light: "#111111" },
+  expect(snapshot.colors).toBe("device");
+  expect(Object.values(snapshot.routeColors)).toMatchObject([
+    { dark: "#AAAAAA", light: "#111111", fillDark: "#111111" },
   ]);
   expect(snapshot.favoriteOrder).toEqual(["favorite-101"]);
   expect(

@@ -131,7 +131,7 @@ function timetableMinutes(time: string | undefined) {
 }
 
 /** Planned minutes between two stops, read off a trip in the middle of the day. */
-function plannedDrive(stops: SchedulePeriod["stops"], from: number, to: number) {
+export function plannedDrive(stops: SchedulePeriod["stops"], from: number, to: number) {
   const [start, end] = [from, to].map((index) => stops[index]!.arrivalTimes.split(","));
   // Lists of different lengths do not line up trip by trip.
   if (start!.length !== end!.length) return null;
@@ -224,6 +224,14 @@ export function tripStartEpochMs(
   return null;
 }
 
+/** When a bus standing at the first stop of a line leaves by the timetable; it may be a little late already. */
+export function nextLineStart(line: Pick<Boarding, "route" | "pattern">, periods: SchedulePeriod[], now: number): number | null {
+  const first = periodForDate(periods, transitDate(now)).period?.stops[0];
+  if (!first) return null;
+  const boarding = { ...line, stop: { id: first.id, label: first.name } };
+  return scheduledDepartures(boarding, periods, now - 2 * 60_000, now + 3 * 60 * 60_000)[0]?.epochMs ?? null;
+}
+
 /** A bus may leave its first stop this many minutes early and still be the departure's. */
 const EARLY_START_MIN = 5;
 
@@ -286,7 +294,7 @@ export function vehicleWaitingAtStart(
   return waiting?.vehicleId ?? null;
 }
 
-function distanceMeters(lat1: number, lon1: number, lat2: number, lon2: number) {
+export function distanceMeters(lat1: number, lon1: number, lat2: number, lon2: number) {
   const toRad = Math.PI / 180;
   const x = (lon2 - lon1) * toRad * Math.cos(((lat1 + lat2) / 2) * toRad);
   const y = (lat2 - lat1) * toRad;

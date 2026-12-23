@@ -123,8 +123,9 @@ function TabButton({
   }, [index]);
 
   // `alpha` is plain JS; calling it inside the worklet below kills the UI runtime.
-  const pillActive = C.primary;
-  const pillIdle = alpha(C.primary, "00");
+  // Quiet: the loudest thing on a screen is the time of the bus.
+  const pillActive = C.surfaceRaised;
+  const pillIdle = alpha(C.surfaceRaised, "00");
   const pillStyle = useAnimatedStyle(() => {
     const distance = Math.min(Math.abs(pagerProgress.value - index), 1);
     const pressScale = 1 - pressProgress.value * 0.05;
@@ -181,11 +182,11 @@ function TabButton({
             <MaterialCommunityIcons name={tab.icon} size={NAV_ICON_SIZE} color={C.textDim} />
           </Animated.View>
           <Animated.View style={[styles.navIconLayer, activeIconStyle]}>
-            <MaterialCommunityIcons name={tab.icon} size={NAV_ICON_SIZE} color={C.bg} />
+            <MaterialCommunityIcons name={tab.icon} size={NAV_ICON_SIZE} color={C.text} />
           </Animated.View>
         </View>
         <Animated.Text
-          style={[styles.navLabel, { color: C.bg }, labelStyle]}
+          style={[styles.navLabel, { color: C.text }, labelStyle]}
           numberOfLines={1}
         >
           {tab.title}

@@ -2,7 +2,7 @@
 import { describe, expect, test } from 'bun:test';
 
 import { migrateLegacyFavorites } from './legacy';
-import { boardsNear, nearCard, parseTurn, tripTowards } from './start-hints';
+import { boardsNear, nearCard, parseTurn, startGroups, tripTowards } from './start-hints';
 
 const NOW = 1_800_000_000_000;
 const trip = (id, ...stops) => ({
@@ -97,4 +97,18 @@ test('a card reads the way it was turned to, also as older versions wrote it', (
   expect(parseTurn('{"id":')).toBeNull();
   expect(parseTurn('{"id":1}')).toBeNull();
   expect(parseTurn(null)).toBeNull();
+});
+
+test('the fourth distinct trip switches to a list, a return direction does not', () => {
+  const saved = (id, route, suffix = '0:01') => ({
+    id, title: '', boardings: [{ route: { id: route }, pattern: { patternSuffix: suffix } }],
+  });
+  const home = saved('home', '307');
+  const work = saved('work', '383');
+  const back = saved('return', '307', '1:01');
+  const airport = saved('airport', '337');
+  const three = [home, work, back, airport];
+  expect(startGroups(three)).toEqual({ groups: [[home, back], [work], [airport]], list: false });
+  const park = saved('park', '364');
+  expect(startGroups([...three, park])).toEqual({ groups: [[home, back], [work], [airport], [park]], list: true });
 });

@@ -1,6 +1,7 @@
 import React, { useState } from 'react';
 import { KeyboardAvoidingView, Modal, Platform, Pressable, StyleSheet, Text, TextInput, View } from 'react-native';
 
+import { Heading } from '@/components/heading';
 import { alpha, type AppColors } from '@/constants/theme';
 import { useAppColors } from '@/hooks/use-app-colors';
 import { useI18n } from '@/hooks/use-i18n';
@@ -42,7 +43,7 @@ export function RenameStop({ stop, onClose }: { stop: Pick<StopInfo, 'id' | 'lab
         <Pressable accessible={false} onPress={onClose} style={styles.backdrop}>
           {/* Swallow taps inside the card so they don't close it. */}
           <Pressable accessible={false} style={styles.card} onPress={() => {}}>
-            <Text accessibilityRole="header" style={styles.title}>{t('stopRenameTitle')}</Text>
+            <Heading accessibilityRole="header" style={styles.title}>{t('stopRenameTitle')}</Heading>
             <TextInput
               value={name}
               onChangeText={setName}

@@ -2,7 +2,8 @@ import MaterialCommunityIcons from '@expo/vector-icons/MaterialCommunityIcons';
 import React, { useEffect, useRef, useState } from 'react';
 import { Pressable, StyleSheet, Text, View } from 'react-native';
 
-import { alpha, Fonts, type AppColors } from '@/constants/theme';
+import { Heading } from '@/components/heading';
+import { alpha, type AppColors } from '@/constants/theme';
 import { useAppColors } from '@/hooks/use-app-colors';
 import { useI18n } from '@/hooks/use-i18n';
 import { useTransitCopy } from '@/transit/copy';
@@ -106,7 +107,7 @@ export function SettingsTripsCard() {
             <View style={styles.badgeRow}>
               {routes.map(route => <RouteTag key={route.id} route={route} trip={trip} />)}
             </View>
-            <Text style={styles.tripTitle} numberOfLines={2}>{title}</Text>
+            <Heading style={styles.tripTitle} numberOfLines={2}>{title}</Heading>
             {stopDetail ? (
               <View style={styles.stopLine}>
                 <MaterialCommunityIcons name="map-marker-outline" size={13} color={colors.textFaint} />
@@ -206,7 +207,7 @@ export function SettingsTripsCard() {
     <View style={styles.card}>
       {rows.length === 0 ? (
         <View style={styles.emptyState}>
-          <Text style={styles.emptyTitle}>{copy('tripsEmpty')}</Text>
+          <Heading style={styles.emptyTitle}>{copy('tripsEmpty')}</Heading>
           <Text style={styles.emptyNote}>{copy('tripsEmptyNote')}</Text>
         </View>
       ) : (
@@ -238,7 +239,7 @@ function createStyles(C: AppColors) {
     tripRow: { flexDirection: 'row', alignItems: 'stretch' },
     tripMain: { flex: 1, minWidth: 0, paddingLeft: 16, paddingRight: 8, paddingVertical: 14, gap: 6 },
     badgeRow: { flexDirection: 'row', flexWrap: 'wrap', gap: 6 },
-    tripTitle: { color: C.text, fontFamily: Fonts.rounded, fontSize: 19, lineHeight: 24, fontWeight: '800', letterSpacing: -0.3 },
+    tripTitle: { color: C.text, fontSize: 19, lineHeight: 24, fontWeight: '800', letterSpacing: -0.3 },
     stopLine: { flexDirection: 'row', alignItems: 'center', gap: 4 },
     stopText: { flex: 1, color: C.textDim, fontSize: 13, lineHeight: 18 },
     controls: { flexDirection: 'row', alignItems: 'center', paddingRight: 8, gap: 2 },
@@ -276,7 +277,7 @@ function createStyles(C: AppColors) {
     },
     undoButtonText: { fontSize: 13, fontWeight: '800' },
     emptyState: { paddingHorizontal: 18, paddingVertical: 18, gap: 5 },
-    emptyTitle: { color: C.text, fontFamily: Fonts.rounded, fontSize: 18, fontWeight: '800', letterSpacing: -0.2 },
+    emptyTitle: { color: C.text, fontSize: 18, fontWeight: '800', letterSpacing: -0.2 },
     emptyNote: { color: C.textDim, fontSize: 13, lineHeight: 18 },
     addButton: {
       flexDirection: 'row',

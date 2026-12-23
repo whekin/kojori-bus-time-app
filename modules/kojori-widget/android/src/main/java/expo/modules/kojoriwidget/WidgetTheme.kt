@@ -7,61 +7,56 @@ import android.graphics.Color
 import android.os.Build
 import android.widget.RemoteViews
 import androidx.annotation.ColorRes
-import androidx.annotation.DrawableRes
 import androidx.core.content.ContextCompat
 import org.json.JSONObject
 
-// Base widget colors come from day/night resources so the widget always
-// matches the device theme, regardless of the theme selected inside the app.
-// Android 12+ resource variants use wallpaper-derived Material You colors;
-// older versions use the app's HILLSIDE palette. Only route colours come from
-// the synced app state, as day/night pairs.
+// The widget is dressed as the app: in the app's own colours, or in the phone's (Android 12+)
+// when those are chosen in the app's settings. The colours are day/night resources, so the widget
+// always matches the phone's day or night. Only the colours of routes come from the synced app
+// state, as day/night pairs.
 //
 // Colours are handed to RemoteViews so that the launcher, not this process,
 // picks the day or night one when it applies the views (Android 12+). The
 // launcher re-applies widgets when the phone switches between day and night,
 // so the widget follows at once instead of at the next minute's refresh.
 // Android 11 and earlier can only take one colour: there resource colours set
-// in the layouts still follow, route colours follow at the next refresh.
+// in the layouts still follow, and route colours are one of four drawables.
 object WidgetTheme {
-  data class DayNight(val day: Int, val night: Int)
-
-  /**
-   * The colour a route's number is written in, by the colour it has in its trip.
-   * A route the app has not synced yet is written in plain text, not in another route's colour.
-   */
-  fun routeAccent(context: Context, root: JSONObject?, routeId: String): DayNight =
-    pair(context, root?.optJSONObject("routeColors")?.optJSONObject(routeId), R.color.widget_text)
-
-  /** The fill of a trip's pill: the trip's colour, as its card in the app, under white type. */
-  fun tripPill(context: Context, snapshot: JSONObject?): Pill {
-    val pill = snapshot?.optJSONObject("pill")
-    val accent = pill?.optInt("accent", 0)?.coerceIn(0, PILLS.lastIndex) ?: 0
-    return Pill(pair(context, pill, PILL_COLORS[accent]), PILLS[accent])
+  /** What a colour is for, in the app's palette and in the phone's. */
+  enum class Ink(@ColorRes val app: Int, @ColorRes val device: Int) {
+    SURFACE(R.color.widget_surface, R.color.widget_device_surface),
+    RAISED(R.color.widget_surface_high, R.color.widget_device_surface_high),
+    TEXT(R.color.widget_text, R.color.widget_device_text),
+    DIM(R.color.widget_text_dim, R.color.widget_device_text_dim),
   }
 
-  /** The pills of the original Kojori ↔ Tbilisi switch: 380's towards Kojori, 316's towards Tbilisi. */
-  fun legacyPill(context: Context, root: JSONObject?, toKojori: Boolean): Pill {
-    val palette = root?.optJSONObject("palette")
-    val key = if (toKojori) "route380" else "route316"
-    val index = if (toKojori) 0 else 1
-    return Pill(
-      DayNight(
-        parseColor(palette?.optJSONObject("light")?.optString(key)) { color(context, PILL_COLORS[index], night = false) },
-        parseColor(palette?.optJSONObject("dark")?.optString(key)) { color(context, PILL_COLORS[index], night = true) },
-      ),
-      PILLS[index],
-    )
+  /** Puts views in the phone's colours when the app wears them. The app's own are already in the layouts. */
+  fun dress(
+    views: RemoteViews,
+    root: JSONObject?,
+    text: Map<Int, Ink> = emptyMap(),
+    background: Map<Int, Ink> = emptyMap(),
+    icon: Map<Int, Ink> = emptyMap(),
+  ) {
+    if (Build.VERSION.SDK_INT < Build.VERSION_CODES.S || root?.optString("colors") != "device") return
+    text.forEach { (id, ink) -> views.setColorStateList(id, "setTextColor", ink.device) }
+    background.forEach { (id, ink) -> views.setColorStateList(id, "setBackgroundTintList", ink.device) }
+    icon.forEach { (id, ink) -> views.setColorStateList(id, "setImageTintList", ink.device) }
   }
 
-  /** A pill's colours, and the drawable in the same colour for Android 11 and earlier. */
-  data class Pill(val color: DayNight, @DrawableRes val fallback: Int)
-
-  fun setTextColor(context: Context, views: RemoteViews, viewId: Int, color: DayNight) {
+  /** Fills a route's tag with the colour the route has in its trip, under white type. */
+  fun setRouteTag(context: Context, views: RemoteViews, viewId: Int, root: JSONObject?, routeId: String) {
+    val route = root?.optJSONObject("routeColors")?.optJSONObject(routeId)
+    val accent = route?.optInt("accent", 0)?.coerceIn(0, TAGS.lastIndex) ?: 0
     if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
-      views.setColorInt(viewId, "setTextColor", color.day, color.night)
+      views.setColorStateList(
+        viewId,
+        "setBackgroundTintList",
+        ColorStateList.valueOf(parseColor(route?.optString("fillLight")) { color(context, TAG_COLORS[accent], night = false) }),
+        ColorStateList.valueOf(parseColor(route?.optString("fillDark")) { color(context, TAG_COLORS[accent], night = true) }),
+      )
     } else {
-      views.setTextColor(viewId, if (isNight(context)) color.night else color.day)
+      views.setInt(viewId, "setBackgroundResource", TAGS[accent])
     }
   }
 
@@ -74,28 +69,8 @@ object WidgetTheme {
     }
   }
 
-  fun setPill(views: RemoteViews, viewId: Int, pill: Pill) {
-    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
-      views.setColorStateList(
-        viewId,
-        "setBackgroundTintList",
-        ColorStateList.valueOf(pill.color.day),
-        ColorStateList.valueOf(pill.color.night),
-      )
-    } else {
-      // No tint before Android 12: the drawable of the same route colour,
-      // which resolves day or night by itself.
-      views.setInt(viewId, "setBackgroundResource", pill.fallback)
-    }
-  }
-
-  private val PILLS = intArrayOf(R.drawable.widget_pill_0, R.drawable.widget_pill_1, R.drawable.widget_pill_2, R.drawable.widget_pill_3)
-  private val PILL_COLORS = intArrayOf(R.color.widget_pill_0, R.color.widget_pill_1, R.color.widget_pill_2, R.color.widget_pill_3)
-
-  private fun pair(context: Context, json: JSONObject?, @ColorRes fallback: Int) = DayNight(
-    parseColor(json?.optString("light")) { color(context, fallback, night = false) },
-    parseColor(json?.optString("dark")) { color(context, fallback, night = true) },
-  )
+  private val TAGS = intArrayOf(R.drawable.widget_bus_chip, R.drawable.widget_bus_chip_1, R.drawable.widget_bus_chip_2, R.drawable.widget_bus_chip_3)
+  private val TAG_COLORS = intArrayOf(R.color.widget_pill_0, R.color.widget_pill_1, R.color.widget_pill_2, R.color.widget_pill_3)
 
   private fun isNight(context: Context) =
     (context.resources.configuration.uiMode and Configuration.UI_MODE_NIGHT_MASK) == Configuration.UI_MODE_NIGHT_YES

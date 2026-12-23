@@ -77,6 +77,8 @@ const IN_OUT = Easing.inOut(Easing.cubic);
  * graphics memory. Android gives an app 48 bytes for each pixel of the screen; needing more, it uploads them all again on every frame.
  */
 const MARGIN = 40;
+/** Leave the rounded corners and the shadow along the top edge of the sheet transparent. */
+const SHEET_EDGE = 32;
 /** How far in from its edge clouds cover the picture, in metres. Flights stay clear of them. */
 const CLOUDY = { width: 420, height: 700 };
 /** Flying to a place from far out comes at least this close to its usual zoom, or it would stay a speck. */
@@ -151,6 +153,7 @@ type SceneMapProps = {
   focus?: number;
   /** How much of the view other things cover, in dp. At its edges the picture may end there, and zoomed out it stands between them. */
   covered?: { top: number; bottom: number };
+  hiddenBottom?: number;
   /** `view` is what the markers were told to draw themselves for. */
   onTap?: (point: ScenePoint, metresPerDp: number, view: SceneView | null) => void;
   /** The rider moved or zoomed the map by hand. */
@@ -201,7 +204,7 @@ const NO_TOUCH: Touch = {
  * each wait for their own minimum movement, so a quick pinch started out as a drag.
  */
 export function SceneMap({
-  ref, look, routes, initial, scaleAt, maxScale, isActive, wholeWorld = false, focus = 0.5, covered, onTap, onExplore, onReady, style, testID, children,
+  ref, look, routes, initial, scaleAt, maxScale, isActive, wholeWorld = false, focus = 0.5, covered, hiddenBottom = 0, onTap, onExplore, onReady, style, testID, children,
 }: SceneMapProps) {
   const reduceMotion = useReducedMotion();
   const density = PixelRatio.get();
@@ -257,6 +260,8 @@ export function SceneMap({
     return () => clearTimeout(timer);
   }, [isActive]);
 
+  // Keep the full camera geometry. Only the paint and the tile request window shrink.
+  const clipped = Math.max(0, hiddenBottom - SHEET_EDGE);
   const above = covered?.top ?? 0;
   const below = covered?.bottom ?? 0;
   function viewport() {
@@ -410,7 +415,7 @@ export function SceneMap({
       const span = tileSpan(level);
       const step = Math.floor(Math.log2(at.scale) * 2);
       const from = worldAt(at, screen, -MARGIN, -MARGIN);
-      const to = worldAt(at, screen, screen.width + MARGIN, screen.height + MARGIN);
+      const to = worldAt(at, screen, screen.width + MARGIN, screen.height - clipped + MARGIN);
       // Whole tiles, so that nothing in sight is left out before the next ones come into view.
       const [left, top, right, bottom] = [from.x, from.y, to.x, to.y].map(edge => Math.floor(edge / span));
       return {
@@ -659,10 +664,12 @@ export function SceneMap({
         onLayout={handleLayout}
         collapsable={false}
         {...(Platform.OS === 'web' ? { tabIndex: 0 as const } : null)}>
-        <Animated.View style={[styles.world, worldStyle]} pointerEvents="none">
-          {laidOut ? <Tiles look={look} routes={routes} view={resting ? null : view} before={before} /> : null}
-        </Animated.View>
-        <Animated.View style={[styles.world, markersStyle]} pointerEvents="none">{children?.(lens, view)}</Animated.View>
+        <View style={[StyleSheet.absoluteFill, { bottom: clipped, overflow: 'hidden' }]} pointerEvents="box-none">
+          <Animated.View style={[styles.world, worldStyle]} pointerEvents="none">
+            {laidOut ? <Tiles look={look} routes={routes} view={resting ? null : view} before={before} /> : null}
+          </Animated.View>
+          <Animated.View style={[styles.world, markersStyle]} pointerEvents="none">{children?.(lens, view)}</Animated.View>
+        </View>
       </View>
     </GestureDetector>
   );

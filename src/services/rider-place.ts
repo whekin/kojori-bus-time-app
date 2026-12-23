@@ -38,10 +38,20 @@ export async function rememberedPlace() {
   return toPlace(await within(MEMORY_WAIT_MS, Location.getLastKnownPositionAsync(OLDER)));
 }
 
-/** Where the rider is now, or was minutes ago when the phone cannot tell. Needs the permission to be given already. */
-export async function findPlace(waitMs = FIND_WAIT_MS) {
+/**
+ * With its precise location switched off, Android puts up a window about it unless told not to.
+ * Only what the rider has just asked for may do that, never a screen that opens.
+ */
+const locateNow = (asked: boolean) =>
+  Location.getCurrentPositionAsync({ accuracy: Location.Accuracy.Balanced, mayShowUserSettingsDialog: asked });
+
+/**
+ * Where the rider is now, or was minutes ago when the phone cannot tell. Needs the permission to be given already.
+ * `asked` when the rider has just pressed something to be found.
+ */
+export async function findPlace(asked: boolean) {
   return toPlace(await within(MEMORY_WAIT_MS, Location.getLastKnownPositionAsync(FRESH))
-    ?? await within(waitMs, Location.getCurrentPositionAsync({ accuracy: Location.Accuracy.Balanced })))
+    ?? await within(FIND_WAIT_MS, locateNow(asked)))
     ?? rememberedPlace();
 }
 
@@ -60,7 +70,7 @@ export async function placeForHint(waitMs: number, tell: (place: RiderPlace) => 
       const place = toPlace(found);
       if (place && !told) tell(place);
     }),
-    soon(Location.getCurrentPositionAsync({ accuracy: Location.Accuracy.Balanced })).then(found => {
+    soon(locateNow(false)).then(found => {
       const place = toPlace(found);
       told = place != null;
       if (place) tell(place);

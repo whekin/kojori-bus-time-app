@@ -24,7 +24,8 @@ export function useWatchedPosition(enabled: boolean) {
       .then(async permission => {
         if (cancelled || permission.status !== 'granted') return;
         const next = await Location.watchPositionAsync(
-          { accuracy: Location.Accuracy.Balanced, distanceInterval: 10, timeInterval: 5_000 },
+          // The map opens by itself: no window about the phone's precise location, see services/rider-place.
+          { accuracy: Location.Accuracy.Balanced, distanceInterval: 10, timeInterval: 5_000, mayShowUserSettingsDialog: false },
           update => setPosition([update.coords.longitude, update.coords.latitude]),
         );
         if (cancelled) next.remove();

@@ -1,30 +1,23 @@
 <resources>
-  <!-- Light fallback palette for Android 11 and earlier: the app's HILLSIDE
-       colours (src/constants/theme.ts). Android 12+ surfaces and text live in
-       values-v31 and follow the wallpaper's Material You palette.
-       The widget follows the device theme, independent of the in-app theme. -->
+  <!-- The app's HILLSIDE colours (src/constants/theme.ts). The widget follows the phone's
+       day and night, independent of the theme chosen in the app. -->
   <color name="widget_surface">#FBF6EA</color>
   <color name="widget_surface_high">#F3ECDB</color>
-  <color name="widget_border">#E3DAC5</color>
-  <color name="widget_border_strong">#CBBFA3</color>
   <color name="widget_text">#143F38</color>
   <color name="widget_text_dim">#46645C</color>
-  <color name="widget_text_faint">#5F766D</color>
-  <color name="widget_live">#0D7A66</color>
   <color name="widget_warning">#9A5A16</color>
 
-  <!-- Route colours on every Android version. The app syncs the real ones
-       (by the colour a route has in its trip); these are only the fallback
-       and what the widget picker preview shows. HILLSIDE route380, route316,
-       route3, route4. -->
-  <color name="widget_route_0">#0D5C50</color>
-  <color name="widget_route_1">#B8432A</color>
-  <color name="widget_route_2">#2B628F</color>
-  <color name="widget_route_3">#74458F</color>
-  <!-- Fills to put white type on (the trip pill), as the app's route tags
-       (SCENE_INK.day.tags in src/scene/scene-look.ts). -->
+  <!-- Fills to put white type on (route numbers), as the app's route tags (SCENE_INK.day.tags in
+       src/scene/scene-look.ts). The app syncs the colour each route has; these are the fallback
+       and what the widget picker shows. -->
   <color name="widget_pill_0">#0D5C50</color>
   <color name="widget_pill_1">#B8432A</color>
   <color name="widget_pill_2">#2B628F</color>
   <color name="widget_pill_3">#74458F</color>
+
+  <!-- Android 11 and earlier have no wallpaper colours. -->
+  <color name="widget_device_surface">@color/widget_surface</color>
+  <color name="widget_device_surface_high">@color/widget_surface_high</color>
+  <color name="widget_device_text">@color/widget_text</color>
+  <color name="widget_device_text_dim">@color/widget_text_dim</color>
 </resources>

@@ -183,3 +183,10 @@ export const Spacing = {
 // UIKit tabs report their occupied space through the screen's safe-area inset.
 export const BottomTabInset = Platform.select({ ios: 0, android: 92, web: 92 }) ?? 0;
 export const MaxContentWidth = 800;
+
+/** Headings and large times, loaded in the root layout; see `Heading`. Use the family alone to avoid synthetic bold on Android. */
+export const TripFonts = {
+  heading: 'NunitoSans_800ExtraBold',
+  georgian: 'NotoSansGeorgian_800ExtraBold',
+  clock: 'GolosText_700Bold',
+};

@@ -3,7 +3,8 @@ import React from 'react';
 import { Pressable, StyleSheet, Text, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
-import { alpha, Fonts } from '@/constants/theme';
+import { Heading } from '@/components/heading';
+import { alpha } from '@/constants/theme';
 import { useBottomTabInset } from '@/hooks/use-layout';
 import { useAppColors } from '@/hooks/use-app-colors';
 import { useTransitCopy } from '@/transit/copy';
@@ -33,7 +34,7 @@ export function MapEmptyState() {
         <View style={[styles.iconWrap, { backgroundColor: alpha(colors.primary, '14') }]}>
           <MaterialCommunityIcons name="map-marker-path" size={30} color={colors.primary} />
         </View>
-        <Text style={styles.title}>{copy('mapEmptyTitle')}</Text>
+        <Heading style={styles.title}>{copy('mapEmptyTitle')}</Heading>
         <Text style={styles.note}>{copy('mapEmptyNote')}</Text>
         <Pressable
           accessibilityRole="button"
@@ -83,7 +84,6 @@ const getStyles = createThemedStyles((C: ReturnType<typeof useAppColors>) =>
     },
     title: {
       color: C.text,
-      fontFamily: Fonts.rounded,
       fontSize: 26,
       lineHeight: 34,
       fontWeight: '800',

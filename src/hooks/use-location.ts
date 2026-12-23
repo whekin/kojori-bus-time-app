@@ -28,7 +28,7 @@ export function useLocation(enabled = true) {
   async function locate() {
     setIsLocating(true);
     setNotFound(false);
-    const found = await findPlace();
+    const found = await findPlace(true);
     setIsLocating(false);
     setNotFound(!found);
     if (found) setPlace(found);
@@ -51,7 +51,7 @@ export function useLocation(enabled = true) {
       if (stopped) return;
       if (remembered) setPlace(remembered);
       setIsLocating(true);
-      const found = await findPlace();
+      const found = await findPlace(false);
       if (stopped) return;
       setIsLocating(false);
       setNotFound(!found);

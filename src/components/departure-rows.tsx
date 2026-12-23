@@ -1,6 +1,7 @@
 import React, { useState } from 'react';
 import { Pressable, StyleSheet, Text, View } from 'react-native';
 
+import { Heading } from '@/components/heading';
 import { LiveDot } from '@/components/live-dot';
 import { PlannedTime } from '@/components/planned-time';
 import { TimeSourcesPanel } from '@/components/time-sources';
@@ -26,7 +27,7 @@ export function DepartureRows({ label, departures, trip, anotherDay = false }: {
   const tagged = new Set(trip.boardings.map(({ route }) => route.id)).size > 1;
   return (
     <View style={styles.section}>
-      <Text accessibilityRole="header" style={styles.label}>{label}</Text>
+      <Heading accessibilityRole="header" style={styles.label}>{label}</Heading>
       {departures.map((dep, index) => (
         <Row key={dep.key} dep={dep} trip={trip} tagged={tagged} counted={!anotherDay} ruled={index > 0} />
       ))}

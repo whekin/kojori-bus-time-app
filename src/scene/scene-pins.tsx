@@ -3,7 +3,7 @@ import React, { useEffect } from 'react';
 import { StyleSheet, Text, View } from 'react-native';
 import Animated, { useAnimatedStyle, useSharedValue, withTiming } from 'react-native-reanimated';
 
-import { Fonts } from '@/constants/theme';
+import { alpha, Fonts } from '@/constants/theme';
 import { useReducedMotion } from '@/hooks/use-reduced-motion';
 import { RiderBeam } from '@/map/rider-beam';
 
@@ -103,20 +103,25 @@ export function RiderDot({ color }: { color: string }) {
 }
 
 /** A name written on the map. */
-export function PlaceName({ look, kind, name, hidden }: {
+export function PlaceName({ look, kind, name, hidden, onWidth }: {
   look: SceneLook;
   kind: NamedPlace['kind'];
   name: string;
   hidden: boolean;
+  onWidth: (width: number) => void;
 }) {
   const { label, halo } = SCENE_INK[look];
   return (
     <Fade hidden={hidden}>
       <View style={styles.nameStand}>
         <Text
+          onLayout={event => onWidth(event.nativeEvent.layout.width)}
           numberOfLines={2}
           maxFontSizeMultiplier={1.3}
-          style={[kind === 'area' ? styles.area : styles.sight, { color: label, textShadowColor: halo }]}>
+          style={[
+            kind === 'area' ? styles.area : styles.sight,
+            { color: label, backgroundColor: alpha(halo, kind === 'area' ? '99' : 'C9') },
+          ]}>
           {name}
         </Text>
       </View>
@@ -133,10 +138,10 @@ const styles = StyleSheet.create({
   nameStand: { position: 'absolute', left: -NAME_WIDTH / 2, top: -18, width: NAME_WIDTH, height: 36, alignItems: 'center', justifyContent: 'center' },
   area: {
     fontSize: 15, lineHeight: 18, fontWeight: '800', fontFamily: Fonts.rounded, letterSpacing: 0.3, textAlign: 'center',
-    textShadowOffset: { width: 0, height: 0 }, textShadowRadius: 5,
+    paddingHorizontal: 5, paddingVertical: 1, borderRadius: 6, overflow: 'hidden',
   },
   sight: {
     fontSize: 11.5, lineHeight: 14, fontWeight: '700', textAlign: 'center',
-    textShadowOffset: { width: 0, height: 0 }, textShadowRadius: 4,
+    paddingHorizontal: 5, paddingVertical: 2, borderRadius: 6, overflow: 'hidden',
   },
 });

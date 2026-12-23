@@ -1,4 +1,4 @@
-import { tripDistance, tripStopId, type Favorite } from './model';
+import { reverseTrip, tripDistance, tripStopId, type Favorite } from './model';
 
 type Place = { latitude: number; longitude: number; timestamp: number; accuracy: number };
 
@@ -70,4 +70,18 @@ export function parseTurn(stored: string | null): Turn | null {
   } catch {
     return null;
   }
+}
+
+/** Each pair of directions occupies one place in the picker, including at the list threshold. */
+export function startGroups(favorites: Favorite[]) {
+  const groups: Favorite[][] = [];
+  const used = new Set<string>();
+  for (const trip of favorites) {
+    if (used.has(trip.id)) continue;
+    const reverse = reverseTrip(trip, favorites.filter(item => !used.has(item.id)));
+    const group = reverse ? [trip, reverse] : [trip];
+    group.forEach(item => used.add(item.id));
+    groups.push(group);
+  }
+  return { groups, list: groups.length >= 4 };
 }

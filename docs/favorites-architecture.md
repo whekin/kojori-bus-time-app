@@ -6,10 +6,11 @@ The app stores **trips**: one or more TTC routes heading the same way, boarded a
 
 The screens are the original Kojori screens, driven by the selected trip instead of a fixed 380/316 direction:
 
-- **Start screen** (`src/components/start-screen.tsx`): one illustrated card per trip with its next departures, plus "Add a trip". Shown on launch unless the rider has one trip, chose "remember", or a nearby trip resolves by location.
+- **Start screen** (`src/components/start-screen.tsx`): one illustrated card per trip with its next departures, plus "Add a trip". Shown on launch unless the rider has one trip, chose "remember", or a nearby trip resolves by location. With one card only (a trip and its way back) the place answers by itself when the permission is already given (`ONE_CARD_GRACE_MS` in `src/app/_layout.tsx`), except within an hour after the card was turned by hand (`src/transit/card-turns.ts`).
 - **Departures** (`src/app/index.tsx`): boarding-stop map with the trip's saved stops, the next-bus card and the upcoming list for the active stop. The pill on the map (`TripSwitch`) flips to the reverse trip when there are just two, otherwise opens the start screen.
 - **Turning a trip around** (map header, start card, `TripSwitch`): the way back is boarded at its far end. `tripFromStart` in `src/transit/trip-stops.ts` leaves out the saved stops by a trip's own end; the only saved stop always stays. What picks a trip by the rider's place (start card, "Open the nearest trip") and the widgets (`WidgetSync`) count the same stops, through `useTripStart`; a tap on a widget opens the trip at the stop it shows.
-- **Map / Timetable**: the selected trip's routes, stops and vehicles; the timetable adds Today/Tomorrow/any date.
+- **Map / Timetable**: the selected trip's routes, stops and vehicles; the timetable adds Today/Tomorrow/any date and takes its next departure from the same rows as Buses (`useFavoriteDepartures`).
+- **Buses that have gone**: `src/transit/passed-stop.ts` closes a departure when a vehicle is seen beyond the stop. It says nothing when in doubt, since a wrong guess would hide a bus still coming.
 - **Trip editor** (`src/components/trip-editor.tsx`): route → direction → boarding stop → summary. The summary names the trip, lists routes and stops, and suggests other routes TTC lists at the active stop (`/v2/stops/{id}/routes`) that continue to the same headsign or one of the trip's last stops. A new trip without a reverse offers to add the way back, which preselects the other pattern of each route.
 - **Settings**: trip list with edit, reorder, delete with Undo and "add return trip".
 
@@ -41,9 +42,9 @@ The existing baked 380/316 schedules remain the initial offline dataset. Other r
 
 ## Native widgets
 
-Runtime: **`kojori-native-8`**. Install a new native build for the changed widget contract; an OTA update alone cannot add the iOS bridge or Android schema support.
+Runtime: `runtimeVersion` in `app.json`. Install a new native build for the changed widget contract; an OTA update alone cannot add the iOS bridge or Android schema support.
 
-Schema 3 contains an ordered favorite list, snapshots keyed by stable favorite IDs, route colors and offline calendar periods. Android accepts legacy schema 2 too, migrates old direction selections and stores the current selection per widget instance. The header cycles through favorites. Both native implementations evaluate calendar periods locally and never fetch TTC data themselves.
+Schema 3 contains an ordered favorite list, snapshots keyed by stable favorite IDs, route colors and offline calendar periods. Android accepts legacy schema 2 too, migrates old direction selections and stores the current selection per widget instance. The header cycles through favorites. Android wears the app's colors from its own resources, or the wallpaper's (`colors: "device"`); route tags get their fills from the snapshot. `WidgetRows.kt` sizes the rows so that the list shows whole ones: its numbers mirror the layouts, change them together. Launchers load no custom fonts in widgets, so the type is the system's. Both native implementations evaluate calendar periods locally and never fetch TTC data themselves.
 
 iOS receives the same snapshots through the local `KojoriWidget` Expo module and an App Group file. The plugin generates the matching app/extension entitlements and group identifier. Existing stop-based widget configuration is retained as a migration input; new widgets choose a favorite. Signed builds must provision that App Group for both targets. [Apple's App Group documentation](https://developer.apple.com/documentation/xcode/configuring-app-groups).
 

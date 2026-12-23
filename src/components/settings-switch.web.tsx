@@ -25,6 +25,8 @@ export function SettingsSwitch({
         onValueChange={onValueChange}
         trackColor={{ false: colors.surfaceHigh, true: `${accentColor}48` }}
         thumbColor={value ? accentColor : colors.textDim}
+        // The web switch keeps its own teal for a thumb that is on.
+        {...{ activeThumbColor: accentColor }}
       />
     </View>
   );

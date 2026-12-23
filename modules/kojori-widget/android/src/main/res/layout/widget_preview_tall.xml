@@ -1,0 +1,115 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- What the widget picker shows: the widget with sample rows. -->
+<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
+  android:layout_width="match_parent"
+  android:layout_height="match_parent"
+  android:background="@drawable/widget_surface"
+  android:orientation="vertical"
+  android:padding="12dp">
+
+  <include layout="@layout/widget_top" />
+
+  <ImageView
+    android:layout_width="match_parent"
+    android:layout_height="8dp"
+    android:contentDescription="@null"
+    android:importantForAccessibility="no" />
+
+  <include layout="@layout/widget_list_featured" />
+
+  <LinearLayout
+    android:layout_width="match_parent"
+    android:layout_height="0dp"
+    android:layout_weight="1"
+    android:gravity="center_vertical"
+    android:orientation="horizontal"
+    android:paddingHorizontal="10dp">
+
+    <TextView
+      android:layout_width="wrap_content"
+      android:layout_height="24sp"
+      android:background="@drawable/widget_bus_chip_1"
+      android:gravity="center"
+      android:includeFontPadding="false"
+      android:minWidth="40dp"
+      android:paddingHorizontal="6dp"
+      android:text="316"
+      android:textColor="#FFFFFFFF"
+      android:textSize="13sp"
+      android:textStyle="bold" />
+
+    <TextView
+      android:layout_width="wrap_content"
+      android:layout_height="wrap_content"
+      android:layout_marginStart="8dp"
+      android:includeFontPadding="false"
+      android:text="09:45"
+      android:textColor="@color/widget_text"
+      android:textSize="18sp"
+      android:textStyle="bold" />
+  </LinearLayout>
+
+  <LinearLayout
+    android:layout_width="match_parent"
+    android:layout_height="0dp"
+    android:layout_weight="1"
+    android:gravity="center_vertical"
+    android:orientation="horizontal"
+    android:paddingHorizontal="10dp">
+
+    <TextView
+      android:layout_width="wrap_content"
+      android:layout_height="24sp"
+      android:background="@drawable/widget_bus_chip"
+      android:gravity="center"
+      android:includeFontPadding="false"
+      android:minWidth="40dp"
+      android:paddingHorizontal="6dp"
+      android:text="380"
+      android:textColor="#FFFFFFFF"
+      android:textSize="13sp"
+      android:textStyle="bold" />
+
+    <TextView
+      android:layout_width="wrap_content"
+      android:layout_height="wrap_content"
+      android:layout_marginStart="8dp"
+      android:includeFontPadding="false"
+      android:text="10:15"
+      android:textColor="@color/widget_text"
+      android:textSize="18sp"
+      android:textStyle="bold" />
+  </LinearLayout>
+
+  <LinearLayout
+    android:layout_width="match_parent"
+    android:layout_height="0dp"
+    android:layout_weight="1"
+    android:gravity="center_vertical"
+    android:orientation="horizontal"
+    android:paddingHorizontal="10dp">
+
+    <TextView
+      android:layout_width="wrap_content"
+      android:layout_height="24sp"
+      android:background="@drawable/widget_bus_chip_1"
+      android:gravity="center"
+      android:includeFontPadding="false"
+      android:minWidth="40dp"
+      android:paddingHorizontal="6dp"
+      android:text="316"
+      android:textColor="#FFFFFFFF"
+      android:textSize="13sp"
+      android:textStyle="bold" />
+
+    <TextView
+      android:layout_width="wrap_content"
+      android:layout_height="wrap_content"
+      android:layout_marginStart="8dp"
+      android:includeFontPadding="false"
+      android:text="10:30"
+      android:textColor="@color/widget_text"
+      android:textSize="18sp"
+      android:textStyle="bold" />
+  </LinearLayout>
+</LinearLayout>

@@ -2,7 +2,7 @@
 import { describe, expect, it } from 'bun:test';
 
 import { PLACES } from './places';
-import { nameCovered, numberSpots, spread } from './spread';
+import { nameFits, nameCovered, numberSpots, spread, spreadNames } from './spread';
 
 const ids = things => things.map(thing => thing.id).sort();
 
@@ -57,6 +57,21 @@ describe('buses and what is around them', () => {
 });
 
 describe('place names', () => {
+  it('keeps the first name when two wide labels would overlap, and lets them separate as we zoom', () => {
+    const places = [{ x: 0, y: 0 }, { x: 90, y: 5 }, { x: 0, y: 48 }];
+    expect(spreadNames(places, 1)).toEqual([places[0], places[2]]);
+    expect(spreadNames(places, 2)).toEqual(places);
+  });
+
+  it('shows the whole name between the edges, header and controls', () => {
+    expect(nameFits(44, 200, 60, 360, 108, 366)).toBe(true);
+    expect(nameFits(44, 200, 110, 360, 108, 366)).toBe(false);
+    expect(nameFits(330, 200, 80, 360, 108, 366)).toBe(false);
+    expect(nameFits(160, 110, 80, 360, 108, 366)).toBe(false);
+    expect(nameFits(160, 320, 80, 360, 108, 366)).toBe(false);
+    expect(nameFits(160, 320, 80, 360, 108, 610)).toBe(true);
+  });
+
   it('all fall on the picture and have every language', () => {
     expect(PLACES.length).toBeGreaterThan(20);
     for (const { names, from, to } of PLACES) {

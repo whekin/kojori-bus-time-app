@@ -64,6 +64,8 @@ export type TripMapProps = {
   themeMode: AppResolvedThemeMode;
   /** What the header and the sheet cover. */
   insets: { top: number; bottom: number };
+  /** Permanently behind the full-width sheet, even at its lowest position. */
+  hiddenBottom?: number;
   /** Where a place in hand sits down the map, 0 to 1. */
   focus: number;
   onReady: () => void;

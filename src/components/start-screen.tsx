@@ -13,11 +13,10 @@ import {
   View,
 } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
-import AsyncStorage from '@react-native-async-storage/async-storage';
 
 import { BrandMark } from '@/components/brand-mark';
 import { TtcStatusButton } from '@/components/ttc-status-button';
-import { alpha, Fonts, MaxContentWidth, type AppColors } from '@/constants/theme';
+import { alpha, TripFonts, type AppColors } from '@/constants/theme';
 import { useAppColors } from '@/hooks/use-app-colors';
 import { useFarEnd, useTripStart } from '@/hooks/use-far-end';
 import { useI18n } from '@/hooks/use-i18n';
@@ -29,7 +28,7 @@ import { useTransitCopy } from '@/transit/copy';
 import { useFavorites } from '@/transit/favorites';
 import { useFavoriteDepartures } from '@/transit/hooks';
 import {
-  reverseTrip,
+  activeBoardings,
   transitDate,
   transitTime,
   tripStopId,
@@ -37,39 +36,22 @@ import {
   type Favorite,
   type TransitRoute,
 } from '@/transit/model';
-import { boardsNear, nearCard, parseTurn, tripTowards, type Turn } from '@/transit/start-hints';
+import { cardKey, knownTurn, readTurn, rememberTurn, TURNED_BY_HAND_MS } from '@/transit/card-turns';
+import { boardsNear, nearCard, startGroups, tripTowards } from '@/transit/start-hints';
 import { useTripUi } from '@/transit/trip-ui';
 import { riderCountdown, riderPhase, type EstimatedDeparture } from '@/transit/our-times';
 import { RouteTag, tripAccent, useFavoriteTitle } from '@/transit/ui';
 import { tripInScene } from '@/scene/scene-trip';
-import { StopStill } from '@/scene/stop-still';
+import { TripThumbnail } from '@/scene/trip-thumbnail';
+import { TripPostcard } from '@/scene/trip-postcard';
+import { useScreenSize } from '@/hooks/use-layout';
 
-/** The picture of the boarding stop at the top of a trip card. */
-const STILL_HEIGHT = 150;
+const COLUMN_WIDTH = 560;
 /** How far the card's sheet climbs over the picture, so its corners can be round. */
 const SHEET_OVERLAP = 20;
 
 /** Cards may turn or change places this long after the screen opens, and only until it is touched. */
 const HINT_WITHIN_MS = 2_500;
-/** The way the rider turned a card to is theirs for this long, wherever they are. */
-const TURNED_BY_HAND_MS = 60 * 60_000;
-/** By a card's storage key: what was read once need not be waited for when the screen opens again. */
-const turnedByHand = new Map<string, Turn | null>();
-
-function rememberTurn(storageKey: string, id: string) {
-  const turn = { id, at: Date.now() };
-  turnedByHand.set(storageKey, turn);
-  void AsyncStorage.setItem(storageKey, JSON.stringify(turn)).catch(() => {});
-  return turn;
-}
-
-async function readTurn(storageKey: string) {
-  const turn = parseTurn(await AsyncStorage.getItem(storageKey).catch(() => null));
-  // A finger may have been quicker than the storage.
-  if (!turnedByHand.has(storageKey)) turnedByHand.set(storageKey, turn);
-  return turnedByHand.get(storageKey) ?? null;
-}
-
 /** Where the rider is, and when the screen took that into account. */
 type PlaceHint = { place: RiderPlace; at: number };
 
@@ -190,9 +172,10 @@ function CardSchedule({
   const colors = useAppColors();
   const styles = useStyles();
   const { t, formatRelativeDuration } = useI18n();
+  const { width } = useScreenSize();
 
   const from = (
-    <Text style={styles.cardFrom} numberOfLines={1}>
+    <Text style={styles.cardFrom} numberOfLines={2}>
       {t('startFrom', { origin: stopName })}
     </Text>
   );
@@ -228,7 +211,9 @@ function CardSchedule({
           {primary.time}
         </Text>
         <Text style={styles.primaryCountdown} numberOfLines={2} maxFontSizeMultiplier={1.4}>
-          {capitalize(fullDepartureCountdown(primary, t, formatRelativeDuration))}
+          {width < 400 && primary.minsUntil >= 60
+            ? compactDepartureCountdown(primary, t)
+            : capitalize(fullDepartureCountdown(primary, t, formatRelativeDuration))}
         </Text>
       </View>
       {overdueLine}
@@ -245,9 +230,12 @@ function CardSchedule({
 }
 
 function TripCard({
-  trips, now, hint, nearest, onPick,
+  trips, now, hint, nearest, solo, list, editing, onPick,
 }: {
   trips: Favorite[];
+  solo: boolean;
+  list: boolean;
+  editing: boolean;
   now: number;
   /** Where the rider is, if known, and since when. */
   hint: PlaceHint | null;
@@ -258,14 +246,20 @@ function TripCard({
   const colors = useAppColors();
   const styles = useStyles();
   const reduceMotion = useReducedMotion();
-  const { t, resolvedLanguage, localizedStopName } = useI18n();
+  const { width, height } = useScreenSize();
+  const pictureWidth = Math.min(width, COLUMN_WIDTH) - 40;
+  const pictureHeight = Math.round(solo
+    ? Math.min(pictureWidth * 0.64, height * 0.31)
+    : Math.min(pictureWidth * 0.39, 158));
+  const { t, resolvedLanguage, localizedStopName, formatDuration } = useI18n();
+  const copy = useTransitCopy();
   const stopNames = useStopNames();
   const tripTitle = useFavoriteTitle();
   const boardAtFarEnd = useFarEnd();
   const fromStart = useTripStart();
-  const storageKey = '@trip_card_direction:' + trips.map(trip => trip.id).sort().join('|');
+  const storageKey = cardKey(trips);
   /** Undefined until it is read. */
-  const [turned, setTurned] = useState(() => turnedByHand.get(storageKey));
+  const [turned, setTurned] = useState(() => knownTurn(storageKey));
   const [pressed, setPressed] = useState(false);
   const [flip] = useState(() => new Animated.Value(1));
   useEffect(() => {
@@ -284,7 +278,7 @@ function TripCard({
   const trip = towards ? { ...chosen, stopId: tripStopId(towards) } : chosen;
   const other = trips.find(item => item.id !== trip.id);
   const near = nearest && hint != null && boardsNear(trip, hint.place, hint.at);
-  const inScene = tripInScene(trip);
+  const inScene = !list && tripInScene(trip);
   const data = useFavoriteDepartures(trip, true, now, { places: false });
   const departures = data.rows.slice(0, 2)
     .map(dep => toServiceDeparture(dep, now));
@@ -297,6 +291,9 @@ function TripCard({
   const stop = tripStops(trip).find(s => s.id === tripStopId(trip));
   const stopName = stop ? stopNames[stop.id] ?? localizedStopName(stop) : '';
   const title = tripTitle(trip);
+  const destination = list && trip.title.trim() ? tripTitle({ ...trip, title: '' }) : '';
+  const subtitle = destination !== title ? destination : '';
+  const primary = departures[0];
 
   function turnAround() {
     if (!other) return;
@@ -323,26 +320,104 @@ function TripCard({
     transform: [{ translateX: flip.interpolate({ inputRange: [0, 1], outputRange: [-14, 0] }) }],
   };
 
-  // The card's tap area is a layer under the content rather than its parent,
-  // so the way-back pill is not a button inside a button (invalid on the web).
+  const place = subtitle ? `${title}, ${subtitle}` : title;
+  const visible = list ? departures.slice(0, 1) : departures;
+  const label = visible.length
+    ? t('startGoToWithDepartures', {
+      place, stop: stopName,
+      departures: visible.map(dep => `${dep.route.shortName} ${dep.time}`).join(', '),
+    })
+    : t('startGoTo', { place });
+  // Separate tap targets keep the way back out of the trip button on the web.
+  const pick = (
+    <Pressable
+      testID={`start-${trip.id}`}
+      accessibilityRole="button"
+      accessibilityLabel={editing ? copy('tripsEdit', { title: place }) : near ? `${t('startNearYou')}. ${label}` : label}
+      onPress={() => onPick(trip)}
+      onPressIn={() => setPressed(true)}
+      onPressOut={() => setPressed(false)}
+      style={StyleSheet.absoluteFill}
+    />
+  );
+  const nearby = near ? (
+    <View style={styles.near}>
+      <MaterialCommunityIcons name="map-marker" size={15} color={colors.primary} />
+      <Text style={styles.nearText} numberOfLines={1} maxFontSizeMultiplier={1.3}>{t('startNearYou')}</Text>
+    </View>
+  ) : null;
+
+  if (list) {
+    const size = width < 350 ? 46 : width < 380 ? 54 : 66;
+    const soon = primary && !primary.daysUntil && primary.minsUntil < 6;
+    const route = primary?.route ?? activeBoardings(trip)[0].route;
+    return (
+      <View style={[styles.row, pressed && { backgroundColor: colors.surfaceHigh }]}>
+        {pick}
+        <View pointerEvents="box-none">
+          <Animated.View
+            pointerEvents="none"
+            accessibilityElementsHidden
+            importantForAccessibility="no-hide-descendants"
+            style={[styles.rowContent, flipStyle]}>
+            <TripThumbnail trip={trip} size={size} />
+            <View style={styles.rowInfo}>
+              {nearby}
+              <Text style={[styles.rowTitle, resolvedLanguage === 'ka' && styles.rowGeorgian]} numberOfLines={3}>
+                {title}
+              </Text>
+              {subtitle ? <Text style={styles.rowDestination} numberOfLines={2}>{subtitle}</Text> : null}
+              <View style={styles.rowOrigin}>
+                <RouteTag route={route} trip={trip} compact />
+                <Text style={styles.rowFrom} numberOfLines={2}>{t('startFrom', { origin: stopName })}</Text>
+              </View>
+            </View>
+            {editing ? <MaterialCommunityIcons name="pencil-outline" size={22} color={colors.primary} />
+              : primary ? (
+                <View style={styles.rowTime}>
+                  <Text style={styles.rowClock} numberOfLines={1} adjustsFontSizeToFit maxFontSizeMultiplier={1.25}>{primary.time}</Text>
+                  <Text style={[styles.rowCountdown, soon && { color: colors.primary }]} maxFontSizeMultiplier={1.3}>
+                    {!primary.daysUntil && !primary.due && primary.minsUntil > 0 && primary.minsUntil < 60
+                      ? formatDuration('minute', primary.minsUntil)
+                      : compactDepartureCountdown(primary, t)}
+                  </Text>
+                </View>
+              ) : without === 'loading' ? <ActivityIndicator color={colors.textDim} /> : null}
+          </Animated.View>
+          {other ? (
+            <Pressable
+              testID="card-direction-toggle"
+              accessibilityRole="button"
+              accessibilityLabel={t('startGoTo', { place: tripTitle(other) })}
+              onPress={turnAround}
+              hitSlop={6}
+              style={({ pressed }) => [
+                styles.rowTurn,
+                { left: size - 25, marginTop: size / 2 - 26, backgroundColor: pressed ? colors.surfaceHigh : colors.surface },
+              ]}>
+              <MaterialCommunityIcons name="arrow-u-left-top" size={18} color={tripAccent(other, colors)} />
+            </Pressable>
+          ) : null}
+        </View>
+        {overdue || (!primary && without !== 'loading') ? (
+          <View pointerEvents="none" style={styles.rowNotices}>
+            {overdue ? <Text style={[styles.rowNotice, { color: colors.warning }]}>
+              {t('homeOverdueTitle', { route: overdue.route.shortName, time: overdue.time })}
+            </Text> : null}
+            {!primary && without !== 'loading' ? <Text style={styles.rowNotice}>
+              {t(without === 'unknown' ? 'homeTimesUnknown' : 'homeNoDepartures')}
+            </Text> : null}
+          </View>
+        ) : null}
+      </View>
+    );
+  }
+
   return (
     <View style={[styles.card, { transform: [{ scale: pressed ? 0.985 : 1 }] }]}>
-      <Pressable
-        testID={`start-${trip.id}`}
-        accessibilityRole="button"
-        accessibilityLabel={(near ? `${t('startNearYou')}. ` : '') + (departures.length
-          ? t('startGoToWithDepartures', {
-            place: title, stop: stopName,
-            departures: departures.map(dep => `${dep.route.shortName} ${dep.time}`).join(', '),
-          })
-          : t('startGoTo', { place: title }))}
-        onPress={() => onPick(trip)}
-        onPressIn={() => setPressed(true)}
-        onPressOut={() => setPressed(false)}
-        style={StyleSheet.absoluteFill}
-      />
+      {pick}
       <Animated.View pointerEvents="none" style={{ opacity: flip }}>
-        <StopStill trip={trip} height={STILL_HEIGHT} covered={SHEET_OVERLAP} />
+        <TripPostcard trip={trip} height={pictureHeight + SHEET_OVERLAP} covered={SHEET_OVERLAP} />
       </Animated.View>
       <View style={[styles.sheet, inScene ? styles.sheetOverStill : other && styles.sheetUnderPill]} pointerEvents="box-none">
         <Animated.View
@@ -350,23 +425,23 @@ function TripCard({
           accessibilityElementsHidden
           importantForAccessibility="no-hide-descendants"
           style={[styles.cardCopy, flipStyle]}>
+          {nearby}
           <View style={styles.cardTop}>
-            <Text style={styles.cardTo} numberOfLines={1}>{capitalize(t('directionTo'))}</Text>
-            {near ? (
-              <View style={styles.near}>
-                <MaterialCommunityIcons name="map-marker" size={15} color={colors.primary} />
-                <Text style={styles.nearText} numberOfLines={1} maxFontSizeMultiplier={1.3}>{t('startNearYou')}</Text>
-              </View>
-            ) : null}
+            <Text
+              style={[
+                styles.cardLabel,
+                solo && styles.soloLabel,
+                resolvedLanguage === 'ka' && styles.georgian,
+                title.length > 20 && styles.longLabel,
+              ]}
+              numberOfLines={3}
+              adjustsFontSizeToFit
+              minimumFontScale={0.7}
+              maxFontSizeMultiplier={1.2}>
+              {title}
+            </Text>
+            <MaterialCommunityIcons name="arrow-right" size={28} color={tripAccent(trip, colors)} />
           </View>
-          <Text
-            style={[styles.cardLabel, resolvedLanguage === 'ka' && styles.cardLabelGeorgian]}
-            numberOfLines={1}
-            adjustsFontSizeToFit
-            minimumFontScale={0.6}
-            maxFontSizeMultiplier={1.2}>
-            {title}
-          </Text>
         </Animated.View>
         <Animated.View
           pointerEvents="none"
@@ -402,19 +477,13 @@ export function StartScreen({ onDone }: { onDone: () => void }) {
   const insets = useSafeAreaInsets();
   const { state, select, setStop } = useFavorites();
   const { openEditor } = useTripUi();
-  const { t } = useI18n();
+  const { t, resolvedLanguage } = useI18n();
   const copy = useTransitCopy();
   const pickedRef = useRef(false);
   const [now, setNow] = useState(() => Date.now());
-  const groups: Favorite[][] = [];
-  const used = new Set<string>();
-  for (const trip of state.favorites) {
-    if (used.has(trip.id)) continue;
-    const reverse = reverseTrip(trip, state.favorites.filter(item => !used.has(item.id)));
-    const group = reverse ? [trip, reverse] : [trip];
-    group.forEach(item => used.add(item.id));
-    groups.push(group);
-  }
+  const { groups, list } = startGroups(state.favorites);
+  const [editing, setEditing] = useState(false);
+  if (editing && !list) setEditing(false);
   const { hint, hold } = usePlaceHint();
   const near = hint && nearCard(groups, hint.place, hint.at);
 
@@ -437,6 +506,11 @@ export function StartScreen({ onDone }: { onDone: () => void }) {
   }, []);
 
   function handlePick(trip: Favorite) {
+    if (editing) {
+      setEditing(false);
+      openEditor({ id: trip.id });
+      return;
+    }
     if (pickedRef.current) return;
     pickedRef.current = true;
     // It opens at the stop the card shows.
@@ -446,7 +520,7 @@ export function StartScreen({ onDone }: { onDone: () => void }) {
     onDone();
   }
 
-  const kojoriAccent = colors.route380;
+  // Mount the native text after the bundled faces register. A failed font still leaves a usable picker.
 
   return (
     <View
@@ -464,38 +538,52 @@ export function StartScreen({ onDone }: { onDone: () => void }) {
             <BrandMark size={36} />
             <Text style={styles.brandName} numberOfLines={1}>Gzaap</Text>
           </View>
+          {list ? (
+            <Pressable accessibilityRole="button" onPress={() => setEditing(!editing)} style={styles.editTrips} testID="start-edit-trips">
+              <Text style={styles.editLabel}>{copy(editing ? 'done' : 'edit')}</Text>
+            </Pressable>
+          ) : null}
           <TtcStatusButton />
         </View>
 
         <PwaInstallCard />
         <View style={styles.header}>
-          <Text style={styles.title}>
-            {state.favorites.length ? t('startTitle') : copy('tripsEmpty')}
-          </Text>
+          <View style={styles.heading}>
+            <Text style={[styles.title, resolvedLanguage === 'ka' && styles.georgian]}>
+              {state.favorites.length ? t('startTitle') : copy('tripsEmpty')}
+            </Text>
+            {list ? <Text style={styles.localTime}>{transitTime(now)} · {t('cityTbilisi')}</Text> : null}
+          </View>
           {state.favorites.length ? null : (
             <Text style={styles.headerNote}>{copy('tripsEmptyNote')}</Text>
           )}
         </View>
 
-        <View style={styles.cards}>
-          {(near ? [near, ...groups.filter(trips => trips !== near)] : groups).map(trips => (
-            <TripCard key={trips[0].id} trips={trips} now={now} hint={hint} nearest={trips === near || groups.length === 1} onPick={handlePick} />
+        <View style={list ? styles.list : styles.cards}>
+          {(near ? [near, ...groups.filter(trips => trips !== near)] : groups).map((trips, index) => (
+            <React.Fragment key={trips[0].id}>
+              {list && index > 0 ? <View style={styles.divider} /> : null}
+              <TripCard
+                trips={trips} list={list} editing={editing} solo={groups.length === 1}
+                now={now} hint={hint} nearest={trips === near || groups.length === 1} onPick={handlePick}
+              />
+            </React.Fragment>
           ))}
-          <Pressable
-            testID="start-add-trip"
-            accessibilityRole="button"
-            onPress={() => openEditor()}
-            style={({ pressed }) => [
-              styles.addCard,
-              !state.favorites.length && styles.addCardProminent,
-              { borderColor: alpha(kojoriAccent, '66'), opacity: pressed ? 0.7 : 1 },
-            ]}>
-            <View style={[styles.addIcon, { backgroundColor: alpha(kojoriAccent, '22') }]}>
-              <MaterialCommunityIcons name="plus" size={22} color={kojoriAccent} />
-            </View>
-            <Text style={styles.addText}>{copy('tripAdd')}</Text>
-          </Pressable>
         </View>
+        <Pressable
+          testID="start-add-trip"
+          accessibilityRole="button"
+          onPress={() => openEditor()}
+          style={({ pressed }) => [
+            styles.addCard,
+            !state.favorites.length && styles.addCardProminent,
+            { opacity: pressed ? 0.65 : 1 },
+          ]}>
+          <View style={[styles.addIcon, { backgroundColor: alpha(colors.primary, '22') }]}>
+            <MaterialCommunityIcons name="plus" size={22} color={colors.primary} />
+          </View>
+          <Text style={styles.addText}>{copy('tripAdd')}</Text>
+        </Pressable>
       </ScrollView>
     </View>
   );
@@ -505,7 +593,7 @@ function createStyles(C: AppColors) {
   return StyleSheet.create({
     root: { flex: 1, backgroundColor: C.bg },
     // Phone-shaped column on wide screens instead of cards stretched edge to edge.
-    scroll: { paddingHorizontal: 20, gap: 14, width: '100%', maxWidth: MaxContentWidth, alignSelf: 'center' },
+    scroll: { paddingHorizontal: 20, gap: 14, width: '100%', maxWidth: COLUMN_WIDTH, alignSelf: 'center' },
     topBar: {
       minHeight: 54,
       flexDirection: 'row',
@@ -523,33 +611,52 @@ function createStyles(C: AppColors) {
       flex: 1,
       minWidth: 0,
       color: C.text,
-      fontSize: 17,
-      lineHeight: 22,
-      fontWeight: '900',
+      fontSize: 20,
+      lineHeight: 26,
+      fontFamily: TripFonts.heading,
     },
-    header: { marginTop: 4, marginBottom: 10, maxWidth: 330 },
-    title: { color: C.text, fontFamily: Fonts.rounded, fontSize: 32, fontWeight: '800', lineHeight: 40, letterSpacing: -0.6 },
+    header: { marginTop: 4, marginBottom: 2 },
+    heading: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: 8 },
+    editTrips: { paddingHorizontal: 12, minHeight: 44, justifyContent: 'center' },
+    editLabel: { color: C.primary, fontSize: 15, fontWeight: '700' },
+    localTime: { color: C.textDim, fontSize: 13, fontWeight: '700', fontVariant: ['tabular-nums'] },
+    title: { flexShrink: 1, color: C.text, fontFamily: TripFonts.heading, fontSize: 29, lineHeight: 38, letterSpacing: -0.6 },
     headerNote: { color: C.textDim, fontSize: 15, lineHeight: 21, marginTop: 8 },
     cards: { gap: 14 },
+    list: { backgroundColor: C.surface, borderColor: C.border, borderWidth: 1, borderRadius: 20, overflow: 'hidden', paddingHorizontal: 11 },
+    row: { paddingVertical: 12, gap: 6 },
+    rowContent: { flexDirection: 'row', alignItems: 'center', gap: 9, minHeight: 62 },
+    rowInfo: { flex: 1, minWidth: 0, gap: 2 },
+    rowTitle: { color: C.text, fontFamily: TripFonts.heading, fontSize: 18, lineHeight: 22, letterSpacing: -0.4 },
+    rowGeorgian: { fontFamily: TripFonts.georgian, fontSize: 17, lineHeight: 25, letterSpacing: 0 },
+    rowDestination: { color: C.textDim, fontSize: 13, lineHeight: 17, fontWeight: '600' },
+    rowOrigin: { flexDirection: 'row', alignItems: 'center', gap: 5, marginTop: 2 },
+    rowFrom: { flexShrink: 1, color: C.textDim, fontSize: 12, lineHeight: 16 },
+    rowTime: { alignItems: 'flex-end', gap: 3, maxWidth: '31%' },
+    rowClock: { color: C.text, fontFamily: TripFonts.clock, fontSize: 20, lineHeight: 25, letterSpacing: -0.5, fontVariant: ['tabular-nums'] },
+    rowCountdown: { color: C.textDim, fontSize: 13, lineHeight: 17, fontWeight: '700', textAlign: 'right' },
+    rowTurn: { position: 'absolute', top: '50%', width: 34, height: 34, borderRadius: 17, borderColor: C.border, borderWidth: 1, alignItems: 'center', justifyContent: 'center' },
+    rowNotices: { gap: 3 },
+    rowNotice: { color: C.textDim, fontSize: 13, lineHeight: 18 },
+    divider: { height: StyleSheet.hairlineWidth, backgroundColor: C.border },
     addCard: {
-      minHeight: 64,
-      borderRadius: 24,
-      borderWidth: 1.5,
-      borderStyle: 'dashed',
+      alignSelf: 'center',
+      minHeight: 52,
+      paddingHorizontal: 16,
       flexDirection: 'row',
       alignItems: 'center',
       justifyContent: 'center',
       gap: 10,
     },
-    addCardProminent: { minHeight: 140 },
+    addCardProminent: { minHeight: 96, alignSelf: 'stretch', backgroundColor: C.surface, borderRadius: 24 },
     addIcon: {
-      width: 34,
-      height: 34,
-      borderRadius: 17,
+      width: 28,
+      height: 28,
+      borderRadius: 14,
       alignItems: 'center',
       justifyContent: 'center',
     },
-    addText: { color: C.text, fontSize: 16, fontWeight: '800' },
+    addText: { color: C.primary, fontSize: 16, fontWeight: '700', flexShrink: 1 },
     card: {
       borderWidth: 1,
       borderColor: C.border,
@@ -580,16 +687,17 @@ function createStyles(C: AppColors) {
     cardTop: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: 12 },
     near: { flexShrink: 1, flexDirection: 'row', alignItems: 'center', gap: 3 },
     nearText: { flexShrink: 1, color: C.primary, fontSize: 14, lineHeight: 19, fontWeight: '700' },
-    cardTo: { color: C.textDim, fontSize: 14, lineHeight: 18, fontWeight: '700' },
     cardLabel: {
       color: C.text,
-      fontFamily: Fonts.rounded,
-      fontSize: 32,
-      lineHeight: 40,
-      fontWeight: '800',
-      letterSpacing: -0.6,
+      flex: 1,
+      fontFamily: TripFonts.heading,
+      fontSize: 30,
+      lineHeight: 38,
+      letterSpacing: -0.8,
     },
-    cardLabelGeorgian: { lineHeight: 46, paddingTop: 2 },
+    soloLabel: { fontSize: 38, lineHeight: 46 },
+    longLabel: { fontSize: 23, lineHeight: 32, letterSpacing: 0 },
+    georgian: { fontFamily: TripFonts.georgian, letterSpacing: 0, lineHeight: 50 },
     returnPill: {
       position: 'absolute',
       top: 12,
@@ -612,6 +720,9 @@ function createStyles(C: AppColors) {
     cardSchedule: { gap: 10 },
     cardFrom: { color: C.textDim, fontSize: 14, lineHeight: 19, fontWeight: '600', marginTop: -6 },
     primaryDeparture: {
+      borderTopWidth: StyleSheet.hairlineWidth,
+      borderTopColor: C.borderStrong,
+      paddingTop: 10,
       flexDirection: 'row',
       alignItems: 'center',
       gap: 10,
@@ -619,10 +730,9 @@ function createStyles(C: AppColors) {
     primaryTime: {
       flexShrink: 0,
       color: C.text,
-      fontFamily: Fonts.rounded,
+      fontFamily: TripFonts.clock,
       fontSize: 34,
-      lineHeight: 40,
-      fontWeight: '800',
+      lineHeight: 44,
       letterSpacing: -0.8,
       fontVariant: ['tabular-nums'],
     },

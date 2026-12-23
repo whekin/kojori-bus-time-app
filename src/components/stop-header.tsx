@@ -3,6 +3,7 @@ import React, { useState } from 'react';
 import { Linking, Pressable, StyleSheet, Text, View } from 'react-native';
 import Animated, { useAnimatedStyle, type SharedValue } from 'react-native-reanimated';
 
+import { Heading } from '@/components/heading';
 import { RenameStop } from '@/components/rename-stop';
 import { UnderCover } from '@/components/under-cover';
 import type { AppColors } from '@/constants/theme';
@@ -37,7 +38,9 @@ export function StopHeader({ trip, stop, patternStops, onNameHeight, onHeight, b
   const official = officialStopName(shown);
   const place = !looking ? t('sceneYourStop') : order ? t('sceneStopOrder', { index: order, total }) : null;
   // What TTC's sign says, when the name above is not it.
-  const note = [place, official === name ? null : official].filter(Boolean).join(' · ');
+  const sign = official === name ? null : official;
+  // The bus sign on the map shows where one boards; two names in one line do not fit.
+  const note = looking ? [place, sign].filter(Boolean).join(' · ') : sign ?? place;
 
   const lowered = brief?.open != null;
   const noteStyle = useAnimatedStyle(() => ({ opacity: brief ? 1 - brief.shown.get() : 1 }));
@@ -59,10 +62,10 @@ export function StopHeader({ trip, stop, patternStops, onNameHeight, onHeight, b
           onPress={brief?.open ?? (() => setRenaming(true))}
           accessibilityRole="button"
           accessibilityLabel={[place, name, t(lowered ? 'sheetRaise' : 'stopRenameTitle')].filter(Boolean).join('. ')}>
-          <Text style={styles.name} numberOfLines={2} testID={looking ? `looking-stop-${shown.id}` : `active-boarding-stop-${shown.id}`}>
+          <Heading style={styles.name} numberOfLines={2} testID={looking ? `looking-stop-${shown.id}` : `active-boarding-stop-${shown.id}`}>
             {name}{'  '}
             <MaterialCommunityIcons name="pencil-outline" size={15} color={colors.textFaint} />
-          </Text>
+          </Heading>
           <View>
             <Animated.View style={noteStyle}>
               <Text style={styles.note} numberOfLines={1}>{note}</Text>

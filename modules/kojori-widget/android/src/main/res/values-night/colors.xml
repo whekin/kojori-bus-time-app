@@ -1,22 +1,11 @@
 <resources>
-  <!-- Dark fallback palette for Android 11 and earlier: the app's HILLSIDE
-       dark colours. Android 12+ surfaces and text live in values-night-v31
-       and follow the wallpaper's Material You palette. -->
+  <!-- See values. -->
   <color name="widget_surface">#171C33</color>
   <color name="widget_surface_high">#2B3257</color>
-  <color name="widget_border">#3A4168</color>
-  <color name="widget_border_strong">#545C88</color>
   <color name="widget_text">#F6EAD9</color>
   <color name="widget_text_dim">#C6C2CE</color>
-  <color name="widget_text_faint">#A0A1BC</color>
-  <color name="widget_live">#7FE0C0</color>
   <color name="widget_warning">#FFCF7D</color>
 
-  <!-- HILLSIDE dark route380, route316, route3, route4. -->
-  <color name="widget_route_0">#7FDCC2</color>
-  <color name="widget_route_1">#FF9C7D</color>
-  <color name="widget_route_2">#8FC3FF</color>
-  <color name="widget_route_3">#DCAAF2</color>
   <!-- SCENE_INK.evening.tags. -->
   <color name="widget_pill_0">#1B7D74</color>
   <color name="widget_pill_1">#B8432A</color>

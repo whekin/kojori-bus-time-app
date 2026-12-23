@@ -5,10 +5,8 @@
   <string name="widget_no_departures_soon">ახლომახლო გასვლები არ არის</string>
   <string name="widget_next_favorite">შემდეგი რჩეული</string>
   <string name="widget_city_kojori">კოჯორი</string>
-  <string name="widget_city_tbilisi">თბილისი</string>
   <string name="widget_today">დღეს</string>
-  <string name="widget_next_departure">შემდეგი გასვლა</string>
   <string name="widget_last_today">დღის ბოლო ავტობუსი</string>
-  <string name="widget_preview_stop">საიდან სულხან-საბას ქუჩა [#853]</string>
+  <string name="widget_preview_stop">ბარათაშვილის ხიდი</string>
   <string name="widget_preview_countdown">12 წთ-ში</string>
 </resources>
