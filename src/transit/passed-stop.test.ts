@@ -3,7 +3,7 @@ import { describe, expect, it } from "bun:test";
 import type { SchedulePeriod } from "@/services/ttc";
 
 import { boardingKey, type Boarding } from "./model";
-import { passedDepartures } from "./passed-stop";
+import { passageMatters, passedDepartures } from "./passed-stop";
 
 const DATE = "2026-12-23";
 const ms = (hm: string) => Date.parse(`${DATE}T${hm}:00+04:00`);
@@ -79,5 +79,20 @@ describe("passedDepartures", () => {
   it("says nothing on a line that calls twice", () => {
     const ids = ["1:0", "1:1", "1:2", "1:3", "1:4", "1:5", "1:2", "1:7", "1:8", "1:9"];
     expect(passedDepartures(mine, [line(["16:23", "17:01"], ids)], [at("1:3")], {}, ms("16:59"))).toEqual([]);
+  });
+});
+
+describe("passageMatters", () => {
+  const matters = (times: string[], now: string) => passageMatters(mine, [line(times)], ms(now));
+  it("asks about a departure due now or lately", () => {
+    expect(matters(["16:23", "17:01", "17:40"], "16:50")).toBe(true);
+    expect(matters(["16:23", "17:01", "17:40"], "17:15")).toBe(true);
+  });
+  it("does not ask long before or after a departure", () => {
+    expect(matters(["15:00", "17:01"], "16:30")).toBe(false);
+    expect(matters([], "16:30")).toBe(false);
+  });
+  it("does not ask on a busy line, where buses look alike", () => {
+    expect(matters(["16:30", "16:40", "16:50", "17:00", "17:10", "17:20", "17:30"], "17:00")).toBe(false);
   });
 });

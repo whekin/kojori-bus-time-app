@@ -2,7 +2,7 @@ import {etaPreviewEnabled,etaPreviewBoardingEnabled,fetchEtaPreview,selectEtaPre
 import {watchDeadline,displayNow} from './deadline';
 import {withOurTimes,withRecentSlots} from './our-times';
 import {emptySlotMemory,rememberSlots,settleRows,withLastLive,withoutPassed,type SlotMemory} from './slot-memory';
-import {passedDepartures} from './passed-stop';
+import {passageMatters,passedDepartures} from './passed-stop';
 import {fetchTypical,typicalBoardingEnabled} from './typical';
 import { useQueries } from "@tanstack/react-query";
 import { useEffect, useState } from "react";
@@ -78,7 +78,10 @@ export function useFavoriteDepartures(
   favorite: Favorite | undefined,
   active: boolean,
   now: number,
-  /** Off where nobody is told where the buses are (`approaches`, `starts`), to spare the requests. */
+  /**
+   * Off where nobody is told where the buses are (`approaches`, `starts`): they
+   * are then asked for only when that could close a departure.
+   */
   { places = true }: { places?: boolean } = {},
 ) {
   const { ttcLocale } = useI18n();
@@ -98,8 +101,10 @@ export function useFavoriteDepartures(
     queries: arrivalBoardings.map((b) => arrivalsQuery(b, ttcLocale, active && arrivalSource === "ttc")),
   });
   // The picture above the card asks for the same positions more often; both read one cache.
+  const wantsPositions = patterns.map((b, i) =>
+    places || requiresVehicleEvidence(b) || passageMatters(b, schedules[i]?.data ?? [], now));
   const positions = useQueries({
-    queries: patterns.map((b) => positionsQuery(b, active && (places || requiresVehicleEvidence(b)), 30_000)),
+    queries: patterns.map((b, i) => positionsQuery(b, active && wantsPositions[i]!, 30_000)),
   });
   const positionsFor = (boarding: Boarding) =>
     positions[patterns.findIndex((b) => patternKey(b) === patternKey(boarding))];
@@ -336,7 +341,7 @@ export function useFavoriteDepartures(
       : 0,
     refresh: () =>
       Promise.all(
-        [...schedules, ...sourceQueries, ...positions.filter((_, i) => places || requiresVehicleEvidence(patterns[i]!)), ...typical.filter((_, i) => typicalBoardingEnabled(boardings[i])), ...(etaEnabled?eta.filter((_,i)=>etaPreviewBoardingEnabled(boardings[i])):[]), ...(passedEarlyEnabled ? passed.filter((_, i) => passedEarlyBoardingEnabled(boardings[i]) && requiresVehicleEvidence(boardings[i])) : [])].map((query) =>
+        [...schedules, ...sourceQueries, ...positions.filter((_, i) => wantsPositions[i]), ...typical.filter((_, i) => typicalBoardingEnabled(boardings[i])), ...(etaEnabled?eta.filter((_,i)=>etaPreviewBoardingEnabled(boardings[i])):[]), ...(passedEarlyEnabled ? passed.filter((_, i) => passedEarlyBoardingEnabled(boardings[i]) && requiresVehicleEvidence(boardings[i])) : [])].map((query) =>
           query.refetch(),
         ),
       ),

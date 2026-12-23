@@ -68,7 +68,7 @@
 
 ### Fixed
 - With Android's precise location switched off, the app no longer brings up the system window about it by opening. It may still appear when you tap the button that finds you on the map or choose "Open the nearest trip".
-- A bus that has already driven past your stop no longer stays on the card as the next one: when the map sees it beyond the stop, its departure is closed and the following one is shown.
+- A bus that has already driven past your stop no longer stays on the card as the next one: when the map sees it beyond the stop, its departure is closed and the following one is shown, on the start screen too and for every route.
 - On Android, the opened list of buses scrolls to the last departure, a pull down from its top lowers the sheet, and the map behind it no longer moves along.
 - On Android, the app no longer crashes when you swipe to another tab from the map.
 - Turning a trip around always takes you to its other end: from Kojori you see the buses leaving Tbilisi, even if the last stop you picked for that trip was in Kojori.

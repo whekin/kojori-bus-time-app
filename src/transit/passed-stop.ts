@@ -27,6 +27,19 @@ const LATE_GAP_MS = 15 * MINUTE_MS;
 const SLOTS_AROUND_MS = 3 * 60 * MINUTE_MS;
 
 /**
+ * Whether seeing the buses could close a departure now: one is due about now,
+ * and it stands far enough from its neighbours to tell its bus from theirs.
+ * Spares the request where the answer would change nothing.
+ */
+export function passageMatters(boarding: Boarding, periods: SchedulePeriod[], now: number): boolean {
+  const slots = scheduledDepartures(boarding, periods, now - SLOTS_AROUND_MS, now + SLOTS_AROUND_MS)
+    .map((slot) => slot.scheduledEpochMs);
+  return slots.some((planned, i) =>
+    planned >= now - MAX_LATE_MS && planned <= now + MAX_EARLY_MS &&
+    (planned - (slots[i - 1] ?? -Infinity) >= EARLY_GAP_MS || (slots[i + 1] ?? Infinity) - planned >= LATE_GAP_MS));
+}
+
+/**
  * Keys of the departures whose bus has already driven past the boarding stop,
  * early or late. TTC shows vehicles, not trips: when a bus was at the stop is
  * read back from where it is now, and it takes the departure nearest to that.
