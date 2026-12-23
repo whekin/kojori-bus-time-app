@@ -19,13 +19,14 @@ import { TripOverMap } from "@/components/trip-over-map";
 import { TtcStatusButton } from "@/components/ttc-status-button";
 import { alpha, type AppColors } from "@/constants/theme";
 import { useAppColors } from "@/hooks/use-app-colors";
+import { useTripStart } from "@/hooks/use-far-end";
 import { useI18n } from "@/hooks/use-i18n";
 import { useBottomTabInset, useMapBeside } from "@/hooks/use-layout";
 import { useMapFocus } from "@/hooks/use-map-focus";
 import { useStopBoard } from "@/hooks/use-stop-board";
 import { useTransitCopy } from "@/transit/copy";
 import { useFavorites } from "@/transit/favorites";
-import { tripStops, type Favorite } from "@/transit/model";
+import { tripStopId, tripStops, type Favorite } from "@/transit/model";
 import { useTripUi } from "@/transit/trip-ui";
 import { tripAccent } from "@/transit/ui";
 import { createThemedStyles } from "@/utils/themed-styles";
@@ -148,6 +149,7 @@ export default function HomeScreen({
   const insets = useSafeAreaInsets();
   const mapBeside = useMapBeside();
   const { state, selected, select, setStop } = useFavorites();
+  const fromStart = useTripStart();
   const { focus, clearFocus } = useMapFocus();
   const { widgetFavoriteId, widgetMode, widgetStopId } = useGlobalSearchParams<{
     widgetFavoriteId?: string;
@@ -171,13 +173,15 @@ export default function HomeScreen({
           : params.mode === "tbilisi"
             ? "legacy:toTbilisi"
             : undefined);
-      if (!id || !state.favorites.some((f) => f.id === id)) return;
-      const key = `${id}:${params.stopId ?? ""}`;
+      const trip = state.favorites.find((f) => f.id === id);
+      if (!trip) return;
+      const key = `${trip.id}:${params.stopId ?? ""}`;
       if (!repeatedTap && handledWidgetLink.current === key) return;
       handledWidgetLink.current = key;
-      select(id);
+      select(trip.id);
       clearFocus();
-      if (params.stopId) setStop(id, params.stopId);
+      // At the stop the widget shows, see WidgetSync.
+      setStop(trip.id, params.stopId ?? tripStopId(fromStart(trip)));
     },
   );
 

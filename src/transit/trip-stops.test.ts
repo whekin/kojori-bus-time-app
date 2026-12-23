@@ -3,9 +3,10 @@ import { expect, test } from 'bun:test';
 
 import { BAKED_STOPS } from '@/assets/ttc-baked';
 import type { StopInfo } from '@/services/ttc';
-import type { Boarding, Favorite } from './model';
+import { nearbyFavorite, tripStopId, type Boarding, type Favorite } from './model';
+import { tripTowards } from './start-hints';
 
-import { farEndStopId, stopLine, tripFrom } from './trip-stops';
+import { stopLine, tripFrom, tripFromStart } from './trip-stops';
 
 const stop = (id: string, lat: number | undefined = 41.7): StopInfo => ({ id, label: id, lat, lon: 44.8 });
 const boarding = (route: string, at: StopInfo): Boarding => ({
@@ -40,13 +41,26 @@ test('boards a trip at any stop its routes call at, without changing the trip', 
 const savedAt = (...stops: StopInfo[]) =>
   ({ id: 'trip', title: '', boardings: stops.map(at => boarding('1', at)), stopId: stops.at(-1)!.id }) as Favorite;
 
+/** Where a trip is boarded when it opens at its start. Its way back has lines nobody knows. */
+const startStopId = (trip: Favorite, back: Favorite | undefined, lines: (StopInfo[] | undefined)[]) =>
+  tripStopId(tripFromStart(trip, back, of => (of === trip ? lines : [])));
+
+const line = (key: keyof typeof BAKED_STOPS): StopInfo[] =>
+  BAKED_STOPS[key].map(({ stop: { id, name, lat, lon } }) => ({ id, label: name, lat, lon }));
+const toKojori = [line('380_toKojori'), line('316_toKojori')];
+const toTbilisi = [line('380_toTbilisi'), line('316_toTbilisi')];
+const kojori = (lines: StopInfo[][]) => lines.flat().filter(({ label }) => label.startsWith('Kojori'));
+const city = (lines: StopInfo[][]) => lines.flat().filter(({ lat }) => lat! > 41.685);
+const bridge: StopInfo = { id: '1:2994', label: 'Elene Akhvlediani Street', lat: 41.697618, lon: 44.809107 };
+const center = kojori(toTbilisi).find(({ id }) => id === '1:3078')!;
+
 test('turns a trip around at the far end of the way back', () => {
   // Stops along 13 km, 3.3 km for each step, and the way back past the same places.
   const at = (name: string, step: number) => stop(name, 41.7 + step * 0.03);
   const [home, work] = [at('home', 0), at('work', 4)];
   const back = [4, 3, 1.2, 0.9, 0.6, 0].map(step => at(`back${step}`, step));
   const [byWork, , onTheWay, nearHome, nextDoor, byHome] = back;
-  const turned = (there: StopInfo, ...saved: StopInfo[]) => farEndStopId(savedAt(...saved), savedAt(there), [back]);
+  const turned = (there: StopInfo, ...saved: StopInfo[]) => startStopId(savedAt(...saved), savedAt(there), [back]);
 
   expect(turned(home, byWork, byHome)).toBe(byWork.id);
   expect(turned(home, byWork, nearHome)).toBe(byWork.id);
@@ -59,24 +73,19 @@ test('turns a trip around at the far end of the way back', () => {
   // Two stops of one place are no ends of a trip.
   expect(turned(home, nextDoor, byHome)).toBe(byHome.id);
   // Nobody has said yet how the bus goes.
-  expect(farEndStopId(savedAt(byWork, byHome), savedAt(home), [undefined])).toBe(byHome.id);
+  expect(startStopId(savedAt(byWork, byHome), savedAt(home), [undefined])).toBe(byHome.id);
+  // A trip without a way back ends where its bus does.
+  expect(startStopId(savedAt(byWork, byHome), undefined, [back])).toBe(byWork.id);
+  // Two buses that go round the other way each end at the other's start: that says nothing.
+  expect(startStopId(savedAt(byWork, byHome), undefined, [back, [...back].reverse()])).toBe(byHome.id);
 });
 
 test('turns around between Kojori and Tbilisi, whichever stops were looked up', () => {
-  const line = (key: keyof typeof BAKED_STOPS): StopInfo[] =>
-    BAKED_STOPS[key].map(({ stop: { id, name, lat, lon } }) => ({ id, label: name, lat, lon }));
-  const toKojori = [line('380_toKojori'), line('316_toKojori')];
-  const toTbilisi = [line('380_toTbilisi'), line('316_toTbilisi')];
-  const kojori = (lines: StopInfo[][]) => lines.flat().filter(({ label }) => label.startsWith('Kojori'));
-  const city = (lines: StopInfo[][]) => lines.flat().filter(({ lat }) => lat! > 41.685);
-  const bridge: StopInfo = { id: '1:2994', label: 'Elene Akhvlediani Street', lat: 41.697618, lon: 44.809107 };
-  const center = kojori(toTbilisi).find(({ id }) => id === '1:3078')!;
-
   let checked = 0;
   const wrong: string[] = [];
   function check(back: Favorite, trip: Favorite, lines: StopInfo[][], expected: StopInfo) {
     checked += 1;
-    if (farEndStopId(back, trip, lines) !== expected.id) wrong.push(`${trip.stopId}, back at ${back.stopId}`);
+    if (startStopId(back, trip, lines) !== expected.id) wrong.push(`${trip.stopId}, back at ${back.stopId}`);
   }
   for (const there of kojori(toTbilisi)) {
     for (const looked of kojori(toKojori)) check(savedAt(bridge, looked), savedAt(there), toKojori, bridge);
@@ -92,4 +101,30 @@ test('turns around between Kojori and Tbilisi, whichever stops were looked up', 
   }
   expect(wrong).toEqual([]);
   expect(checked).toBeGreaterThan(2_000);
+});
+
+test('knows by the place of the rider which way they go and where they board, whichever stops were looked up', () => {
+  const NOW = 1_800_000_000_000;
+  let checked = 0;
+  const wrong: string[] = [];
+  for (const looked of kojori(toKojori)) {
+    for (const lookedBack of city(toTbilisi)) {
+      const there = { ...savedAt(bridge, looked), id: 'there' };
+      const back = { ...savedAt(center, lookedBack), id: 'back' };
+      const stopsOf = ({ id }: Favorite) => (id === 'there' ? toKojori : toTbilisi);
+      const starts = [tripFromStart(there, back, stopsOf), tripFromStart(back, there, stopsOf)];
+      for (const [rider, id, stopId] of [[center, 'back', center.id], [bridge, 'there', bridge.id]] as const) {
+        checked += 1;
+        const [latitude, longitude] = [rider.lat!, rider.lon!];
+        const towards = tripTowards(starts, { latitude, longitude, accuracy: 30, timestamp: NOW }, NOW);
+        const nearby = nearbyFavorite(starts, latitude, longitude);
+        const opened = nearby.status === 'available' ? nearby.favorite : null;
+        for (const trip of [towards, opened]) {
+          if (trip?.id !== id || tripStopId(trip) !== stopId) wrong.push(`${looked.id}, ${lookedBack.id}: ${trip?.id}`);
+        }
+      }
+    }
+  }
+  expect(wrong).toEqual([]);
+  expect(checked).toBeGreaterThan(500);
 });

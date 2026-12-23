@@ -3,6 +3,7 @@ import { useQueryClient } from "@tanstack/react-query";
 import { AppState, Platform } from "react-native";
 
 import { HILLSIDE } from "@/constants/theme";
+import { useTripStart } from "@/hooks/use-far-end";
 import { useI18n } from "@/hooks/use-i18n";
 import { useSettings } from "@/hooks/use-settings";
 import { SCENE_INK, sceneLookFor } from "@/scene/scene-look";
@@ -19,6 +20,7 @@ export function WidgetSync() {
   const { resolvedLanguage } = useI18n();
   const { settings: { stopNames } } = useSettings();
   const client = useQueryClient();
+  const fromStart = useTripStart();
   const queue = useRef(Promise.resolve());
   const publish = useEffectEvent(async () => {
     if (!KojoriWidget) return;
@@ -41,9 +43,10 @@ export function WidgetSync() {
         fills: SCENE_INK[sceneLookFor(mode)].tags,
       };
     };
-    // Widgets follow the stop the rider currently boards at for each trip.
+    // Widgets follow the stop the rider currently boards at for each trip, but their switch, like the one in the app,
+    // goes between the ends of a trip.
     const snapshot = buildFavoritesWidget(
-      state.favorites.map((f) => ({ ...f, boardings: activeBoardings(f) })),
+      state.favorites.map((f) => ({ ...f, boardings: activeBoardings(fromStart(f)) })),
       schedules,
       resolvedLanguage,
       { dark: colors("dark"), light: colors("light") },
@@ -76,17 +79,12 @@ export function WidgetSync() {
     };
     sync();
     const unsubscribe = client.getQueryCache().subscribe((event) => {
+      const [scope, kind] = event.query.queryKey;
       if (
-        event.type === "updated" &&
-        event.action.type === "success" &&
-        event.query.queryKey[0] === "transit" &&
-        event.query.queryKey[1] === "schedule"
-      )
-        sync();
-      if (
-        event.type === "removed" &&
-        event.query.queryKey[0] === "transit" &&
-        event.query.queryKey[1] === "schedule"
+        scope === "transit" &&
+        (kind === "schedule" || kind === "stops") &&
+        (event.type === "removed" ||
+          (event.type === "updated" && event.action.type === "success"))
       )
         sync();
     });

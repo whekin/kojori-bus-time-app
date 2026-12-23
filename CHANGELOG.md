@@ -61,6 +61,8 @@
 - On Android, the opened list of buses scrolls to the last departure, a pull down from its top lowers the sheet, and the map behind it no longer moves along.
 - On Android, the app no longer crashes when you swipe to another tab from the map.
 - Turning a trip around always takes you to its other end: from Kojori you see the buses leaving Tbilisi, even if the last stop you picked for that trip was in Kojori.
+- The start screen and "Open the nearest trip" know which way you are going even if you once picked a stop at the other end of a trip: in Kojori they offer Tbilisi, and in Tbilisi the trip to Kojori leaves from your stop in Tbilisi.
+- Android and iPhone widgets keep to the same rule: the trip to Kojori shows the buses from your stop in Tbilisi and the way back those from Kojori. Tapping an Android widget opens the app at the stop the widget shows.
 - Without a connection, the Timetable of a trip whose times were never loaded says so and offers to try again, instead of claiming there are no departures that day.
 - "Open the nearest trip" no longer says it cannot find you when you are half-way between Kojori and Tbilisi or away from both, and indoors it goes by where the phone was a few minutes ago. Your last place is no longer kept in the app's storage.
 - Android widgets: the trip's switch wears the trip's colour, the same as its card in the app, instead of always the first colour, the widget picker preview shows the new colours, and the text changes with the phone's day or night theme at once instead of a minute later.

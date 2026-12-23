@@ -70,28 +70,35 @@ function metersApart(a: StopInfo | undefined, b: StopInfo | undefined) {
   return distanceMeters({ latitude: a.lat, longitude: a.lon }, { latitude: b.lat, longitude: b.lon });
 }
 
-/**
- * Where to board `back` when the rider turns `trip` around: at its far end. The stop boarded at last stays, unless it
- * is by the place `trip` starts from, or by the end of `back`. One may be picked there to see when a bus comes by, but
- * nobody rides back from it. `patternStops` follows `tripPatterns(back)` order. The only saved stop always stays.
- */
-export function farEndStopId(back: Favorite, trip: Favorite, patternStops: readonly (StopInfo[] | undefined)[]) {
-  const saved = tripStops(back);
-  const start = tripStops(trip).find(({ id }) => id === tripStopId(trip));
+/** The lines of a trip in `tripPatterns` order, each undefined until somebody knows it. */
+type StopsOf = (trip: Favorite) => readonly (StopInfo[] | undefined)[];
+
+/** `trip` without the stops by its end: where its bus ends, or where its way `back` is boarded. The only one stays. */
+function withoutItsEnd(trip: Favorite, back: Favorite | undefined, stopsOf: StopsOf): Favorite {
+  const saved = tripStops(trip);
+  const backAt = back && tripStops(back).find(({ id }) => id === tripStopId(back));
   const placeOn = (line: StopInfo[], { id }: StopInfo) =>
     line.findIndex(stop => resolveTtcLookupStopId(stop.id) === resolveTtcLookupStopId(id));
-  const atNearEnd = (stop: StopInfo) => patternStops.some((line = []) => {
+  const atItsEnd = (stop: StopInfo) => stopsOf(trip).some((line = []) => {
     const place = placeOn(line, stop);
     return saved.some(other => {
       const earlier = placeOn(line, other);
       const ride = metersApart(line[earlier], line[place]);
       // In the last quarter of the way from the other stop.
       return earlier < place && ride >= ONE_PLACE_METERS &&
-        [start, line.at(-1)].some(end => metersApart(line[place], end) < ride / 3);
+        [backAt, line.at(-1)].some(end => metersApart(line[place], end) < ride / 3);
     });
   });
-  const boarded = saved.filter(({ id }) => id === tripStopId(back));
-  return [...boarded, ...saved].find(stop => !atNearEnd(stop))?.id ?? tripStopId(back);
+  const boardings = trip.boardings.filter(({ stop }) => !atItsEnd(stop));
+  return boardings.length ? { ...trip, boardings } : trip;
+}
+
+/**
+ * `trip` with only the stops one starts from. One by its other end may be saved to see when a bus comes by, but nobody
+ * rides on from it.
+ */
+export function tripFromStart(trip: Favorite, back: Favorite | undefined, stopsOf: StopsOf) {
+  return withoutItsEnd(trip, back && withoutItsEnd(back, trip, stopsOf), stopsOf);
 }
 
 export function tripHasStop(trip: Favorite, stopId: string) {

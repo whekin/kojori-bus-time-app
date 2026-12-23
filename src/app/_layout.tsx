@@ -23,11 +23,12 @@ import { UnderCover } from '@/components/under-cover';
 import { UsageReporter } from '@/components/usage-reporter';
 import { WidgetSync } from '@/components/widget-sync';
 import { AppColorsProvider, useAppColors, useResolvedAppThemeMode } from '@/hooks/use-app-colors';
+import { useTripStart } from '@/hooks/use-far-end';
 import { useHistoryStep } from '@/hooks/use-history-step';
 import { useLocation } from '@/hooks/use-location';
 import { SettingsProvider, useSettings } from '@/hooks/use-settings';
 import { FavoritesProvider, useFavorites } from '@/transit/favorites';
-import { nearbyFavorite } from '@/transit/model';
+import { nearbyFavorite, tripStopId } from '@/transit/model';
 import { TripUiContext, type TripEditorHandle, type TripEditorOptions } from '@/transit/trip-ui';
 
 SplashScreen.preventAutoHideAsync();
@@ -47,7 +48,8 @@ const SMART_TRIP_GRACE_MS = 1800;
 function AppReady() {
   useAutoRotation();
   const { isLoaded: settingsLoaded, settings } = useSettings();
-  const { isLoaded: tripsLoaded, state, select } = useFavorites();
+  const { isLoaded: tripsLoaded, state, select, setStop } = useFavorites();
+  const fromStart = useTripStart();
   // Native bundles the icon font; the web downloads it, and drawing before it
   // lands shows empty boxes where every icon goes.
   const [iconsLoaded, iconsError] = useFonts(Platform.OS === 'web' ? MaterialCommunityIcons.font : {});
@@ -96,15 +98,16 @@ function AppReady() {
   useEffect(() => {
     if (!waitingForSmart || !resolvedLocation) return;
     const nearby = nearbyFavorite(
-      state.favorites,
+      state.favorites.map(trip => fromStart(trip)),
       resolvedLocation.latitude,
       resolvedLocation.longitude,
     );
     if (nearby.status !== 'available') return;
+    setStop(nearby.favorite.id, tripStopId(nearby.favorite));
     select(nearby.favorite.id);
     setDismissedStart(true);
     setWaitingForSmart(false);
-  }, [resolvedLocation, select, state.favorites, waitingForSmart]);
+  }, [fromStart, resolvedLocation, select, setStop, state.favorites, waitingForSmart]);
 
   useEffect(() => {
     if (isLoaded && !waitingForSmart) {

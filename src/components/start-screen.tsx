@@ -19,7 +19,7 @@ import { BrandMark } from '@/components/brand-mark';
 import { TtcStatusButton } from '@/components/ttc-status-button';
 import { alpha, Fonts, MaxContentWidth, type AppColors } from '@/constants/theme';
 import { useAppColors } from '@/hooks/use-app-colors';
-import { useFarEnd } from '@/hooks/use-far-end';
+import { useFarEnd, useTripStart } from '@/hooks/use-far-end';
 import { useI18n } from '@/hooks/use-i18n';
 import { capitalize } from '@/i18n/capitalize';
 import { useReducedMotion } from '@/hooks/use-reduced-motion';
@@ -262,6 +262,7 @@ function TripCard({
   const stopNames = useStopNames();
   const tripTitle = useFavoriteTitle();
   const boardAtFarEnd = useFarEnd();
+  const fromStart = useTripStart();
   const storageKey = '@trip_card_direction:' + trips.map(trip => trip.id).sort().join('|');
   /** Undefined until it is read. */
   const [turned, setTurned] = useState(() => turnedByHand.get(storageKey));
@@ -276,9 +277,11 @@ function TripCard({
   }, [storageKey]);
   // First what the rider has just said, then where they are, then what they said long ago.
   const said = turned && (hint?.at ?? now) - turned.at < TURNED_BY_HAND_MS ? turned.id : null;
-  const towards = hint && turned !== undefined ? tripTowards(trips, hint.place, hint.at) : null;
-  const chosen = said ?? towards?.id ?? turned?.id;
-  const trip = trips.find(item => item.id === chosen) ?? trips[0];
+  const towards = !said && hint && turned !== undefined
+    ? tripTowards(trips.map((item, i) => fromStart(item, trips[1 - i])), hint.place, hint.at) : null;
+  const chosen = trips.find(item => item.id === (said ?? towards?.id ?? turned?.id)) ?? trips[0];
+  // A rider at the start of the trip boards there, whichever stop they looked at last.
+  const trip = towards ? { ...chosen, stopId: tripStopId(towards) } : chosen;
   const other = trips.find(item => item.id !== trip.id);
   const near = nearest && hint != null && boardsNear(trip, hint.place, hint.at);
   const inScene = tripInScene(trip);
@@ -397,7 +400,7 @@ export function StartScreen({ onDone }: { onDone: () => void }) {
   const colors = useAppColors();
   const styles = useStyles();
   const insets = useSafeAreaInsets();
-  const { state, select } = useFavorites();
+  const { state, select, setStop } = useFavorites();
   const { openEditor } = useTripUi();
   const { t } = useI18n();
   const copy = useTransitCopy();
@@ -436,6 +439,9 @@ export function StartScreen({ onDone }: { onDone: () => void }) {
   function handlePick(trip: Favorite) {
     if (pickedRef.current) return;
     pickedRef.current = true;
+    // It opens at the stop the card shows.
+    const saved = state.favorites.find(({ id }) => id === trip.id);
+    if (saved && tripStopId(saved) !== tripStopId(trip)) setStop(trip.id, tripStopId(trip));
     select(trip.id);
     onDone();
   }
