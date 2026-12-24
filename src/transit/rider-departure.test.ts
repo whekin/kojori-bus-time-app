@@ -2,7 +2,7 @@
 import { describe, expect, it } from "bun:test";
 import { boardingKey, type ApproachingVehicle, type Boarding } from "./model";
 import type { EstimatedDeparture } from "./our-times";
-import { canCompare, clockLabel, isApproximate, minutesLeft, nextBusStatus, ROAD_STOPS, riderDeparture, roadPosition } from "./rider-departure";
+import { canCompare, clockLabel, isApproximate, minutesLeft, nextBusStatus, ROAD_STOPS, riderDeparture, roadPosition, waitUntil } from "./rider-departure";
 
 const boarding: Boarding = {
   route: { id: "1:R97505", shortName: "380", longName: "", mode: "BUS" },
@@ -62,10 +62,23 @@ describe("riderDeparture", () => {
     expect(canCompare(riderDeparture(dep(12, { typical: { at: NOW, from: NOW, to: NOW, samples: 9 } }), NOW).sources)).toBe(true);
   });
 
-  it("shows a wide window as a range of clock times", () => {
-    const wide = riderDeparture(dep(10, { window: { from: NOW + 12 * MIN, to: NOW + 16 * MIN } }), NOW);
+  it("tells a wide forecast as a range", () => {
+    const wide = riderDeparture(live(10, 14, { basis: "ours_live", window: { from: NOW + 12 * MIN, to: NOW + 16 * MIN } }), NOW);
     expect(clockLabel(wide)).toBe("10:12–10:16");
     expect(minutesLeft(wide)).toEqual({ from: 12, to: 16 });
+    expect(waitUntil(wide)).toBeNull();
+  });
+
+  it("tells a usual time by its start, and by its end once it has begun", () => {
+    const usual = (from: number, to: number) =>
+      riderDeparture(dep(to, { basis: "typical", window: { from: NOW + from * MIN, to: NOW + to * MIN } }), NOW);
+    expect(clockLabel(usual(12, 19))).toBe("10:12");
+    expect(minutesLeft(usual(12, 19))).toEqual({ from: 12, to: null });
+    expect(waitUntil(usual(12, 19))).toBeNull();
+    expect(minutesLeft(usual(-3, 4))).toBeNull();
+    expect(waitUntil(usual(-3, 4))).toBe("10:04");
+    // A single planned minute has no end to name.
+    expect(waitUntil(riderDeparture(dep(0.5), NOW))).toBeNull();
   });
 });
 

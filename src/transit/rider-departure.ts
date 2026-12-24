@@ -105,21 +105,31 @@ export function canCompare({ ourLive, typical }: TimeSources) {
   return ourLive != null || typical != null;
 }
 
-/** Clock times always show the window start, so a narrow window never reads later than it opens. */
-export function clockLabel(dep: Pick<RiderDeparture, "fromTime" | "toTime">) {
-  return dep.toTime ? `${dep.fromTime}–${dep.toTime}` : dep.fromTime;
+/** Only a forecast for a bus somebody sees is told as a range; a usual time is told by its start. */
+function isForecastRange(dep: Pick<RiderDeparture, "live" | "toTime">) {
+  return dep.live && dep.toTime != null;
+}
+
+/** Clock times always show the window start: that is when to be at the stop. */
+export function clockLabel(dep: Pick<RiderDeparture, "live" | "fromTime" | "toTime">) {
+  return isForecastRange(dep) ? `${dep.fromTime}–${dep.toTime}` : dep.fromTime;
+}
+
+/** Once a usual time has begun, its start says nothing any more: this is how long the bus is worth waiting for. */
+export function waitUntil(dep: Pick<RiderDeparture, "live" | "phase" | "minsUntil" | "toTime">) {
+  return !dep.live && dep.phase !== "overdue" && dep.minsUntil < 1 ? dep.toTime : null;
 }
 
 /**
  * How long is left, or null when the bus can come any minute. Counted from the
  * window start, so a bus that may come early is never shown as further away
- * than it is. `to` is set while the window is wide enough to matter.
+ * than it is. `to` is set while a forecast is wide enough to matter.
  */
 export function minutesLeft(
-  dep: Pick<RiderDeparture, "phase" | "minsUntil" | "minsUntilEnd" | "toTime">,
+  dep: Pick<RiderDeparture, "live" | "phase" | "minsUntil" | "minsUntilEnd" | "toTime">,
 ): { from: number; to: number | null } | null {
   if (dep.phase !== "upcoming" || dep.minsUntil < 1) return null;
-  const wide = dep.toTime != null && dep.minsUntilEnd - dep.minsUntil >= 2 && dep.minsUntilEnd < 60;
+  const wide = isForecastRange(dep) && dep.minsUntilEnd - dep.minsUntil >= 2 && dep.minsUntilEnd < 60;
   return { from: dep.minsUntil, to: wide ? dep.minsUntilEnd : null };
 }
 

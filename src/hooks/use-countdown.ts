@@ -1,7 +1,7 @@
 import { useI18n } from '@/hooks/use-i18n';
 import { minutesLeft, type RiderDeparture } from '@/transit/rider-departure';
 
-type Left = Pick<RiderDeparture, 'phase' | 'minsUntil' | 'minsUntilEnd' | 'toTime'>;
+type Left = Pick<RiderDeparture, 'live' | 'phase' | 'minsUntil' | 'minsUntilEnd' | 'toTime'>;
 
 /** How long until a bus, in words. "Any minute" once it can come at any moment, a range while that is unsure. */
 export function useCountdown() {

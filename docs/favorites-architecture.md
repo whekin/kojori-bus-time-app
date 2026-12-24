@@ -79,6 +79,7 @@ Swift calendar tests also cover arbitrary routes, legacy widget identifiers, Tbi
 `assets/typical-baked.ts` holds how far from TTC's timetable the buses of 380 and 316 usually come, per stop, departure and kind of day. It was learned once from passages seen between 24 November and 23 December 2026 and needs no server. Eight buses in ten came inside each window. In weeks the model had not seen, a rider at the stop from the window's start missed 7–11% of buses; one who went by the timetable missed 41–90%.
 
 - `bakedTypical` (`src/transit/typical.ts`) reads it; a live estimate always wins, and a departure TTC has moved no longer finds its slot and keeps the official time. First stops are left out: buses leave there by the timetable.
+- Screens name one time, the window's start (`clockLabel`): in about 60% of departures the window ends at the timetable's time, which stands beside it anyway. Once the window opens, the next bus card and the timetable name its end instead (`waitUntil`). Only forecasts for a bus somebody sees are told as a range.
 - `passedDepartures` weighs a bus that has driven by against the usual time.
 - Widgets get plain times already moved to the window's start (`usualPeriods` in `src/transit/widget.ts`).
 - To regenerate: `bun scripts/export-typical.ts <history dir> <app repo>` in gzaap-backend.

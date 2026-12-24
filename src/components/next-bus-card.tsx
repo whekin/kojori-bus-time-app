@@ -15,16 +15,16 @@ import { useI18n } from '@/hooks/use-i18n';
 import { capitalize } from '@/i18n/capitalize';
 import { KOJORI_TIMETABLE_START, tripStopId, type ApproachingVehicle, type Favorite } from '@/transit/model';
 import type { PassedEarlyCard } from '@/transit/passed-early';
-import { canCompare, clockLabel, isApproximate, nextBusStatus, type RiderDeparture } from '@/transit/rider-departure';
+import { canCompare, clockLabel, isApproximate, nextBusStatus, waitUntil, type RiderDeparture } from '@/transit/rider-departure';
 import { RetryButton } from '@/components/retry-button';
 import { RouteTag } from '@/transit/ui';
 import { createThemedStyles } from '@/utils/themed-styles';
 
-/** Longer figures get smaller type, so a range of minutes or of times still fits beside its proof. */
+/** Longer figures get smaller type, so a range of minutes or a clock time still fits beside its proof. */
 function figureSize(parts: readonly (readonly [figure: string, unit: string])[]) {
   if (parts.length > 1) return 38;
   const { length } = parts[0]![0];
-  return length <= 3 ? 60 : parts[0]![1] ? 38 : length <= 5 ? 50 : 28;
+  return length <= 3 ? 60 : parts[0]![1] ? 38 : 50;
 }
 
 export type NextBusCardProps = {
@@ -49,6 +49,7 @@ export type NextBusCardProps = {
 /**
  * The next bus. A bus somebody sees is counted down in large type with the clock beside
  * it; one that is only planned shows the clock in large type, with the time left beside it.
+ * Once a usual time has begun, the card says until when to wait instead.
  */
 export function NextBusCard({ dep, trip, isLoading, news, approach, passed, start, unseen, onRetry, onAnswer }: NextBusCardProps) {
   const colors = useAppColors();
@@ -93,35 +94,46 @@ export function NextBusCard({ dep, trip, isLoading, news, approach, passed, star
   }[status.kind]());
 
   const clock = clockLabel(dep);
-  const parts = dep.live ? countdownParts(dep) : [[clock, ''] as const];
+  const until = waitUntil(dep);
+  const parts = dep.live ? countdownParts(dep) : until ? null : [[clock, ''] as const];
   const size = parts ? figureSize(parts) : 0;
   const anyMinute = capitalize(t('homeDueNow'));
   const left = shortCountdown(dep);
-  const proof = dep.live ? clock : isApproximate(dep, start != null) ? t('homeApproxIn', { countdown: left }) : capitalize(left);
+  const proof = dep.live
+    ? clock
+    : until
+      ? t('homeUntil', { time: until })
+      : isApproximate(dep, start != null)
+        ? t('homeApproxIn', { countdown: left })
+        : capitalize(dep.basis === 'typical' && dep.minsUntil >= 1 && dep.minsUntil < 60 ? t('timePlusMinutes', { minutes: dep.minsUntil }) : left);
   const planned = dep.driftMinutes ? dep.scheduledTime : null;
-  const offTimetable = dep.basis === 'timetable'
+  const offTimetable = dep.basis === 'timetable' || until
     ? null
     : !dep.scheduledTime
       ? t('homeSourceNotListed')
       : dep.altScheduledTime
         ? t('homeScheduledEither', { first: dep.scheduledTime, second: dep.altScheduledTime })
         : drift(dep.driftMinutes) ?? t('homeScheduledTime', { time: dep.scheduledTime });
-  const comparable = offTimetable != null && canCompare(dep.sources);
+  const comparable = (offTimetable != null || until != null) && canCompare(dep.sources);
   const nextStop = vehicle && vehicle.stopsAway > 0
     ? t('homeHeadingTo', { stop: localizedStopName(vehicle.nextStop.id, vehicle.nextStop.name) })
     : null;
 
-  const spokenProof = [dep.live ? clock : spokenCountdown(dep), offTimetable].filter(Boolean).join('. ');
+  const spokenProof = [dep.live ? clock : until ? proof : spokenCountdown(dep), offTimetable].filter(Boolean).join('. ');
+  const chevron = comparable
+    ? <MaterialCommunityIcons name={compareOpen ? 'chevron-up' : 'chevron-down'} size={16} color={colors.textDim} style={styles.chevron} />
+    : null;
   const beside = (
     <>
       <View style={styles.proofRow}>
         {planned ? <PlannedTime time={planned} /> : null}
-        <Text style={[styles.proof, proof.length > 9 && styles.proofLong]} numberOfLines={2} maxFontSizeMultiplier={1.4}>{proof}</Text>
+        <Text style={[styles.proof, proof.length > 12 && styles.proofLong]} numberOfLines={2} maxFontSizeMultiplier={1.4}>{proof}</Text>
+        {offTimetable ? null : chevron}
       </View>
       {offTimetable ? (
         <View style={styles.offRow}>
           <Text style={styles.off} numberOfLines={2} maxFontSizeMultiplier={1.4}>{offTimetable}</Text>
-          {comparable ? <MaterialCommunityIcons name={compareOpen ? 'chevron-up' : 'chevron-down'} size={16} color={colors.textDim} style={styles.chevron} /> : null}
+          {chevron}
         </View>
       ) : null}
     </>
@@ -145,7 +157,7 @@ export function NextBusCard({ dep, trip, isLoading, news, approach, passed, star
 
         <View style={[styles.answer, stacked && styles.stacked]}>
           <Text
-            accessibilityLabel={dep.live ? spokenCountdown(dep) : clock}
+            accessibilityLabel={dep.live || until ? spokenCountdown(dep) : clock}
             style={parts
               ? [styles.figure, { fontSize: size, lineHeight: Math.round(size * 1.16) }]
               // A long Georgian word would break in the middle at the usual size.
@@ -214,7 +226,7 @@ const getStyles = createThemedStyles((C: AppColors) => StyleSheet.create({
   anyMinute: { flexShrink: 1, maxWidth: '50%', color: C.text, fontFamily: TripFonts.clock, fontSize: 27, lineHeight: 36, letterSpacing: -0.5 },
   longWord: { fontSize: 23, lineHeight: 31 },
   wholeRow: { maxWidth: '100%' },
-  beside: { flexShrink: 1, maxWidth: 150, marginLeft: 'auto', alignItems: 'flex-end' },
+  beside: { flexShrink: 1, maxWidth: 164, marginLeft: 'auto', alignItems: 'flex-end' },
   proof: { flexShrink: 1, color: C.text, fontSize: 20, lineHeight: 26, fontWeight: '700', textAlign: 'right', fontVariant: ['tabular-nums'] },
   proofLong: { fontSize: 16, lineHeight: 21 },
   proofRow: { flexDirection: 'row', alignItems: 'center', gap: 8 },

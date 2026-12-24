@@ -49,7 +49,7 @@ import {
   tripStopId,
   tripStops,
 } from "@/transit/model";
-import { riderDeparture } from "@/transit/rider-departure";
+import { riderDeparture, waitUntil } from "@/transit/rider-departure";
 import { RouteTag, routeColor, tripAccent } from "@/transit/ui";
 import { SCENE_INK } from "@/scene/scene-look";
 import { useSceneLook } from "@/scene/use-scene-look";
@@ -61,8 +61,8 @@ import { createThemedStyles } from "@/utils/themed-styles";
 /** The picture of the boarding stop under the trip's header, below the safe area. */
 const STILL_HEIGHT = 176;
 const SIDE = 22;
-/** Where the minutes start. */
-const HOUR_WIDTH = 44;
+/** The band the hours stand on. */
+const HOUR_WIDTH = 50;
 /** Buses run early by up to this much, see passedDepartures. */
 const EARLIEST_MS = 10 * 60_000;
 /** How far the sheet under the picture climbs over it, so its corners can be round. */
@@ -113,15 +113,19 @@ function Minutes({
     <View
       accessible
       accessibilityLabel={accessibilityLabel}
-      style={[styles.minutes, showRoute && styles.minutesWide, next && { backgroundColor: color }, past && styles.past]}
+      style={[styles.minutes, next && { backgroundColor: color }, past && styles.past]}
     >
       <Text style={[styles.minutesText, next && { color: colors.bg }]} maxFontSizeMultiplier={1.4}>
+        {/* The colon tells minutes from every other number here. */}
+        <Text style={!next && styles.colon}>:</Text>
         {String(row.minsFromMidnight % 60).padStart(2, "0")}
       </Text>
       {showRoute ? (
-        <Text style={[styles.minutesRoute, { color: next ? colors.bg : color }]} numberOfLines={1} maxFontSizeMultiplier={1.3}>
-          {row.boarding.route.shortName}
-        </Text>
+        <View style={[styles.minutesRoute, !next && { backgroundColor: color }]}>
+          <Text style={styles.minutesRouteText} numberOfLines={1} maxFontSizeMultiplier={1.3}>
+            {row.boarding.route.shortName}
+          </Text>
+        </View>
       ) : null}
     </View>
   );
@@ -365,18 +369,21 @@ export default function TimetableScreen({
     nextMinsUntil !== null ? formatRelativeTimeHint(nextMinsUntil, t, formatDuration, formatRelativeDuration) : null;
   const nextTime = nextBus?.fromTime ?? (nextRow ? transitTime(nextRow.epochMs) : null);
   const planned = nextBus?.scheduledTime;
-  const note = nextTime
-    ? over
-      ? t("timetableTomorrowFrom", { time: nextTime })
-      : [
-          planned && planned !== nextTime
-            ? t("timetableNextLive", { time: nextTime, scheduled: planned })
-            : t("timetableNext", { time: nextTime }),
-          nextHint,
-        ].filter(Boolean).join(" · ")
-    : rows.length
-      ? `${transitTime(rows[0].epochMs)} – ${transitTime(rows[rows.length - 1].epochMs)}`
-      : null;
+  const until = nextBus && waitUntil(nextBus);
+  const note = until
+    ? `${capitalize(t("homeDueNow"))}, ${t("homeUntil", { time: until })}`
+    : nextTime
+      ? over
+        ? t("timetableTomorrowFrom", { time: nextTime })
+        : [
+            planned && planned !== nextTime
+              ? t("timetableNextLive", { time: nextTime, scheduled: planned })
+              : t("timetableNext", { time: nextTime }),
+            nextHint,
+          ].filter(Boolean).join(" · ")
+      : rows.length
+        ? `${transitTime(rows[0].epochMs)} – ${transitTime(rows[rows.length - 1].epochMs)}`
+        : null;
   // Today, hours that are entirely behind us fold away so the grid opens on now.
   const earlierHours = date === today ? hours.filter((hour) => hour.data.every(isPast)) : [];
   const earlierCount = earlierHours.reduce((sum, hour) => sum + hour.data.length, 0);
@@ -500,18 +507,20 @@ export default function TimetableScreen({
 
         {visibleHours.length ? (
           <View style={styles.grid}>
-            {visibleHours.map((hour) => {
+            {visibleHours.map((hour, index) => {
               const gone = date === today && hour.data.every(isPast);
               return (
-                <View key={hour.hour} style={styles.hourRow}>
-                  <Text
-                    style={[styles.hourText, gone && styles.past]}
-                    maxFontSizeMultiplier={1.3}
-                    accessibilityElementsHidden
-                    importantForAccessibility="no"
-                  >
-                    {String(hour.hour).padStart(2, "0")}
-                  </Text>
+                <View key={hour.hour} style={[styles.hourRow, index > 0 && styles.hourRuled]}>
+                  <View style={styles.hour}>
+                    <Text
+                      style={[styles.hourText, gone && styles.past]}
+                      maxFontSizeMultiplier={1.3}
+                      accessibilityElementsHidden
+                      importantForAccessibility="no"
+                    >
+                      {String(hour.hour).padStart(2, "0")}
+                    </Text>
+                  </View>
                   <View style={styles.hourMinutes}>
                     {hour.data.map((row) => (
                       <Minutes
@@ -626,35 +635,18 @@ function createStyles(C: AppColors) {
     // Under it the hours stand, and beside them the minutes: so do the icon and the words.
     earlierIcon: { width: HOUR_WIDTH },
     earlierText: { color: C.textDim, fontSize: 15, lineHeight: 20, fontWeight: "600" },
-    grid: { marginTop: 8 },
-    hourRow: {
-      flexDirection: "row",
-      alignItems: "flex-start",
-      paddingVertical: 7,
-      borderTopWidth: StyleSheet.hairlineWidth,
-      borderTopColor: C.borderStrong,
-    },
-    hourText: {
-      width: HOUR_WIDTH,
-      color: C.textDim,
-      fontFamily: TripFonts.clock,
-      fontSize: 20,
-      lineHeight: 34,
-      fontVariant: ["tabular-nums"],
-    },
-    hourMinutes: { flex: 1, flexDirection: "row", flexWrap: "wrap", rowGap: 2, marginLeft: -8 },
-    minutes: {
-      minWidth: 46,
-      minHeight: 34,
-      paddingHorizontal: 8,
-      borderRadius: 17,
-      flexDirection: "row",
-      alignItems: "baseline",
-      gap: 4,
-    },
-    minutesWide: { minWidth: 66 },
-    minutesText: { color: C.text, fontSize: 19, lineHeight: 34, fontWeight: "700", fontVariant: ["tabular-nums"] },
-    minutesRoute: { fontSize: 12, lineHeight: 16, fontWeight: "800" },
+    // A plate like the one at the stop: hours on a band of their own, minutes on paper.
+    grid: { marginTop: 8, borderRadius: 18, overflow: "hidden", borderWidth: 1, borderColor: C.border, backgroundColor: C.surface },
+    hourRow: { flexDirection: "row" },
+    hourRuled: { borderTopWidth: 1, borderTopColor: C.border },
+    hour: { width: HOUR_WIDTH, alignItems: "center", justifyContent: "center", backgroundColor: C.surfaceRaised },
+    hourText: { color: C.text, fontFamily: TripFonts.clock, fontSize: 20, lineHeight: 26, fontVariant: ["tabular-nums"] },
+    hourMinutes: { flex: 1, flexDirection: "row", flexWrap: "wrap", rowGap: 2, paddingVertical: 6, paddingHorizontal: 3 },
+    minutes: { minHeight: 34, paddingHorizontal: 4, borderRadius: 12, flexDirection: "row", alignItems: "center", gap: 3 },
+    minutesText: { color: C.text, fontSize: 18, lineHeight: 24, fontWeight: "700", fontVariant: ["tabular-nums"] },
+    colon: { color: C.textFaint },
+    minutesRoute: { paddingHorizontal: 3, borderRadius: 6 },
+    minutesRouteText: { color: C.bg, fontSize: 11, lineHeight: 15, fontWeight: "800", fontVariant: ["tabular-nums"] },
     past: { opacity: 0.38 },
   });
 }
