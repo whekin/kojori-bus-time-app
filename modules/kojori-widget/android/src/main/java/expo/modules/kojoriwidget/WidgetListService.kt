@@ -44,6 +44,7 @@ class WidgetListFactory(
     val routeId: String? = null,
     val time: String? = null,
     val remainingMins: Int? = null,
+    val until: String? = null,
     val isLastToday: Boolean = false,
   )
   private data class DepartureRow(
@@ -52,6 +53,9 @@ class WidgetListFactory(
     val time: String,
     val remainingMins: Int,
     val departureEpochMs: Long,
+    /** The end of a usual time, or the departure itself. */
+    val untilEpochMs: Long,
+    val until: String?,
     val dayKey: Int,
   )
 
@@ -106,11 +110,13 @@ class WidgetListFactory(
         time = time,
         remainingMins = Math.floorDiv(departureEpochMs - nowMs, 60_000L).toInt(),
         departureEpochMs = departureEpochMs,
+        untilEpochMs = item.optLong("untilEpochMs", departureEpochMs),
+        until = item.optString("until").ifBlank { null },
         dayKey = localDayKey(departureEpochMs),
       )
     }
       .sortedBy { it.departureEpochMs }
-      .filter { it.departureEpochMs >= nowMs && it.departureEpochMs < windowEndMs }
+      .filter { it.untilEpochMs >= nowMs && it.departureEpochMs < windowEndMs }
 
     val lastTodayEpochMs = departures.lastOrNull { it.dayKey == todayKey }?.departureEpochMs
     val tomorrowLabel = localizedString("tomorrow", "Tomorrow")
@@ -136,6 +142,7 @@ class WidgetListFactory(
             routeId = row.routeId,
             time = row.time,
             remainingMins = row.remainingMins,
+            until = row.until,
             isLastToday = row.departureEpochMs == lastTodayEpochMs,
           ),
         )
@@ -175,7 +182,7 @@ class WidgetListFactory(
   private fun featuredDepartureRow(row: WidgetRow): RemoteViews {
     val views = RemoteViews(context.packageName, R.layout.widget_list_featured)
     val bus = row.bus ?: "--"
-    val countdown = featuredCountdownLabel(row.remainingMins)
+    val countdown = featuredCountdownLabel(row.remainingMins, row.until)
 
     views.setTextViewText(R.id.featured_bus, bus)
     WidgetTheme.setRouteTag(context, views, R.id.featured_bus, stateRoot, row.routeId ?: bus)
@@ -205,7 +212,7 @@ class WidgetListFactory(
     val note = when {
       countdownMode == CountdownMode.HIDDEN -> ""
       row.isLastToday -> localizedString("lastToday", "Last bus today")
-      else -> countdownLabel(row.remainingMins)
+      else -> countdownLabel(row.remainingMins, row.until)
     }
     views.setTextViewText(R.id.item_countdown, note)
     WidgetTheme.dress(
@@ -229,15 +236,19 @@ class WidgetListFactory(
 
   // Narrow widgets show only the departure time; medium ones a short countdown,
   // which fits in Russian too; wide ones the full label.
-  private fun countdownLabel(remainingMins: Int?): String {
+  private fun countdownLabel(remainingMins: Int?, until: String?): String {
     if (remainingMins == null) return ""
-    if (remainingMins <= 0) return localizedString("now", "now")
+    if (remainingMins <= 0) return dueLabel(until)
     return relativeLabel(remainingMins, countdownMode != CountdownMode.FULL)
   }
 
+  // Once a usual time has begun, what matters is how long the bus is worth waiting for.
+  private fun dueLabel(until: String?) =
+    if (until == null) localizedString("now", "now") else localizedString("until", "until {time}").replace("{time}", until)
+
   // It has a line of its own, in the narrowest widget too.
-  private fun featuredCountdownLabel(remainingMins: Int?): String {
-    if (remainingMins == null || remainingMins <= 0) return localizedString("now", "now")
+  private fun featuredCountdownLabel(remainingMins: Int?, until: String?): String {
+    if (remainingMins == null || remainingMins <= 0) return dueLabel(until)
     return relativeLabel(remainingMins, compact = false)
   }
 

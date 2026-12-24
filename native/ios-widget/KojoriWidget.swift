@@ -69,7 +69,8 @@ struct BusProvider: AppIntentTimelineProvider {
         let stopID = schedule.resolveStop(configuration.favorite?.id ?? configuration.stop?.id)?.id ?? ""
         let departures = schedule.departures(after: now, stopID: stopID, route: configuration.favorite == nil ? configuration.routes.bus : "all")
         let transitions = Set(departures.filter { $0.date < now.addingTimeInterval(86400) }
-            .map { $0.date.addingTimeInterval(1) })
+            .flatMap { [$0.date, $0.until].compactMap { $0?.addingTimeInterval(1) } }
+            .filter { $0 > now })
         let dates = [now] + transitions.sorted().prefix(60)
         return Timeline(entries: dates.map { entry(at: $0, configuration: configuration) },
                         policy: .after(now.addingTimeInterval(6 * 3600)))
@@ -101,6 +102,14 @@ struct BusWidgetView: View {
             .background(.tint.opacity(0.15), in: Capsule())
     }
 
+    /// The time left, or how long to wait once a usual time has begun.
+    func countdown(_ departure: WidgetDeparture) -> Text {
+        if let until = departure.waitUntil(at: entry.date) {
+            return Text(WidgetCopy.text("until", language: language).replacingOccurrences(of: "{time}", with: until))
+        }
+        return Text(departure.date, style: .relative)
+    }
+
     func nextDeparture(_ next: WidgetDeparture) -> some View {
         VStack(alignment: .leading, spacing: 4) {
             HStack(alignment: .firstTextBaseline, spacing: 8) {
@@ -110,7 +119,7 @@ struct BusWidgetView: View {
             }
             HStack(spacing: 5) {
                 if family != .systemLarge { badge(next.bus) }
-                Text(next.date, style: .relative).font(.caption).foregroundStyle(.secondary)
+                countdown(next).font(.caption).foregroundStyle(.secondary)
             }
             if !WidgetSchedule.calendar.isDate(next.date, inSameDayAs: entry.date) {
                 Text(WidgetCopy.text("tomorrow", language: language)).font(.caption2).foregroundStyle(.secondary)
@@ -126,7 +135,7 @@ struct BusWidgetView: View {
                     Text(departure.time).font(.system(.body, design: .rounded).monospacedDigit())
                     if family == .systemLarge {
                         Spacer()
-                        Text(departure.date, style: .relative).font(.caption).foregroundStyle(.secondary)
+                        countdown(departure).font(.caption).foregroundStyle(.secondary)
                     }
                 }
             }
@@ -182,7 +191,7 @@ struct BusWidgetView: View {
                             .monospacedDigit().minimumScaleFactor(0.7).lineLimit(1)
                         badge(next.bus)
                     }
-                    Text(next.date, style: .relative).font(.headline).foregroundStyle(.secondary)
+                    countdown(next).font(.headline).foregroundStyle(.secondary)
                     if !WidgetSchedule.calendar.isDate(next.date, inSameDayAs: entry.date) {
                         Text(WidgetCopy.text("tomorrow", language: language)).font(.subheadline).foregroundStyle(.secondary)
                     }
@@ -203,7 +212,7 @@ struct BusWidgetView: View {
                                     .layoutPriority(1)
                                 badge(departure.bus)
                             }
-                            Text(departure.date, style: .relative)
+                            countdown(departure)
                                 .font(.caption).foregroundStyle(.secondary)
                                 .lineLimit(1).minimumScaleFactor(0.8)
                             Divider()

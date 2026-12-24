@@ -45,6 +45,17 @@ enum WidgetScheduleTests {
         let upcoming = exactSchedule.departures(after: date("2026-10-25T21:05:00Z"), stopID: "exact")
         assert(upcoming.first?.time == "01:15")
         assert(upcoming.first?.confirmed == true)
+        // 01:15 may take seven minutes more: it stays until then and says so.
+        let usual = WidgetPeriod(fromDay: "MONDAY", toDay: "SUNDAY", serviceDates: [], minutes: [75, 100], waits: [7, 0])
+        let usualStop = WidgetStop(id: "usual", stopId: "1:1", direction: "toKojori", names: [:], routes: ["316": [usual]])
+        let usualSchedule = WidgetSchedule(schemaVersion: 2, bakedAt: "", stops: [usualStop])
+        let due = date("2026-10-25T21:20:00Z")
+        let waiting = usualSchedule.departures(after: due, stopID: "usual")
+        assert(waiting.first?.time == "01:15")
+        assert(waiting.first?.waitUntil(at: due) == "01:22")
+        assert(waiting.first?.waitUntil(at: date("2026-10-25T21:10:00Z")) == nil)
+        assert(waiting.dropFirst().first?.until == nil)
+        assert(usualSchedule.departures(after: date("2026-10-25T21:23:00Z"), stopID: "usual").first?.time == "01:40")
         let arbitraryJSON = #"{"schemaVersion":2,"bakedAt":"","stops":[{"id":"favorite-101","favoriteId":"favorite-101","stopId":"1:2949","direction":"School","names":{"en":"Krtsanisi"},"routeNames":{"route-key":"101"},"routes":{"route-key":[{"fromDay":"MONDAY","toDay":"FRIDAY","serviceDates":[],"minutes":[70]}]}}]}"#
         let arbitrary = try JSONDecoder().decode(WidgetSchedule.self, from: Data(arbitraryJSON.utf8))
         assert(arbitrary.departures(after: date("2026-10-25T21:05:00Z"), stopID: "favorite-101").first?.bus == "101")

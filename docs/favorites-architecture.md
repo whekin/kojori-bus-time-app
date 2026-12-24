@@ -81,5 +81,5 @@ Swift calendar tests also cover arbitrary routes, legacy widget identifiers, Tbi
 - `bakedTypical` (`src/transit/typical.ts`) reads it; a live estimate always wins, and a departure TTC has moved no longer finds its slot and keeps the official time. First stops are left out: buses leave there by the timetable.
 - Screens name one time, the window's start (`clockLabel`): in about 60% of departures the window ends at the timetable's time, which stands beside it anyway. Once the window opens, the next bus card and the timetable name its end instead (`waitUntil`). Only forecasts for a bus somebody sees are told as a range.
 - `passedDepartures` weighs a bus that has driven by against the usual time.
-- Widgets get plain times already moved to the window's start (`usualPeriods` in `src/transit/widget.ts`).
+- Widgets get plain times already moved to the window's start, and in `waits` how many minutes later each window ends (`usualPeriods` in `src/transit/widget.ts`). A bus stays in the widget until then, with "until 16:48" for its countdown.
 - To regenerate: `bun scripts/export-typical.ts <history dir> <app repo>` in gzaap-backend.

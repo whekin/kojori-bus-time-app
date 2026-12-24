@@ -207,7 +207,7 @@ open class KojoriBusWidgetProvider : AppWidgetProvider() {
         val item = items.optJSONObject(index) ?: continue
         val epoch = item.optLong("departureEpochMs", 0L)
         if (snapshot.has("periodGroups")) {
-          if (epoch in now until now + 24L * 60 * 60 * 1000) return true
+          if (item.optLong("untilEpochMs", epoch) >= now && epoch < now + 24L * 60 * 60 * 1000) return true
         } else if (epoch > 0L) return true
         if (syncedAtEpochMs > 0L && item.has("minsUntilAtSync")) return true
       }

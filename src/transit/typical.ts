@@ -97,6 +97,11 @@ export function usualLead(slot: TypicalSlot | null | undefined) {
   return slot ? Math.min(0, slot.offsetFromMs) : 0;
 }
 
+/** How long after the timetable the bus is still worth waiting for: the usual window's end, never before the timetable. */
+export function usualEnd(slot: TypicalSlot | null | undefined) {
+  return slot ? Math.max(0, slot.offsetToMs) : 0;
+}
+
 export function dayType(date: string): TypicalDayType {
   const day = new Date(`${date}T12:00:00Z`).getUTCDay();
   return day === 6 ? "saturday" : day === 0 ? "sunday" : "weekday";

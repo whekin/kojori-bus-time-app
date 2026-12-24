@@ -14,18 +14,23 @@ import {
   type Boarding,
   type Favorite,
 } from "./model";
-import { bakedTypical, dayType, typicalSlotFor, usualLead } from "./typical";
+import { bakedTypical, dayType, typicalSlotFor, usualEnd, usualLead } from "./typical";
 
 export const FAVORITES_WIDGET_SCHEMA = 3;
 
 const WEEK = ["MONDAY", "TUESDAY", "WEDNESDAY", "THURSDAY", "FRIDAY", "SATURDAY", "SUNDAY"];
 /** A date of each day in WEEK, to ask for its usual times. */
 const A_WEEK = ["2026-01-05", "2026-01-06", "2026-01-07", "2026-01-08", "2026-01-09", "2026-01-10", "2026-01-11"];
-type WidgetPeriod = { fromDay: string; toDay: string; serviceDates: string[]; minutes: number[] };
+type WidgetPeriod = {
+  fromDay: string; toDay: string; serviceDates: string[]; minutes: number[];
+  /** For each of the minutes, how many more the bus may take to come; absent where it leaves by the timetable. */
+  waits?: number[];
+};
 
 /**
  * The widget reads plain times, so where buses usually come before the
- * timetable it is given the time to be at the stop, as the app shows it. That
+ * timetable it is given the time to be at the stop, as the app shows it, and
+ * how long the bus is worth waiting for from then on. That
  * differs by day, so a period is told day by day; one whose dates do not fill
  * its days stays whole and official.
  */
@@ -38,11 +43,18 @@ function usualPeriods(boarding: Boarding, period: WidgetPeriod): WidgetPeriod[] 
   const datesOn = (day: number) => period.serviceDates.filter((date) => (new Date(`${date}T12:00:00Z`).getUTCDay() + 6) % 7 === day);
   if (period.serviceDates.length && (days.some((day) => !datesOn(day).length) ||
     days.flatMap(datesOn).length !== period.serviceDates.length)) return [period];
-  return days.map((day) => ({
-    fromDay: WEEK[day]!, toDay: WEEK[day]!, serviceDates: datesOn(day),
-    minutes: period.minutes.map((minutes) =>
-      Math.max(0, minutes + Math.floor(usualLead(usual.slots.get(`${dayType(A_WEEK[day]!)}/${minutes}`)) / 60_000))),
-  }));
+  return days.map((day) => {
+    const times = period.minutes.map((minutes) => {
+      const slot = usual.slots.get(`${dayType(A_WEEK[day]!)}/${minutes}`);
+      const from = Math.max(0, minutes + Math.floor(usualLead(slot) / 60_000));
+      return { from, wait: minutes + Math.floor(usualEnd(slot) / 60_000) - from };
+    });
+    return {
+      fromDay: WEEK[day]!, toDay: WEEK[day]!, serviceDates: datesOn(day),
+      minutes: times.map(({ from }) => from),
+      waits: times.map(({ wait }) => wait),
+    };
+  });
 }
 
 export function buildFavoritesWidget(
@@ -185,6 +197,7 @@ export function buildFavoritesWidget(
       tomorrow: translate(language, "widgetTomorrow"),
       lastToday: translate(language, "homeLastDeparture"),
       now: translate(language, "commonNow"),
+      until: translate(language, "homeUntil"),
       inMinutes: translate(language, "timePlusMinutes", {
         minutes: "{minutes}",
       }),

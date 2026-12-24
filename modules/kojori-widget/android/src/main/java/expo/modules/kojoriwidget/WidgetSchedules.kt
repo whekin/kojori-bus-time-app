@@ -15,6 +15,9 @@ internal object WidgetSchedules {
     return first >= 0 && last >= 0 && if (first <= last) weekday in first..last else weekday >= first || weekday <= last
   }
 
+  private fun clock(minutes: Int) = String.format(Locale.ROOT, "%02d:%02d", minutes / 60 % 24, minutes % 60)
+
+  /** Buses that may still come: a usual time stays until it ends, not only until it begins. */
   fun items(snapshot: JSONObject, now: Long): JSONArray {
     val groups = snapshot.optJSONArray("periodGroups") ?: return snapshot.optJSONArray("items") ?: JSONArray()
     val result = JSONArray()
@@ -40,15 +43,20 @@ internal object WidgetSchedules {
         if (exact == null && !undated && listedDates.isNotEmpty() && date <= listedDates.maxOrNull()!!) continue
         val period = exact ?: periods.firstOrNull { covers(it, weekday) } ?: continue
         val minutes = period.optJSONArray("minutes") ?: continue
+        // How long after each of them the bus may still come.
+        val waits = period.optJSONArray("waits")
         for (i in 0 until minutes.length()) {
           val value = minutes.optInt(i, -1)
           if (value !in 0 until 48 * 60) continue
           val epoch = day.timeInMillis + value * 60_000L
+          val until = value + (waits?.optInt(i, 0) ?: 0).coerceAtLeast(0)
+          val untilEpoch = day.timeInMillis + until * 60_000L
           val key = "${group.optString("id")}:$epoch"
-          if (epoch < now || !seen.add(key)) continue
+          if (untilEpoch < now || !seen.add(key)) continue
           result.put(JSONObject().put("key", key).put("routeId", group.optString("routeId"))
             .put("bus", group.optString("bus")).put("departureEpochMs", epoch)
-            .put("time", String.format(Locale.ROOT, "%02d:%02d", value / 60 % 24, value % 60)))
+            .put("time", clock(value)).put("untilEpochMs", untilEpoch)
+            .apply { if (until > value) put("until", clock(until)) })
         }
       }
     }

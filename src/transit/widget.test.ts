@@ -72,10 +72,13 @@ describe("widget times", () => {
     expect(periods[2]!.serviceDates).toEqual(["2026-12-23"]);
     // The 16:48 leaves from 16:41 on; TTC has no 16:50, so nothing is known of it.
     expect(periods[2]!.minutes).toEqual([16 * 60 + 41, 16 * 60 + 50]);
+    // And it is worth waiting for until 16:48.
+    expect(periods[2]!.waits).toEqual([7, 0]);
     expect(items[0]!.time).toBe("16:41");
   });
   it("stay official where days are missing or nothing is known", () => {
     expect(build(week.slice(0, 3)).periodGroups[0]!.periods).toHaveLength(1);
     expect(build(week, "1:999").periodGroups[0]!.periods[0]!.minutes).toEqual([16 * 60 + 48, 16 * 60 + 50]);
+    expect(build(week, "1:999").periodGroups[0]!.periods[0]!.waits).toBeUndefined();
   });
 });

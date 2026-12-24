@@ -5,6 +5,8 @@ struct WidgetPeriod: Codable {
     let toDay: String
     let serviceDates: [String]
     let minutes: [Int]
+    /// For each of the minutes, how many more the bus may take to come.
+    var waits: [Int]? = nil
 
     func covers(weekday: Int) -> Bool {
         let days = ["SUNDAY", "MONDAY", "TUESDAY", "WEDNESDAY", "THURSDAY", "FRIDAY", "SATURDAY"]
@@ -41,8 +43,16 @@ struct WidgetDeparture: Identifiable {
     let bus: String
     let confirmed: Bool
     var identity: String? = nil
+    /// The end of a usual time: how long the bus is worth waiting for.
+    var until: Date? = nil
     var id: String { identity ?? "\(bus)-\(date.timeIntervalSince1970)" }
-    var time: String {
+    var time: String { Self.clock(date) }
+    /// Once a usual time has begun, its end; until then the time itself is what matters.
+    func waitUntil(at now: Date) -> String? {
+        guard let until, date <= now else { return nil }
+        return Self.clock(until)
+    }
+    private static func clock(_ date: Date) -> String {
         let formatter = DateFormatter()
         formatter.locale = Locale(identifier: "en_GB")
         formatter.timeZone = TimeZone(identifier: "Asia/Tbilisi")!
@@ -121,11 +131,15 @@ struct WidgetSchedule: Codable {
                 if exact == nil, !periods.contains(where: { $0.serviceDates.isEmpty }),
                    let last = listedDates.max(), dateString <= last { continue }
                 guard let period = exact ?? periods.first(where: { $0.covers(weekday: weekday) }) else { continue }
-                for minutes in period.minutes where minutes >= 0 && minutes < 48 * 60 {
+                for (index, minutes) in period.minutes.enumerated() where minutes >= 0 && minutes < 48 * 60 {
+                    let waits = period.waits ?? []
+                    let wait = index < waits.count ? max(0, waits[index]) : 0
                     guard let departure = calendar.date(byAdding: .minute, value: minutes, to: day),
-                          departure >= now else { continue }
+                          let until = calendar.date(byAdding: .minute, value: wait, to: departure),
+                          until >= now else { continue }
                     result.append(WidgetDeparture(date: departure, bus: bus, confirmed: exact != nil,
-                                                  identity: "\(key)-\(departure.timeIntervalSince1970)"))
+                                                  identity: "\(key)-\(departure.timeIntervalSince1970)",
+                                                  until: wait > 0 ? until : nil))
                 }
             }
         }
@@ -152,6 +166,7 @@ enum WidgetCopy {
             "schedule": ["Timetable · Tbilisi time", "Расписание · время Тбилиси", "განრიგი · თბილისის დრო"],
             "saved": ["Saved timetable", "Сохранённое расписание", "შენახული განრიგი"],
             "empty": ["No departures", "Нет отправлений", "რეისები არ არის"],
+            "until": ["until {time}", "до {time}", "{time}-მდე"],
             "tomorrow": ["Tomorrow", "Завтра", "ხვალ"],
             "later": ["Following departures", "Следующие рейсы", "შემდეგი რეისები"],
         ]

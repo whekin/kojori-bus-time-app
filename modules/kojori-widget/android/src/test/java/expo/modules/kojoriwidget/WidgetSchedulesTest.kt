@@ -32,6 +32,21 @@ class WidgetSchedulesTest {
     assertEquals(time("2026-11-02T03:00:00Z"), sorted[1].getLong("departureEpochMs"))
   }
 
+  @Test fun aUsualTimeStaysUntilItEnds() {
+    // 07:00 may take seven minutes more; 07:30 leaves by the timetable.
+    val snapshot = JSONObject("""{"periodGroups":[{"id":"usual","routeId":"route","bus":"316","periods":[{"fromDay":"MONDAY","toDay":"SUNDAY","serviceDates":[],"minutes":[420,450],"waits":[7,0]}]}]}""")
+    fun first(now: String) = WidgetSchedules.items(snapshot, time(now)).let { items ->
+      (0 until items.length()).map { items.getJSONObject(it) }.minByOrNull { it.getLong("departureEpochMs") }!!
+    }
+    val waiting = first("2026-11-02T03:06:00Z")
+    assertEquals("07:00", waiting.getString("time"))
+    assertEquals("07:07", waiting.getString("until"))
+    assertEquals(time("2026-11-02T03:07:00Z"), waiting.getLong("untilEpochMs"))
+    val next = first("2026-11-02T03:08:00Z")
+    assertEquals("07:30", next.getString("time"))
+    assertFalse(next.has("until"))
+  }
+
   @Test fun exactServiceDatesOverrideTheWeekdayFallback() {
     val snapshot = snapshot()
     val periods = snapshot.getJSONArray("periodGroups").getJSONObject(0).getJSONArray("periods")
