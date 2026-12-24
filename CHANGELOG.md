@@ -73,6 +73,7 @@
 - A bus that has already driven past your stop no longer stays on the card as the next one: when the map sees it beyond the stop, its departure is closed and the following one is shown, on the start screen too and for every route.
 - On Android, the opened list of buses scrolls to the last departure, a pull down from its top lowers the sheet, and the map behind it no longer moves along.
 - On Android, the app no longer crashes when you swipe to another tab from the map.
+- In the web app, the trip's name over the map is no longer cut ("Тбилис…") on narrow phones: it shrinks to fit, as in the Android app.
 - Turning a trip around always takes you to its other end: from Kojori you see the buses leaving Tbilisi, even if the last stop you picked for that trip was in Kojori.
 - The start screen and "Open the nearest trip" know which way you are going even if you once picked a stop at the other end of a trip: in Kojori they offer Tbilisi, and in Tbilisi the trip to Kojori leaves from your stop in Tbilisi.
 - Android and iPhone widgets keep to the same rule: the trip to Kojori shows the buses from your stop in Tbilisi and the way back those from Kojori. Tapping an Android widget opens the app at the stop the widget shows.
