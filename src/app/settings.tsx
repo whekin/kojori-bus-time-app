@@ -1069,7 +1069,7 @@ export default function SettingsScreen({ isActive = true, onSubmenuChange }: {
         showsVerticalScrollIndicator={false}>
         {activeSection === null ? (
           <>
-            <PwaInstallCard />
+            <PwaInstallCard style={styles.installCard} />
             {([
               [
                 {
@@ -1809,6 +1809,7 @@ function createStyles(C: AppColors) {
     contentColumn: { width: '100%', alignSelf: 'center' },
     scrollContent: { paddingHorizontal: 20 },
 
+    installCard: { marginTop: 18 },
     rootGroup: {
       marginTop: 18,
       backgroundColor: C.surface,

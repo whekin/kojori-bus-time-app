@@ -1,6 +1,6 @@
 import MaterialCommunityIcons from '@expo/vector-icons/MaterialCommunityIcons';
 import { useEffect, useState } from 'react';
-import { Pressable, StyleSheet, Text, View } from 'react-native';
+import { Pressable, StyleSheet, Text, View, type StyleProp, type ViewStyle } from 'react-native';
 import { Spacing } from '@/constants/theme';
 import { useAppColors } from '@/hooks/use-app-colors';
 import { useI18n } from '@/hooks/use-i18n';
@@ -56,7 +56,7 @@ export function PwaSupport() {
  * elsewhere (Safari) tapping it unfolds the Add to Home Screen steps.
  * Hidden once installed or dismissed.
  */
-export function PwaInstallCard() {
+export function PwaInstallCard({ style }: { style?: StyleProp<ViewStyle> }) {
   const colors = useAppColors();
   const { t } = useI18n();
   const [standalone, setStandalone] = useState(true);
@@ -100,7 +100,7 @@ export function PwaInstallCard() {
   }
 
   return (
-    <View style={[styles.card, { backgroundColor: colors.panel, borderColor: colors.border }]}>
+    <View style={[styles.card, { backgroundColor: colors.panel, borderColor: colors.border }, style]}>
       <View style={styles.row}>
         <Pressable
           accessibilityRole="button"
