@@ -60,9 +60,10 @@ export function StopHeader({ trip, stop, patternStops, onNameHeight, onHeight, b
         <Pressable
           style={({ pressed }) => [styles.stop, pressed && styles.pressed]}
           onPress={brief?.open ?? (() => setRenaming(true))}
+          testID={looking ? `looking-stop-${shown.id}` : `active-boarding-stop-${shown.id}`}
           accessibilityRole="button"
           accessibilityLabel={[place, name, t(lowered ? 'sheetRaise' : 'stopRenameTitle')].filter(Boolean).join('. ')}>
-          <Heading style={styles.name} numberOfLines={2} testID={looking ? `looking-stop-${shown.id}` : `active-boarding-stop-${shown.id}`}>
+          <Heading style={styles.name} numberOfLines={2}>
             {name}{'  '}
             <MaterialCommunityIcons name="pencil-outline" size={15} color={colors.textFaint} />
           </Heading>

@@ -83,21 +83,27 @@ jobs:
       - name: Install CocoaPods dependencies
         run: pod install --project-directory=ios 2>&1 | tee "$RUNNER_TEMP/ios-pods.log"
 
-      - name: Archive unsigned app
+      - name: Build unsigned app
         env:
           NODE_ENV: production
           BUILD_TARGET: ${{ matrix.target }}
         run: |
-          destination='generic/platform=iOS'
           if [ "$BUILD_TARGET" = simulator ]; then
-            destination='generic/platform=iOS Simulator'
+            # Built, not archived: Xcode fails to archive MapLibre for the simulator,
+            # where it finds the framework's signature twice.
+            action=(build -destination 'generic/platform=iOS Simulator')
+            app="$RUNNER_TEMP/ios-derived-data/Build/Products/Release-iphonesimulator/Gzaap.app"
+            # The checks below are not people using the app, so they must not be counted.
+            export EXPO_PUBLIC_GZAAP_API_URL=https://gzaap-api.invalid
+          else
+            action=(archive -destination 'generic/platform=iOS' -archivePath "$RUNNER_TEMP/Gzaap.xcarchive")
+            app="$RUNNER_TEMP/Gzaap.xcarchive/Products/Applications/Gzaap.app"
           fi
-          xcodebuild archive \
+          echo "APP_PATH=$app" >> "$GITHUB_ENV"
+          xcodebuild "${action[@]}" \
             -workspace ios/Gzaap.xcworkspace \
             -scheme Gzaap \
             -configuration Release \
-            -destination "$destination" \
-            -archivePath "$RUNNER_TEMP/Gzaap.xcarchive" \
             -derivedDataPath "$RUNNER_TEMP/ios-derived-data" \
             ARCHS=arm64 \
             ONLY_ACTIVE_ARCH=YES \
@@ -111,7 +117,7 @@ jobs:
         if: matrix.target == 'device'
         run: |
           set -euo pipefail
-          app="$RUNNER_TEMP/Gzaap.xcarchive/Products/Applications/Gzaap.app"
+          app="$APP_PATH"
           test -s "$app/main.jsbundle"
           test -s "$app/PlugIns/KojoriBusWidget.appex/KojoriBusWidget"
           test "$(/usr/libexec/PlistBuddy -c 'Print :CFBundleSupportedPlatforms:0' "$app/Info.plist")" = iPhoneOS
@@ -143,7 +149,7 @@ jobs:
       - name: Package simulator app
         if: matrix.target == 'simulator'
         run: |
-          app="$RUNNER_TEMP/Gzaap.xcarchive/Products/Applications/Gzaap.app"
+          app="$APP_PATH"
           test -s "$app/main.jsbundle"
           test -s "$app/PlugIns/KojoriBusWidget.appex/KojoriBusWidget"
           test "$(/usr/libexec/PlistBuddy -c 'Print :CFBundleSupportedPlatforms:0' "$app/Info.plist")" = iPhoneSimulator
@@ -184,7 +190,7 @@ jobs:
           simulator=$(xcrun simctl create GzaapUITest "$device_type" "$runtime")
           xcrun simctl boot "$simulator"
           xcrun simctl bootstatus "$simulator" -b
-          xcrun simctl install "$simulator" "$RUNNER_TEMP/Gzaap.xcarchive/Products/Applications/Gzaap.app"
+          xcrun simctl install "$simulator" "$APP_PATH"
           maestro --device "$simulator" test .maestro/ios-smoke.yml --test-output-dir "$RUNNER_TEMP/ios-ui-checks" --format junit --output "$RUNNER_TEMP/ios-ui-checks/results.xml"
 
       - name: Upload iOS screenshots and UI results

@@ -12,31 +12,37 @@ appId: com.whekin.kojoribus
       visible: "Open in .*Gzaap.*"
     commands:
       - tapOn: Open
+# The start card shows one direction and turns to the other.
 - extendedWaitUntil:
     visible:
-      id: start-kojori
+      id: start-legacy:to(Kojori|Tbilisi)
     timeout: 30000
+- takeScreenshot: start
+- runFlow:
+    when:
+      notVisible:
+        id: start-legacy:toKojori
+    commands:
+      - tapOn:
+          id: card-direction-toggle
 - tapOn:
-    id: start-kojori
+    id: start-legacy:toKojori
 - extendedWaitUntil:
     visible:
-      id: boarding-stop-1:2994
+      id: active-boarding-stop-1:2994
     timeout: 30000
-- takeScreenshot: home-boarding-map
+- takeScreenshot: buses
 - tapOn:
     id: tab-timetable
 - assertVisible:
     id: native-screen-timetable
-- takeScreenshot: native-tabs-timetable
-- tapOn:
-    id: tab-explore
 - assertVisible:
-    id: native-screen-explore
-- takeScreenshot: native-tabs-map
+    id: timetable-stop
+- takeScreenshot: timetable
 - tapOn:
     id: tab-index
 - assertVisible:
-    id: boarding-stop-1:2994
+    id: active-boarding-stop-1:2994
 - tapOn:
     id: tab-settings
 - tapOn:
@@ -96,7 +102,7 @@ appId: com.whekin.kojoribus
 - openLink: "kojoribs://?widgetMode=tbilisi&widgetStopId=1%3A3078"
 - assertVisible:
     id: active-boarding-stop-1:3078
-- takeScreenshot: native-tabs-widget-link
+- takeScreenshot: buses-from-widget-link
 - tapOn:
     id: tab-settings
 - scrollUntilVisible:
@@ -107,4 +113,12 @@ appId: com.whekin.kojoribus
     id: settings-section-appearance
 - assertVisible:
     id: settings-page-appearance
-- takeScreenshot: native-tabs-appearance
+- takeScreenshot: appearance
+- tapOn:
+    id: theme-saperavi
+- takeScreenshot: appearance-saperavi
+- tapOn:
+    id: tab-index
+- assertVisible:
+    id: active-boarding-stop-1:3078
+- takeScreenshot: buses-saperavi
