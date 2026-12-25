@@ -1,3 +1,5 @@
+import { Platform } from 'react-native';
+
 import { useEffectiveTtcHealth } from '@/hooks/use-effective-ttc-health';
 import { useI18n } from '@/hooks/use-i18n';
 import type { TtcHealthStatus } from '@/hooks/use-ttc-health';
@@ -13,8 +15,8 @@ export interface TtcStatusCopy {
   labelWithAge: string;
   detail: string;
   meta: string;
-  /** True for states that block data outright, so callers can pick the error accent. */
-  isSevere: boolean;
+  /** `calm` when nothing is broken for the rider and there is nothing they can do, `error` when there is no data at all. */
+  tone: 'calm' | 'warning' | 'error';
 }
 
 function formatServiceDay(serviceDate: string, language: ResolvedLanguage) {
@@ -36,6 +38,9 @@ export function useTtcStatusCopy(): TtcStatusCopy | null {
   const isOffline = status === 'offline';
   const isDeviceOffline = status === 'device-offline';
   const isRateLimited = status === 'rate-limited';
+  // The web app reaches TTC only through our server, which TTC may turn away for days. The timetable and
+  // the usual times come with the app, so only the buses on the map are missing.
+  const isWebWithoutLive = isOffline && Platform.OS === 'web';
 
   const label = isScheduleStale
     ? t('ttcScheduleStale')
@@ -43,9 +48,11 @@ export function useTtcStatusCopy(): TtcStatusCopy | null {
       ? t('ttcRateLimited')
       : isDeviceOffline
         ? t('ttcDeviceOffline')
-        : isOffline
-          ? t('ttcOffline')
-          : t('ttcUnstable');
+        : isWebWithoutLive
+          ? t('ttcNoLiveOnWeb')
+          : isOffline
+            ? t('ttcOffline')
+            : t('ttcUnstable');
 
   const detail = isScheduleStale
     ? t('ttcScheduleStaleDetail')
@@ -53,9 +60,11 @@ export function useTtcStatusCopy(): TtcStatusCopy | null {
       ? t('ttcRateDetail')
       : isDeviceOffline
         ? t('ttcDeviceOfflineDetail')
-        : isOffline
-          ? t('ttcOfflineDetail')
-          : t('ttcUnstableDetail');
+        : isWebWithoutLive
+          ? t('ttcNoLiveOnWebDetail')
+          : isOffline
+            ? t('ttcOfflineDetail')
+            : t('ttcUnstableDetail');
 
   // A "last update" age describes the connection, not the timetable window.
   const timeAgo = !isScheduleStale && lastSuccessAt
@@ -86,6 +95,6 @@ export function useTtcStatusCopy(): TtcStatusCopy | null {
     detail,
     meta,
     // Stale is a warning, not an outage: the timetable still renders, it is just old.
-    isSevere: isOffline || isRateLimited || isDeviceOffline,
+    tone: isWebWithoutLive ? 'calm' : isOffline || isRateLimited || isDeviceOffline ? 'error' : 'warning',
   };
 }

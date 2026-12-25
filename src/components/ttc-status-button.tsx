@@ -17,7 +17,7 @@ const EDGE = 12;
 
 /**
  * A round sign that something is wrong with TTC's data: red when there is none, amber when
- * it may be old. A tap says what it is and offers to try again. Nothing while all is well.
+ * it may be old, quiet when only the live buses are missing. A tap says what it is and offers to try again. Nothing while all is well.
  */
 export function TtcStatusButton({ large = false }: { large?: boolean }) {
   const colors = useAppColors();
@@ -41,8 +41,8 @@ export function TtcStatusButton({ large = false }: { large?: boolean }) {
   return (
     <View ref={button} collapsable={false}>
       <RoundButton
-        icon={status.status === 'schedule-stale' ? 'calendar-alert' : status.status === 'device-offline' ? 'wifi-off' : 'cloud-alert'}
-        color={status.isSevere ? colors.error : colors.warning}
+        icon={status.tone === 'calm' ? 'bus-clock' : status.status === 'schedule-stale' ? 'calendar-alert' : status.status === 'device-offline' ? 'wifi-off' : 'cloud-alert'}
+        color={{ calm: colors.textDim, warning: colors.warning, error: colors.error }[status.tone]}
         label={`${status.label}. ${t('ttcStatusExpand')}`}
         expanded={spot !== null}
         onPress={open}
