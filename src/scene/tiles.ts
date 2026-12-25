@@ -130,6 +130,9 @@ const arrived = new Set<string>();
 export function tileArrived(uri: string) {
   arrived.add(uri);
 }
+export function hasArrived(uri: string) {
+  return arrived.has(uri);
+}
 
 /**
  * The tiles to have in view at once: the sharp ones, the level inside the app under them, and under the ones

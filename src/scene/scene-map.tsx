@@ -51,6 +51,7 @@ import { Tinted, TintedLandmarks, useLandmarksApart } from './tinted';
 import {
   bakedLook,
   DP_PER_PIXEL,
+  hasArrived,
   INSIDE_LEVEL,
   levelFor,
   LEVELS,
@@ -115,6 +116,11 @@ const LINGER_MS = 600;
  */
 const ZOOM_SETTLES_MS = 80;
 const ZOOM_WAITS_MS = 250;
+/**
+ * A map flung one way and then back shows again what has just left the view. So the last places seen keep their tiles,
+ * no more than this many, until the map has kept still for a while.
+ */
+const TRAIL = { places: 6, tiles: 14, ms: 2_000 };
 /** Sharp tiles of a hidden map are let go after this long. */
 const REST_MS = 45_000;
 
@@ -130,6 +136,8 @@ export type SceneCamera = {
 };
 /** What the camera sees, in whole tiles, refreshed as it crosses into new ones or zooms by a step. `scale` is rounded down to that step. */
 export type SceneView = { rect: SceneRect; level: number; scale: number };
+/** The same with the part of it that is on screen, and no further. */
+type SceneSight = SceneView & { seen: SceneRect };
 export type Padding = { top: number; right: number; bottom: number; left: number };
 export type SceneMapHandle = {
   /** Goes to a place, keeping the zoom the rider chose unless `reset`. */
@@ -228,15 +236,17 @@ export function SceneMap({
   /** Milliseconds since the map was thrown. */
   const glided = useSharedValue(0);
   const [size, setSize] = useState({ width: 0, height: 0 });
-  const [{ view, before }, setViews] = useState<{ view: SceneView | null; before: SceneView | null }>({ view: null, before: null });
-  const shown = useRef<SceneView | null>(null);
-  const awaited = useRef<{ view: SceneView; since: number; timer: ReturnType<typeof setTimeout> } | null>(null);
-  function show(next: SceneView) {
+  const [{ view, before, trail }, setViews] = useState<{ view: SceneSight | null; before: SceneView | null; trail: SceneRect[] }>({ view: null, before: null, trail: [] });
+  const shown = useRef<SceneSight | null>(null);
+  const awaited = useRef<{ view: SceneSight; since: number; timer: ReturnType<typeof setTimeout> } | null>(null);
+  function show(next: SceneSight) {
     shown.current = next;
     awaited.current = null;
-    setViews(last => ({ view: next, before: last.view && last.view.level !== next.level ? last.view : last.before }));
+    setViews(last => (last.view && last.view.level !== next.level
+      ? { view: next, before: last.view, trail: [] }
+      : { view: next, before: last.before, trail: last.view ? [last.view.seen, ...last.trail].slice(0, TRAIL.places) : [] }));
   }
-  function setView(next: SceneView) {
+  function setView(next: SceneSight) {
     const waiting = awaited.current;
     if (!waiting && (!shown.current || shown.current.scale === next.scale)) {
       show(next);
@@ -255,6 +265,11 @@ export function SceneMap({
     const timer = setTimeout(() => setViews(last => (last.before === before ? { ...last, before: null } : last)), LINGER_MS);
     return () => clearTimeout(timer);
   }, [before]);
+  useEffect(() => {
+    if (!trail.length) return;
+    const timer = setTimeout(() => setViews(last => ({ ...last, trail: [] })), TRAIL.ms);
+    return () => clearTimeout(timer);
+  }, [trail]);
   // Sharp tiles take tens of megabytes, too much to keep for a map behind another tab.
   const [resting, setResting] = useState(!isActive);
   if (isActive && resting) setResting(false);
@@ -424,14 +439,17 @@ export function SceneMap({
       const to = worldAt(at, screen, screen.width + MARGIN + ahead.right, screen.height - clipped + MARGIN + ahead.bottom);
       // Whole tiles, so that nothing in sight is left out before the next ones come into view.
       const [left, top, right, bottom] = [from.x, from.y, to.x, to.y].map(edge => Math.floor(edge / span));
+      const seenFrom = worldAt(at, screen, 0, 0);
+      const seenTo = worldAt(at, screen, screen.width, screen.height - clipped);
       return {
+        seen: { left: seenFrom.x, top: seenFrom.y, right: seenTo.x, bottom: seenTo.y },
         rect: { left: left! * span, top: top! * span, right: (right! + 1) * span - 1, bottom: (bottom! + 1) * span - 1 },
         level, scale: 2 ** (step / 2),
         key: [level, step, left, top, right, bottom].join(),
       };
     },
     (next, previous) => {
-      if (next && next.key !== previous?.key) scheduleOnRN(setView, { rect: next.rect, level: next.level, scale: next.scale });
+      if (next && next.key !== previous?.key) scheduleOnRN(setView, { rect: next.rect, seen: next.seen, level: next.level, scale: next.scale });
     },
   );
 
@@ -673,7 +691,7 @@ export function SceneMap({
         <View style={[StyleSheet.absoluteFill, { bottom: clipped, overflow: 'hidden' }]} pointerEvents="box-none">
           <Tinted look={look} style={StyleSheet.absoluteFill}>
             <Animated.View style={[styles.world, worldStyle]}>
-              {laidOut ? <Tiles look={look} view={resting ? null : view} before={before} /> : null}
+              {laidOut ? <Tiles look={look} view={resting ? null : view} before={before} trail={trail} /> : null}
             </Animated.View>
           </Tinted>
           <Animated.View style={[styles.world, worldStyle]} pointerEvents="none">
@@ -757,11 +775,13 @@ function overlap(a: SceneRect, b: SceneRect): SceneRect | null {
   return rect.left < rect.right && rect.top < rect.bottom ? rect : null;
 }
 
-function Tiles({ look, view, before = null, underlay = true, levels }: {
+function Tiles({ look, view, before = null, trail = [], underlay = true, levels }: {
   look: SceneLook;
   view: SceneView | null;
   /** What was in view at another level a moment ago. */
   before?: SceneView | null;
+  /** Places at this level that have just left the view, the latest first. */
+  trail?: SceneRect[];
   /** The whole world at its coarsest underneath, for a map that can be flung. */
   underlay?: boolean;
   /** Levels to draw, for a picture that does not move. */
@@ -779,6 +799,10 @@ function Tiles({ look, view, before = null, underlay = true, levels }: {
     ...(stays ? tilesFor(stays, before!.level, has) : []),
   ];
   for (const tile of inView) tiles.set(tile.key, tile);
+  const full = tiles.size + TRAIL.tiles;
+  for (const tile of view ? trail.flatMap(place => tilesFor(place, view.level, has)) : []) {
+    if (tiles.size < full) tiles.set(tile.key, tile);
+  }
   return (
     <>
       <TileLevels look={baked} snowLine={snowLine} layer="art" tiles={[...tiles.values()]} />
@@ -831,6 +855,8 @@ function TileLevels({ look, snowLine, layer, tiles }: { look: SceneLook; snowLin
   ));
 }
 
+/** A long fade keeps the soft picture under a tile in sight, so only one that has never been on screen has it. */
+const FADE_MS = { new: 140, known: 50 };
 /** A tile that could not be downloaded is asked for again after this long, then twice as long, and so on. */
 const RETRY_MS = 4_000;
 const LONGEST_RETRY_MS = 120_000;
@@ -859,7 +885,7 @@ const Tile = React.memo(function Tile({ look, snowLine, layer, tile }: { look: S
       contentFit="fill"
       // Half the memory on Android: see MARGIN. The places in front need to be see-through.
       decodeFormat={layer === 'art' ? 'rgb' : 'argb'}
-      transition={layer === 'art' ? 140 : 0}
+      transition={layer === 'front' ? 0 : online && !hasArrived(source.uri) ? FADE_MS.new : FADE_MS.known}
       onLoad={online && layer === 'art' ? () => tileArrived(source.uri) : undefined}
       onError={online ? () => setAttempt(({ count }) => ({ count, failed: true })) : undefined}
       style={{

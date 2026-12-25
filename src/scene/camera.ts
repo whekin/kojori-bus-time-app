@@ -236,9 +236,12 @@ export function flingLeft(ms: number) {
   return Math.exp(-ms / GLIDE_MS);
 }
 
-/** Tiles are asked for this long before a moving map gets to them, but no further ahead than so many dp. */
-const AHEAD_MS = 150;
-const MOST_AHEAD = 320;
+/**
+ * Tiles are asked for this long before a moving map gets to them, but no further ahead than so many dp. On a Galaxy S25
+ * one is there 50 to 70 ms after it is asked for, and then has to fade in.
+ */
+const AHEAD_MS = 200;
+const MOST_AHEAD = 480;
 
 /** How much further than the view to look, in dp on each side: the picture slides by `speed`, so new parts come in opposite. */
 export function lookAhead(speed: { x: number; y: number }) {

@@ -210,13 +210,13 @@ describe('letting go', () => {
 
 describe('looking ahead of a moving map', () => {
   it('looks where new parts come from: against the way the picture slides', () => {
-    expect(lookAhead({ x: 1000, y: 0 })).toEqual({ left: 150, right: 0, top: 0, bottom: 0 });
-    expect(lookAhead({ x: -1000, y: 400 })).toEqual({ left: 0, right: 150, top: 60, bottom: 0 });
+    expect(lookAhead({ x: 1000, y: 0 })).toEqual({ left: 200, right: 0, top: 0, bottom: 0 });
+    expect(lookAhead({ x: -1000, y: 400 })).toEqual({ left: 0, right: 200, top: 80, bottom: 0 });
   });
 
   it('stays at home when the map stands and never goes too far', () => {
     expect(lookAhead({ x: 0, y: 0 })).toEqual({ left: 0, right: 0, top: 0, bottom: 0 });
-    expect(lookAhead({ x: 0, y: -9000 }).bottom).toBe(320);
+    expect(lookAhead({ x: 0, y: -9000 }).bottom).toBe(480);
   });
 
   it('knows the speed of a throw as it wears off, and of a finger', () => {
