@@ -3,7 +3,6 @@ import * as Linking from "expo-linking";
 import { useGlobalSearchParams } from "expo-router";
 import React, { useEffect, useEffectEvent, useRef, useState } from "react";
 import {
-  AppState,
   Pressable,
   RefreshControl,
   ScrollView,
@@ -26,6 +25,7 @@ import { useMapFocus } from "@/hooks/use-map-focus";
 import { useStopBoard } from "@/hooks/use-stop-board";
 import { useTransitCopy } from "@/transit/copy";
 import { useFavorites } from "@/transit/favorites";
+import { useTransitNow } from "@/transit/hooks";
 import { tripStopId, tripStops, type Favorite } from "@/transit/model";
 import { useTripUi } from "@/transit/trip-ui";
 import { tripAccent } from "@/transit/ui";
@@ -156,7 +156,8 @@ export default function HomeScreen({
     widgetMode?: string;
     widgetStopId?: string;
   }>();
-  const [now, setNow] = useState(() => Date.now());
+  // Live predictions move between minute ticks; 15 s keeps countdowns honest.
+  const now = useTransitNow(isActive, { keepUp: true });
   const handledWidgetLink = useRef<string | null>(null);
 
   // Widgets link to a trip; widgets made before trips existed link to a
@@ -212,26 +213,6 @@ export default function HomeScreen({
     });
     return () => subscription.remove();
   }, []);
-
-  useEffect(() => {
-    if (!isActive) return undefined;
-
-    function updateClock() {
-      setNow(Date.now());
-    }
-
-    updateClock();
-    // Live predictions move between minute ticks; 15 s keeps countdowns honest.
-    const intervalId = setInterval(updateClock, 15_000);
-    const sub = AppState.addEventListener("change", (state) => {
-      if (state === "active") updateClock();
-    });
-
-    return () => {
-      clearInterval(intervalId);
-      sub.remove();
-    };
-  }, [isActive]);
 
   // Another trip starts with its own stop, also when the rider comes back to this one.
   const strayFocus = focus != null && focus.tripId !== selected?.id;

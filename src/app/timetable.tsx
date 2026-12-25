@@ -295,7 +295,7 @@ export default function TimetableScreen({
   /** A day of the plan the rider looks at instead of the nearest one. */
   const [pickedDate, setPickedDate] = useState<string | null>(null);
   const [showEarlier, setShowEarlier] = useState(false);
-  const now = useTransitNow(isActive);
+  const now = useTransitNow(isActive, { keepUp: true });
   const look = useSceneLook();
   const mapBeside = useMapBeside();
 

@@ -54,15 +54,19 @@ function uniqueKeys<T extends { key: string }>(rows: T[]): T[] {
   });
 }
 
-export function useTransitNow(active: boolean) {
+/**
+ * The clock of a screen. `keepUp` lets it go on once a minute while the screen is hidden, so that
+ * a tab opens on what is true now instead of changing under the rider's eyes.
+ */
+export function useTransitNow(active: boolean, { keepUp = false }: { keepUp?: boolean } = {}) {
   const [now, setNow] = useState(Date.now);
   useEffect(() => {
-    if (!active) return;
+    if (!active && !keepUp) return;
     const tick = () => {
       if (AppState.currentState !== "background") setNow(Date.now());
     };
-    tick();
-    const interval = setInterval(tick, 15_000);
+    if (active) tick();
+    const interval = setInterval(tick, active ? 15_000 : 60_000);
     const listener = AppState.addEventListener("change", (state) => {
       if (state === "active") tick();
     });
@@ -70,12 +74,13 @@ export function useTransitNow(active: boolean) {
       clearInterval(interval);
       listener.remove();
     };
-  }, [active]);
+  }, [active, keepUp]);
   return now;
 }
 
 export function useFavoriteDepartures(
   favorite: Favorite | undefined,
+  /** Whether to ask for news. A hidden screen goes on with what others have asked for. */
   active: boolean,
   now: number,
   /**
@@ -245,7 +250,6 @@ export function useFavoriteDepartures(
   // a few minutes late to its own slot by the timetable time it reports,
   // instead of to the next slot or dropping it as implausible.
   const merged = uniqueKeys(contexts.flatMap(({ boarding, scheduled, recent, arrival, vehicleCount }, index) => {
-    if (!active) return [];
     const open = scheduled.filter(notGone);
     const openRecent = recent.filter(notGone);
     const keys = new Set(open.map((row) => row.key));

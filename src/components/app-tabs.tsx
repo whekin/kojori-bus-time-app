@@ -225,6 +225,8 @@ export default function AppTabs({
   );
   const [mapSuspended, setMapSuspended] = useState(false);
   const pagerProgress = useSharedValue(0);
+  // After a tap the bar moves by its own clock; the page sliding along must not pull it back.
+  const tapSteers = useSharedValue(false);
   const { t } = useI18n();
   const reduceMotion = useReducedMotion();
   const navProgressTiming = reduceMotion ? NAV_PROGRESS_REDUCED_TIMING : NAV_PROGRESS_TIMING;
@@ -326,6 +328,7 @@ export default function AppTabs({
     if (shouldJumpDirectly) {
       pagerProgress.value = nextIndex;
     } else {
+      tapSteers.set(true);
       pagerProgress.value = withTiming(nextIndex, navProgressTiming);
     }
 
@@ -344,7 +347,7 @@ export default function AppTabs({
     }
 
     pagerRef.current?.setPage(nextIndex);
-  }, [activeIndex, hasRail, mountTab, navProgressTiming, pagerProgress, reduceMotion]);
+  }, [activeIndex, hasRail, mountTab, navProgressTiming, pagerProgress, reduceMotion, tapSteers]);
 
   const navigateToTab = useCallback(
     (route: TabRoute) => {
@@ -411,7 +414,7 @@ export default function AppTabs({
 
   const pageScrollHandler = usePagerScrollHandler((event) => {
     "worklet";
-    pagerProgress.value = event.position + event.offset;
+    if (!tapSteers.get()) pagerProgress.value = event.position + event.offset;
   });
 
   const pager = (
@@ -425,9 +428,9 @@ export default function AppTabs({
       scrollEnabled={!(Platform.OS === 'ios' && activeIndex === SETTINGS_INDEX && settingsSubmenuOpen)}
       onPageScroll={pageScrollHandler}
       onPageScrollStateChanged={(event) => {
-        if (event.nativeEvent.pageScrollState === "dragging") {
-          mountSwipeNeighbors(activeIndex);
-        }
+        const { pageScrollState } = event.nativeEvent;
+        if (pageScrollState !== "settling") tapSteers.set(false);
+        if (pageScrollState === "dragging") mountSwipeNeighbors(activeIndex);
       }}
       onPageSelected={(event) => {
         const nextIndex = event.nativeEvent.position;
@@ -436,7 +439,6 @@ export default function AppTabs({
           return;
         }
 
-        pagerProgress.value = withTiming(nextIndex, navProgressTiming);
         mountTab(nextIndex);
         if (nextIndex === activeIndex) return;
         tabHistoryRef.current = [
