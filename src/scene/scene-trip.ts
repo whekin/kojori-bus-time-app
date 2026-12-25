@@ -4,9 +4,10 @@ import type { PolylinePoint, StopInfo } from '@/services/ttc';
 import { isMinibus, tripRouteAccentIndex, tripStops, type Favorite } from '@/transit/model';
 import { hasCoordinates } from '@/transit/trip-stops';
 import { buildVehicleTrack, type VehicleTrack } from '@/transit/vehicle-motion';
+import { distanceMeters } from '@/utils/route-progress';
 
 import { ground, layRoad, stopHeadings, toScene, type RoadPoint, type ScenePoint } from './projection';
-import type { Road } from './road';
+import { findOnRoad, type Road } from './road';
 
 export type PlacedStop = RoadPoint & { id: string; stop: StopInfo & { lat: number; lon: number }; mode: string };
 /** A route of the trip on the picture. */
@@ -36,7 +37,7 @@ const laid = new WeakMap<PolylinePoint[], { road: Road; track: VehicleTrack } | 
 function laidRoad({ points, direction }: TripRoute) {
   let found = laid.get(points);
   if (found === undefined) {
-    const { road, points: followed } = layRoad(points);
+    const { road, points: followed } = layRoad(direction === 'toKojori' ? fromFirstStop(points) : points);
     const track = buildVehicleTrack(followed, direction);
     found = track ? { road, track } : null;
     laid.set(points, found);
@@ -44,28 +45,29 @@ function laidRoad({ points, direction }: TripRoute) {
   return found;
 }
 
+/** A line that keeps further than this from its first stop needs a link to it. */
+const APART_M = 60;
 /**
- * TTC's lines towards Kojori start one stop late. Buses get from the real first stop
- * to that start over the Baratashvili bridge.
+ * TTC's lines towards Kojori start one stop late. Buses get from the real first stop, where
+ * they wait to leave, to that start over the Baratashvili bridge.
  */
-const KOJORI_FIRST_STOP = '1:2994';
-const OVER_THE_BRIDGE: [lat: number, lon: number][] = [
+const OVER_THE_BRIDGE: PolylinePoint[] = [
   [41.69762, 44.80911], [41.69683, 44.80908], [41.69672, 44.80755], [41.69666, 44.80701],
   [41.6966, 44.80648], [41.69651, 44.80564], [41.69638, 44.80434], [41.6966, 44.80395],
-];
-/** A line that starts further than this from its first stop needs a link to it. */
-const APART_M = 60;
+].map(([latitude, longitude]) => ({ latitude: latitude!, longitude: longitude! }));
 
-function linkTo(road: Road, first: PlacedStop | undefined, direction: TripRoute['direction']): ScenePoint[] {
+/** The line from the real first stop on, unless TTC has started it somewhere else. */
+function fromFirstStop(points: PolylinePoint[]) {
+  const start = points[0];
+  const bridged = start != null && distanceMeters(start, OVER_THE_BRIDGE.at(-1)!) < APART_M;
+  return bridged ? [...OVER_THE_BRIDGE, ...points] : points;
+}
+
+function linkTo(road: Road, first: PlacedStop | undefined): ScenePoint[] {
   if (!first) return [];
-  if (direction === 'toKojori' && first.id === KOJORI_FIRST_STOP) {
-    // Laid like a road, so it runs on the deck of the bridge and not on the river under it.
-    const { road: way } = layRoad(OVER_THE_BRIDGE.map(([latitude, longitude]) => ({ latitude, longitude })));
-    return way.x.map((x, i) => ({ x, y: way.y[i]! }));
-  }
-  const { east, north } = ground(first.stop.lat, first.stop.lon);
-  const apart = Math.hypot(road.east[0]! - east, road.north[0]! - north);
-  return apart > APART_M ? [first, { x: road.x[0]!, y: road.y[0]! }] : [];
+  // Its start alone does not tell: the bus to Kojori comes to TTC's first stop from one before it.
+  const { off } = findOnRoad(road, ground(first.stop.lat, first.stop.lon), { heading: null, near: 0 });
+  return off > APART_M ? [first, { x: road.x[0]!, y: road.y[0]! }] : [];
 }
 
 /** Places the routes of a trip and their stops on the picture. */
@@ -86,7 +88,7 @@ export function sceneRoutes(trip: Favorite, routes: TripRoute[]): SceneRoute[] {
       road: way?.road ?? null,
       track: way?.track ?? null,
       stops,
-      link: way ? linkTo(way.road, stops[0], route.direction) : [],
+      link: way ? linkTo(way.road, stops[0]) : [],
     };
   });
 }

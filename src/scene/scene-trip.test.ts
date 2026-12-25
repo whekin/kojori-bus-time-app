@@ -8,7 +8,8 @@ import { BAKED_POLYLINES, BAKED_STOPS } from '../../assets/ttc-baked';
 // Screen helpers pull in React Native, which has no place in a unit test.
 mock.module('@/transit/ui', () => ({ tripAccent: () => '#000' }));
 const { sceneRoutes, sceneStops, tripInScene } = await import('./scene-trip');
-const { toScene } = await import('./projection');
+const { ground, toScene } = await import('./projection');
+const { findOnRoad, standOn } = await import('./road');
 
 const stop = (id, lat, lon) => ({ id, label: id, lat, lon });
 const boarding = (routeId, patternSuffix, at) => ({ route: { id: routeId }, pattern: { patternSuffix }, stop: at });
@@ -68,22 +69,44 @@ describe('trips on the picture', () => {
     expect(link[1]).toEqual({ x: road.x[0], y: road.y[0] });
   });
 
-  it('takes the bus to Kojori over the bridge from its first stop', () => {
+  describe('the bus to Kojori', () => {
     const first = stop('1:2994', 41.69762, 44.80911);
     const kojori = { id: 'k', title: '', boardings: [boarding(ROUTES['380'].id, ROUTES['380'].toKojori, first)] };
-    const [{ link, road }] = sceneRoutes(kojori, [route({
+    const placed = line => sceneRoutes(kojori, [route({
       boarding: kojori.boardings[0], direction: 'toKojori',
-      stops: [first, ...BAKED_STOPS['380_toKojori'].map(entry => entry.stop)], points: decodeGooglePolyline(BAKED_POLYLINES['380_toKojori']),
-    })]);
-    expect(link.length).toBeGreaterThan(4);
-    // The bridge ends where TTC's line begins.
-    expect(Math.hypot(link.at(-1).x - road.x[0], link.at(-1).y - road.y[0])).toBeLessThan(25);
-    // It starts at the stop, on the ground, and crosses the river on the deck of the bridge, not on the water.
-    expect(Math.hypot(link[0].x - toScene(first.lat, first.lon).x, link[0].y - toScene(first.lat, first.lon).y)).toBeLessThan(1);
-    const river = toScene(41.69678, 44.80832);
-    const i = link.findIndex((to, n) => n > 0 && (link[n - 1].x - river.x) * (to.x - river.x) <= 0 && to.x !== link[n - 1].x);
-    const [from, to] = [link[i - 1], link[i]];
-    const y = from.y + (to.y - from.y) * (river.x - from.x) / (to.x - from.x);
-    expect(river.y - y).toBeGreaterThan(2);
+      stops: [first, ...BAKED_STOPS['380_toKojori'].map(entry => entry.stop)], points: line,
+    })])[0];
+    const line = decodeGooglePolyline(BAKED_POLYLINES['380_toKojori']);
+
+    it('goes over the bridge from its first stop, on the deck and not on the water', () => {
+      const { link, road } = placed(line);
+      expect(link).toEqual([]);
+      const start = toScene(first.lat, first.lon);
+      expect(Math.hypot(road.x[0] - start.x, road.y[0] - start.y)).toBeLessThan(1);
+      const river = toScene(41.69678, 44.80832);
+      const i = road.x.findIndex((x, n) => n > 0 && (road.x[n - 1] - river.x) * (x - river.x) <= 0 && x !== road.x[n - 1]);
+      const y = road.y[i - 1] + (road.y[i] - road.y[i - 1]) * (river.x - road.x[i - 1]) / (road.x[i] - road.x[i - 1]);
+      expect(river.y - y).toBeGreaterThan(2);
+    });
+
+    it('waits at the first stop along the street, which runs south there, and not across it', () => {
+      const { road, stops } = placed(line);
+      // Where buses really stand, out of the saved history: within some metres of the stop, with no heading.
+      const { metres, off } = findOnRoad(road, ground(41.69765, 44.80913), { heading: null, near: null });
+      expect(off).toBeLessThan(10);
+      expect(Math.sin(standOn(road, metres, 40).heading)).toBeLessThan(-0.9);
+      expect(Math.sin(stops[0].heading)).toBeLessThan(-0.9);
+    });
+
+    it('needs no dotted way to the second stop when TTC leaves the first one out', () => {
+      const stops = BAKED_STOPS['380_toKojori'].map(entry => entry.stop).filter(({ id }) => id !== first.id);
+      const [{ link }] = sceneRoutes(kojori, [route({ boarding: kojori.boardings[0], direction: 'toKojori', stops, points: line })]);
+      expect(link).toEqual([]);
+    });
+
+    it('trusts the line of TTC once it starts at the first stop itself', () => {
+      const whole = [{ latitude: first.lat, longitude: first.lon }, ...line];
+      expect(placed(whole).road.metres.at(-1)).toBeLessThan(placed(line).road.metres.at(-1));
+    });
   });
 });

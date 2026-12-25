@@ -1,7 +1,7 @@
 // @ts-nocheck
 import { describe, expect, it } from 'bun:test';
 
-import { findOnRoad, pointAlong, simplify, standOn } from './road';
+import { facingOffRoad, findOnRoad, pointAlong, simplify, standOn } from './road';
 
 /** A road drawn from above (nothing squeezed), through the given corners. */
 function roadThrough(corners) {
@@ -68,6 +68,17 @@ describe('finding a bus on the road', () => {
   it('does not drag a bus to a far leg only because it was there', () => {
     const wide = roadThrough([[0, 0], [300, 0], [300, 90], [0, 90]]);
     expect(findOnRoad(wide, { east: 120, north: 88 }, { heading: 0, near: 100 }).metres).toBeCloseTo(300 + 90 + 180);
+  });
+});
+
+describe('a bus off its road', () => {
+  const north = roadThrough([[0, 0], [0, 500]]);
+
+  it('faces the way TTC says, then the way it was last seen, then along its road', () => {
+    expect(facingOffRoad(north, 100, { given: 1, before: 2 })).toBe(1);
+    expect(facingOffRoad(north, 100, { given: null, before: 2 })).toBe(2);
+    expect(facingOffRoad(north, 100, { given: null, before: undefined })).toBeCloseTo(Math.PI / 2);
+    expect(facingOffRoad(null, 0, { given: null, before: undefined })).toBe(0);
   });
 });
 

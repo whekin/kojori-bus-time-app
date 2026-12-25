@@ -94,6 +94,15 @@ export function standOn(road: Road, at: number, reach: number): RoadPoint {
   return { x, y, heading: Math.atan2((back.y - front.y) / road.squeeze, front.x - back.x) };
 }
 
+/**
+ * Which way a bus off its road faces, in radians. TTC gives no heading while it stands: it keeps
+ * the way it was last seen facing, or else lies along the nearest piece of its road.
+ */
+export function facingOffRoad(road: Road | null, metres: number, { given, before }: { given: number | null; before: number | undefined }) {
+  return given ?? before ?? (road ? standOn(road, metres, OFF_ROAD_REACH_M).heading : 0);
+}
+const OFF_ROAD_REACH_M = 40;
+
 /** A leg of the road this much further from a fix is never the right one, whatever else speaks for it. */
 const GPS_DRIFT_M = 45;
 /** What it costs a leg to run against the way the bus is heading, and to lie far from where the bus was. */

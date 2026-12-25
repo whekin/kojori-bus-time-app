@@ -4,7 +4,7 @@ import { useOnScreen } from '@/hooks/use-on-screen';
 import { driveOn, type VehicleFix } from '@/transit/vehicle-motion';
 
 import { ground, toScene, type RoadPoint } from './projection';
-import { findOnRoad, standOn, type Road } from './road';
+import { facingOffRoad, findOnRoad, standOn, type Road } from './road';
 import type { SceneView } from './scene-map';
 import type { SceneRoute } from './scene-trip';
 
@@ -39,7 +39,7 @@ export function busesInView(buses: DrivenBus[], view: SceneView | null): DrivenB
 /** Places live buses on the painted road and drives them on along it between two fixes. */
 export function useDrivenBuses(buses: SceneBusInput[], isActive: boolean): DrivenBus[] {
   const driving = useOnScreen() && isActive;
-  const last = useRef(new Map<string, { at: Located; metres: number | null }>());
+  const last = useRef(new Map<string, { at: Located; metres: number | null; heading: number }>());
   const [driven, setDriven] = useState<DrivenBus[]>([]);
 
   const drive = useEffectEvent((seconds: number) => {
@@ -53,13 +53,16 @@ export function useDrivenBuses(buses: SceneBusInput[], isActive: boolean): Drive
       const near = (fix.heading == null ? null : before?.metres) ?? before?.at.metres ?? null;
       const at = before?.at.fix === fix ? before.at : locate(road, fix, near);
       if (at.off > ON_ROUTE_M || !road || !track) {
-        kept.set(key, { at, metres: null });
+        const given = fix.heading == null ? null : compass(fix.heading);
+        const heading = facingOffRoad(road, at.metres, { given, before: before?.heading });
+        kept.set(key, { at, metres: null, heading });
         const place = toScene(fix.rawCoordinate.latitude, fix.rawCoordinate.longitude);
-        return place ? [{ ...place, key, line, minibus, accent, road, metres: null, heading: compass(fix.heading ?? 90) }] : [];
+        return place ? [{ ...place, key, line, minibus, accent, road, metres: null, heading }] : [];
       }
       const metres = driveOn({ ...fix, onRoute: true, routeMeters: at.metres }, track, before?.metres ?? null, seconds);
-      kept.set(key, { at, metres });
-      return [{ ...standOn(road, metres, REACH_M), key, line, minibus, accent, road, metres }];
+      const place = standOn(road, metres, REACH_M);
+      kept.set(key, { at, metres, heading: place.heading });
+      return [{ ...place, key, line, minibus, accent, road, metres }];
     });
     last.current = kept;
     // Standing buses are not worth a new frame.
