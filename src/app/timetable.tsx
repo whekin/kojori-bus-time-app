@@ -425,7 +425,7 @@ export default function TimetableScreen({
               <TripHeader sky={mapTint(colors, look).sky} ink={colors.text} top={insets.top} actions={<TtcStatusButton large />} />
             </View>
             <View style={styles.stopSheet}>
-              <ThemeMotif theme={colors.theme} mode={colors.mode} />
+              <ThemeMotif theme={colors.theme} mode={colors.mode} corners={SHEET_OVERLAP} />
               {stopName}
             </View>
           </>
@@ -575,7 +575,7 @@ function createStyles(C: AppColors) {
       borderTopLeftRadius: SHEET_OVERLAP,
       borderTopRightRadius: SHEET_OVERLAP,
       backgroundColor: C.bg,
-      overflow: "hidden",
+      // The pattern is taller than the stop's name and fades out below it.
     },
     stopBeside: { paddingTop: 12, gap: 14 },
     stop: { minHeight: 48, justifyContent: "center", gap: 2 },

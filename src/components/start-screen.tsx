@@ -15,6 +15,7 @@ import {
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { BrandMark } from '@/components/brand-mark';
+import { StartLandscape } from '@/components/start-landscape';
 import { TtcStatusButton } from '@/components/ttc-status-button';
 import { alpha, TripFonts, type AppColors } from '@/constants/theme';
 import { useAppColors } from '@/hooks/use-app-colors';
@@ -530,6 +531,7 @@ export function StartScreen({ onDone }: { onDone: () => void }) {
         hold();
         return false;
       }}>
+      <StartLandscape />
       <ScrollView
         contentContainerStyle={[styles.scroll, { paddingBottom: insets.bottom + 24 }]}
         showsVerticalScrollIndicator={false}>
@@ -639,16 +641,22 @@ function createStyles(C: AppColors) {
     rowNotices: { gap: 3 },
     rowNotice: { color: C.textDim, fontSize: 13, lineHeight: 18 },
     divider: { height: StyleSheet.hairlineWidth, backgroundColor: C.border },
+    // On a ground of its own: with more trips it stands over the hills.
     addCard: {
       alignSelf: 'center',
-      minHeight: 52,
-      paddingHorizontal: 16,
+      minHeight: 48,
+      paddingLeft: 10,
+      paddingRight: 18,
+      borderRadius: 24,
+      borderWidth: 1,
+      borderColor: C.border,
+      backgroundColor: C.surface,
       flexDirection: 'row',
       alignItems: 'center',
       justifyContent: 'center',
       gap: 10,
     },
-    addCardProminent: { minHeight: 96, alignSelf: 'stretch', backgroundColor: C.surface, borderRadius: 24 },
+    addCardProminent: { minHeight: 96, alignSelf: 'stretch' },
     addIcon: {
       width: 28,
       height: 28,
