@@ -231,6 +231,13 @@ and install with `xcrun simctl install booted <path-to-app>`. The workflow uses
 Xcode 27.1 and generates the ignored native project from Expo config. A real-device
 installation check is still useful before announcing a release.
 
+The interface checks (`.maestro/ios-smoke.yml`) run on a machine of their own. To
+repeat them on an app that is already built, name its run and nothing is built again:
+
+```bash
+gh workflow run ios-sidestore.yml --ref <branch> -f app_run_id=<run id>
+```
+
 ## Updates
 
 Android EAS Updates use the manual runtime in `app.json` (`kojori-native-7`) instead of the date-based app version. This lets JS-only fixes update compatible Android installs automatically. SideStore IPAs deliberately keep OTA updates disabled.

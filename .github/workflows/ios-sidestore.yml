@@ -8,6 +8,11 @@ on:
         type: string
         required: false
         default: ''
+      app_run_id:
+        description: 'Run whose simulator app to check again, without building anything; leave empty to build'
+        type: string
+        required: false
+        default: ''
   push:
     branches:
       - codex/experiment-sidestore-ipa
@@ -22,6 +27,7 @@ concurrency:
 
 jobs:
   ipa:
+    if: ${{ inputs.app_run_id == '' }}
     runs-on: xcode-27
     strategy:
       fail-fast: false
@@ -165,43 +171,6 @@ jobs:
           retention-days: 7
           compression-level: 0
 
-      - name: Set up Java for iOS UI checks
-        if: matrix.target == 'simulator'
-        uses: actions/setup-java@v4
-        with:
-          distribution: temurin
-          java-version: '17'
-
-      - name: Install Maestro CLI
-        if: matrix.target == 'simulator'
-        run: |
-          curl -fL --retry 3 https://github.com/mobile-dev-inc/maestro/releases/download/cli-2.11.0/maestro.zip -o "$RUNNER_TEMP/maestro.zip"
-          unzip -q "$RUNNER_TEMP/maestro.zip" -d "$RUNNER_TEMP/maestro"
-          echo "$RUNNER_TEMP/maestro/maestro/bin" >> "$GITHUB_PATH"
-
-      - name: Run iPhone interface checks
-        if: matrix.target == 'simulator'
-        env:
-          MAESTRO_CLI_NO_ANALYTICS: '1'
-          MAESTRO_CLI_ANALYSIS_NOTIFICATION_DISABLED: 'true'
-        run: |
-          set -euo pipefail
-          read -r runtime device_type < <(xcrun simctl list runtimes -j | python3 scripts/ios-simulator-device.py)
-          simulator=$(xcrun simctl create GzaapUITest "$device_type" "$runtime")
-          xcrun simctl boot "$simulator"
-          xcrun simctl bootstatus "$simulator" -b
-          xcrun simctl install "$simulator" "$APP_PATH"
-          maestro --device "$simulator" test .maestro/ios-smoke.yml --test-output-dir "$RUNNER_TEMP/ios-ui-checks" --format junit --output "$RUNNER_TEMP/ios-ui-checks/results.xml"
-
-      - name: Upload iOS screenshots and UI results
-        if: ${{ always() && matrix.target == 'simulator' }}
-        uses: actions/upload-artifact@v4
-        with:
-          name: ios-ui-checks
-          path: ${{ runner.temp }}/ios-ui-checks/
-          if-no-files-found: ignore
-          retention-days: 7
-
       - name: Upload build logs
         if: ${{ always() }}
         uses: actions/upload-artifact@v4
@@ -213,9 +182,78 @@ jobs:
           if-no-files-found: ignore
           retention-days: 7
 
+  # On a machine of its own: after a build the runner can be too slow to start a
+  # simulator, and a repeat should not have to build the app again.
+  checks:
+    name: iPhone interface checks
+    needs: ipa
+    if: ${{ !cancelled() && (needs.ipa.result == 'success' || inputs.app_run_id != '') }}
+    runs-on: xcode-27
+    timeout-minutes: 45
+    permissions:
+      contents: read
+      actions: read
+    env:
+      DEVELOPER_DIR: /Applications/Xcode_27.1.app/Contents/Developer
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+
+      - name: Download simulator app
+        uses: actions/download-artifact@v4
+        with:
+          name: ios-simulator
+          path: ${{ runner.temp }}/simulator
+          run-id: ${{ inputs.app_run_id || github.run_id }}
+          github-token: ${{ github.token }}
+
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+
+      - name: Install Maestro CLI
+        run: |
+          curl -fL --retry 3 https://github.com/mobile-dev-inc/maestro/releases/download/cli-2.11.0/maestro.zip -o "$RUNNER_TEMP/maestro.zip"
+          unzip -q "$RUNNER_TEMP/maestro.zip" -d "$RUNNER_TEMP/maestro"
+          echo "$RUNNER_TEMP/maestro/maestro/bin" >> "$GITHUB_PATH"
+
+      - name: Start simulator
+        timeout-minutes: 12
+        run: |
+          ditto -x -k "$RUNNER_TEMP/simulator/Gzaap-simulator.zip" "$RUNNER_TEMP/simulator"
+          read -r runtime device_type < <(xcrun simctl list runtimes -j | python3 scripts/ios-simulator-device.py)
+          simulator=$(xcrun simctl create GzaapUITest "$device_type" "$runtime")
+          echo "SIMULATOR=$simulator" >> "$GITHUB_ENV"
+          xcrun simctl boot "$simulator"
+          xcrun simctl bootstatus "$simulator" -b
+          xcrun simctl install "$simulator" "$RUNNER_TEMP/simulator/Gzaap.app"
+
+      - name: Run iPhone interface checks
+        timeout-minutes: 20
+        env:
+          MAESTRO_CLI_NO_ANALYTICS: '1'
+          MAESTRO_CLI_ANALYSIS_NOTIFICATION_DISABLED: 'true'
+          MAESTRO_DRIVER_STARTUP_TIMEOUT: '300000'
+        run: maestro --device "$SIMULATOR" test .maestro/ios-smoke.yml --test-output-dir "$RUNNER_TEMP/ios-ui-checks" --format junit --output "$RUNNER_TEMP/ios-ui-checks/results.xml"
+
+      - name: Upload iOS screenshots and UI results
+        if: ${{ always() }}
+        uses: actions/upload-artifact@v4
+        with:
+          name: ios-ui-checks
+          path: ${{ runner.temp }}/ios-ui-checks/
+          if-no-files-found: ignore
+          overwrite: true
+          retention-days: 7
+
   publish:
     name: Attach IPA to GitHub release
-    needs: ipa
+    needs: [ipa, checks]
     if: ${{ github.event_name == 'workflow_dispatch' && inputs.release_tag != '' }}
     runs-on: ubuntu-latest
     permissions:
