@@ -45,7 +45,7 @@ import { RouteLines } from './route-lines';
 import { SCENE_INK } from './scene-look';
 import { useSnowLine } from './use-scene-look';
 import type { SceneRoute } from './scene-trip';
-import { Tinted, useTone } from './tinted';
+import { Tinted, TintedLandmarks, useLandmarksApart } from './tinted';
 import {
   bakedLook,
   DP_PER_PIXEL,
@@ -793,20 +793,24 @@ function Tiles({ look, view, before = null, underlay = true, levels }: {
 }
 
 /**
- * The trip's lines, and the handmade places that rise in front of the ones passing behind them. On a
- * picture in the tone of the theme these places are all there, so that each keeps its colours at any zoom.
+ * The trip's lines, and the handmade places that rise in front of the ones passing behind them. Where the
+ * tone lies over the whole picture these places are all there, so that each keeps its colours at any zoom.
  */
 function Lines({ look, routes, view }: { look: SceneLook; routes: SceneRoute[]; view: SceneView }) {
   const baked = bakedLook(look);
   const snowLine = useSnowLine();
-  const toned = useTone(look) != null;
+  const all = useLandmarksApart(look);
   if (!routes.length) return null;
   const raised = tilesFor(view.rect, view.level, key => tileSource(baked, 'art', key, snowLine) != null)
-    .filter(tile => tileSource(baked, 'front', tile.key, snowLine) != null && (toned || standsBefore(tile, routes)));
+    .filter(tile => tileSource(baked, 'front', tile.key, snowLine) != null && (all || standsBefore(tile, routes)));
   return (
     <>
       <RouteLines look={look} routes={routes} level={view.level} rect={view.rect} />
-      {raised.length ? <TileLevels look={baked} snowLine={snowLine} layer="front" tiles={raised} /> : null}
+      {raised.length ? (
+        <TintedLandmarks look={look}>
+          <TileLevels look={baked} snowLine={snowLine} layer="front" tiles={raised} />
+        </TintedLandmarks>
+      ) : null}
     </>
   );
 }

@@ -37,3 +37,30 @@ export function mapTint(colors: Pick<AppColors, 'theme' | 'mode' | 'primary' | '
   const opacity = Math.round(lean[look] * 255).toString(16).padStart(2, '0');
   return { sky, tone: lean[look] ? `${tone}${opacity}` : null };
 }
+
+const LUMA = [0.3, 0.59, 0.11] as const;
+const channels = (hex: string) => [1, 3, 5].map(at => parseInt(hex.slice(at, at + 2), 16));
+
+/**
+ * The same blending as the CSS mode `color`, as a colour matrix (4 rows of 5, the last of each added
+ * on a scale of 255): the hue of the tone, the light and shade of the picture. Give it the `tone` of `mapTint`.
+ */
+export function toneMatrix(tone: string) {
+  const lean = parseInt(tone.slice(7, 9), 16) / 255;
+  const paint = channels(tone);
+  const light = paint.reduce((sum, value, i) => sum + value * LUMA[i]!, 0);
+  return [
+    ...paint.flatMap((value, row) => [...LUMA.map((share, i) => lean * share + (i === row ? 1 - lean : 0)), 0, lean * (value - light)]),
+    0, 0, 0, 1, 0,
+  ];
+}
+
+/** A plain colour as it comes out of `toneMatrix`. */
+export function toned(hex: string, tone: string) {
+  const matrix = toneMatrix(tone);
+  const from = channels(hex);
+  return `#${[0, 1, 2].map(row => {
+    const value = from.reduce((sum, channel, i) => sum + channel * matrix[row * 5 + i]!, matrix[row * 5 + 4]!);
+    return Math.round(Math.min(Math.max(value, 0), 255)).toString(16).padStart(2, '0');
+  }).join('').toUpperCase()}`;
+}
