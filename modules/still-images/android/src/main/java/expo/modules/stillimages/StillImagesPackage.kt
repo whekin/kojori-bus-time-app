@@ -24,6 +24,7 @@ class StillImagesPackage : Package {
       override fun onCreate(application: Application) {
         val still = RequestOptions().set(AnimationDecoderOption.DISABLE_ANIMATION_AVIF_DECODER, true)
         Glide.init(application, GlideBuilder().setDefaultRequestOptions(still))
+        keepAvifInGraphicsMemory(application)
       }
     })
 }

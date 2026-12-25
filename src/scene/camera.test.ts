@@ -2,7 +2,22 @@
 import { describe, expect, it } from 'bun:test';
 
 import {
-  cameraFitting, cameraGivingRoom, cameraHolding, clampCamera, containScale, coverScale, flightAt, flightOver, flightTime, flingAt, flingTime, planFlight, releaseVelocity, worldAt,
+  cameraFitting,
+  cameraGivingRoom,
+  cameraHolding,
+  clampCamera,
+  containScale,
+  coverScale,
+  flightAt,
+  flightOver,
+  flightTime,
+  flingAt,
+  flingTime,
+  lookAhead,
+  planFlight,
+  releaseVelocity,
+  slideSpeed,
+  worldAt,
 } from './camera';
 
 const world = { width: 15360, height: 9216 };
@@ -190,5 +205,25 @@ describe('letting go', () => {
     expect(after.scale / 0.3).toBeGreaterThan(1.2);
     expect(worldAt(after, tall, 200, 500).x).toBeCloseTo(fling.world.x);
     expect(flingAt(thrown({ zoom: 5 }), tall, limits, 600).scale).toBeLessThanOrEqual(0.75);
+  });
+});
+
+describe('looking ahead of a moving map', () => {
+  it('looks where new parts come from: against the way the picture slides', () => {
+    expect(lookAhead({ x: 1000, y: 0 })).toEqual({ left: 150, right: 0, top: 0, bottom: 0 });
+    expect(lookAhead({ x: -1000, y: 400 })).toEqual({ left: 0, right: 150, top: 60, bottom: 0 });
+  });
+
+  it('stays at home when the map stands and never goes too far', () => {
+    expect(lookAhead({ x: 0, y: 0 })).toEqual({ left: 0, right: 0, top: 0, bottom: 0 });
+    expect(lookAhead({ x: 0, y: -9000 }).bottom).toBe(320);
+  });
+
+  it('knows the speed of a throw as it wears off, and of a finger', () => {
+    const thrown = { world: { x: 0, y: 0 }, x: 0, y: 0, scale: 1, speed: { x: 2000, y: -500, zoom: 0 } };
+    expect(slideSpeed(thrown, 0, [])).toEqual({ x: 2000, y: -500 });
+    expect(slideSpeed(thrown, 500, []).x).toBeCloseTo(2000 / Math.E, 0);
+    expect(slideSpeed(null, 0, [{ at: 0, x: 10, y: 0, zoom: 0 }, { at: 50, x: 60, y: -20, zoom: 0 }])).toEqual({ x: 1000, y: -400 });
+    expect(slideSpeed(null, 0, [{ at: 0, x: 10, y: 0, zoom: 0 }])).toEqual({ x: 0, y: 0 });
   });
 });

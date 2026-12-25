@@ -28,9 +28,11 @@ import {
   flingAt,
   flingLeft,
   flingTime,
+  lookAhead,
   planFlight,
   releaseVelocity,
   SAMPLE_MS,
+  slideSpeed,
   worldAt,
   type Camera,
   type Flight,
@@ -74,8 +76,9 @@ const UNIT = 1 / (LEVELS[TOP_LEVEL]! * DP_PER_PIXEL);
 const IN_OUT = Easing.inOut(Easing.cubic);
 
 /**
- * Tiles and markers this far outside the view are ready before they slide in, in dp. Every tile on screen takes 2.4 MB of
- * graphics memory. Android gives an app 48 bytes for each pixel of the screen; needing more, it uploads them all again on every frame.
+ * Tiles and markers this far outside the view are ready before they slide in, in dp; a moving map looks further, see
+ * `lookAhead`. Every tile takes about 2 MB of graphics memory. Android gives an app 48 bytes for each pixel of the screen, and
+ * needing more, it uploads everything again on every frame. Tiles stay out of that count (modules/still-images), layers do not.
  */
 const MARGIN = 40;
 /** Leave the rounded corners and the shadow along the top edge of the sheet transparent. */
@@ -415,8 +418,10 @@ export function SceneMap({
       const level = levelFor(at.scale, density);
       const span = tileSpan(level);
       const step = Math.floor(Math.log2(at.scale) * 2);
-      const from = worldAt(at, screen, -MARGIN, -MARGIN);
-      const to = worldAt(at, screen, screen.width + MARGIN, screen.height - clipped + MARGIN);
+      const { mode, samples } = touch.get();
+      const ahead = lookAhead(slideSpeed(fling.get(), glided.get(), mode === 'drag' ? samples : NO_TOUCH.samples));
+      const from = worldAt(at, screen, -MARGIN - ahead.left, -MARGIN - ahead.top);
+      const to = worldAt(at, screen, screen.width + MARGIN + ahead.right, screen.height - clipped + MARGIN + ahead.bottom);
       // Whole tiles, so that nothing in sight is left out before the next ones come into view.
       const [left, top, right, bottom] = [from.x, from.y, to.x, to.y].map(edge => Math.floor(edge / span));
       return {

@@ -236,6 +236,28 @@ export function flingLeft(ms: number) {
   return Math.exp(-ms / GLIDE_MS);
 }
 
+/** Tiles are asked for this long before a moving map gets to them, but no further ahead than so many dp. */
+const AHEAD_MS = 150;
+const MOST_AHEAD = 320;
+
+/** How much further than the view to look, in dp on each side: the picture slides by `speed`, so new parts come in opposite. */
+export function lookAhead(speed: { x: number; y: number }) {
+  'worklet';
+  const reach = (perSecond: number) => Math.min(Math.max(perSecond, 0) * (AHEAD_MS / 1000), MOST_AHEAD);
+  return { left: reach(speed.x), right: reach(-speed.x), top: reach(speed.y), bottom: reach(-speed.y) };
+}
+
+/** How fast the map slides now, in dp a second: thrown, or pulled by a finger. */
+export function slideSpeed(fling: Fling | null, flungMs: number, pulled: Sample[]) {
+  'worklet';
+  if (fling) return { x: fling.speed.x * flingLeft(flungMs), y: fling.speed.y * flingLeft(flungMs) };
+  const first = pulled[0];
+  const last = pulled[pulled.length - 1];
+  if (!first || !last || last.at - first.at < 8) return { x: 0, y: 0 };
+  const seconds = (last.at - first.at) / 1000;
+  return { x: (last.x - first.x) / seconds, y: (last.y - first.y) / seconds };
+}
+
 export function flingTime({ speed }: Fling) {
   'worklet';
   return Math.max(Math.log(Math.hypot(speed.x, speed.y) / STANDS) * GLIDE_MS, speed.zoom ? ZOOM_GLIDE_MS * 4 : 0, 0);
