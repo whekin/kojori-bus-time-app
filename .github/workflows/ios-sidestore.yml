@@ -182,19 +182,18 @@ jobs:
           if-no-files-found: ignore
           retention-days: 7
 
-  # On a machine of its own: after a build the runner can be too slow to start a
-  # simulator, and a repeat should not have to build the app again.
+  # On a machine of its own, so that a repeat does not have to build the app again.
   checks:
     name: iPhone interface checks
     needs: ipa
     if: ${{ !cancelled() && (needs.ipa.result == 'success' || inputs.app_run_id != '') }}
-    runs-on: xcode-27
+    # The image with Xcode 27 is a preview: it is often taken, and its simulator chokes the machine.
+    # An app built there runs on iOS 26 as well.
+    runs-on: macos-26
     timeout-minutes: 45
     permissions:
       contents: read
       actions: read
-    env:
-      DEVELOPER_DIR: /Applications/Xcode_27.1.app/Contents/Developer
     defaults:
       run:
         shell: bash
