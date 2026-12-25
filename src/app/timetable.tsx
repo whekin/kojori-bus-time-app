@@ -638,16 +638,18 @@ function createStyles(C: AppColors) {
     listContent: { paddingHorizontal: SIDE },
     earlierRow: { flexDirection: "row", alignItems: "center", minHeight: 48, marginTop: 8 },
     // Under it the hours stand, and beside them the minutes: so do the icon and the words.
-    earlierIcon: { width: HOUR_WIDTH },
+    earlierIcon: { width: HOUR_WIDTH + 8 },
     earlierText: { color: C.textDim, fontSize: 15, lineHeight: 20, fontWeight: "600" },
     // A plate like the one at the stop: hours on a band of their own, minutes on paper.
-    grid: { marginTop: 8, borderRadius: 18, overflow: "hidden", borderWidth: 1, borderColor: C.border, backgroundColor: C.surface },
+    // It reaches further out than the words around it, as the cards on Buses do.
+    grid: { marginTop: 8, marginHorizontal: -6, borderRadius: 18, overflow: "hidden", borderWidth: 1, borderColor: C.border, backgroundColor: C.surface },
     hourRow: { flexDirection: "row" },
     hourRuled: { borderTopWidth: 1, borderTopColor: C.border },
     hour: { width: HOUR_WIDTH, alignItems: "center", justifyContent: "center", backgroundColor: C.surfaceRaised },
     hourText: { color: C.text, fontFamily: TripFonts.clock, fontSize: 20, lineHeight: 26, fontVariant: ["tabular-nums"] },
-    hourMinutes: { flex: 1, flexDirection: "row", flexWrap: "wrap", rowGap: 2, paddingVertical: 6, paddingHorizontal: 3 },
-    minutes: { minHeight: 34, paddingHorizontal: 4, borderRadius: 12, flexDirection: "row", alignItems: "center", gap: 3 },
+    // More air between departures than inside them. Three stand in a row on a phone 360 wide; the rare fourth goes below.
+    hourMinutes: { flex: 1, flexDirection: "row", flexWrap: "wrap", columnGap: 12, rowGap: 4, paddingVertical: 6, paddingLeft: 8, paddingRight: 2 },
+    minutes: { minHeight: 34, paddingHorizontal: 5, borderRadius: 12, flexDirection: "row", alignItems: "center", gap: 5 },
     minutesText: { color: C.text, fontSize: 18, lineHeight: 24, fontWeight: "700", fontVariant: ["tabular-nums"] },
     colon: { color: C.textFaint },
     minutesRoute: { paddingHorizontal: 3, borderRadius: 6 },
