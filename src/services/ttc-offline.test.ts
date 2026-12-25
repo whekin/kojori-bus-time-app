@@ -152,6 +152,61 @@ describe('ttc offline sync progress', () => {
     expect(client.getQueryState(['transit', 'schedule', `${route.id}/1:01`])?.dataUpdatedAt).toBe(Date.parse(BAKED_AT));
   });
 
+  describe('when TTC gives no timetable', () => {
+    const line = { route: { id: '1:R97505', shortName: '380', longName: 'Test', mode: 'BUS' }, pattern: { patternSuffix: '0:01', headsign: 'Kojori' }, stop: { id: '1:853', label: 'Stop' } };
+    const day = [{ fromDay: 'MONDAY', toDay: 'SUNDAY', serviceDates: ['2027-01-10'], stops: [{ id: '1:853', name: 'Stop', arrivalTimes: '7:02' }] }];
+    const later = new Date(Date.parse(BAKED_AT) + 86_400_000).toISOString();
+
+    /** TTC refuses; our site answers with `site`. */
+    async function ask(site: () => Response, boarding = line, times = 1) {
+      const { forgetSiteTimetable, SITE_TIMETABLE_URL } = await import('./site-timetable');
+      const transit = await import('@/transit/data');
+      forgetSiteTimetable();
+      let asked = 0;
+      globalThis.fetch = mock(async (input: RequestInfo | URL) => {
+        if (String(input) !== SITE_TIMETABLE_URL) return new Response('no', { status: 403 });
+        asked += 1;
+        return site();
+      }) as unknown as typeof fetch;
+      const client = makeQueryClient();
+      await transit.hydrateTransitCache(client);
+      const options = transit.scheduleQuery(boarding);
+      for (let i = 0; i < times; i += 1) await client.fetchQuery({ ...options, staleTime: 0 }).catch(() => {});
+      return { client, transit, state: client.getQueryState(options.queryKey), asked: () => asked };
+    }
+
+    it('takes a newer one from our site and keeps it, and TTC still counts as silent', async () => {
+      const { state, transit } = await ask(() => Response.json({ version: 1, bakedAt: later, schedules: { '380_toKojori': day } }));
+      expect(state).toMatchObject({ data: day, dataUpdatedAt: Date.parse(later), status: 'error', fetchStatus: 'idle' });
+      const restored = makeQueryClient();
+      await transit.hydrateTransitCache(restored);
+      expect(restored.getQueryData(['transit', 'schedule', '1:R97505/0:01'])).toEqual(day);
+    });
+
+    it('keeps its own when the site has nothing newer, nothing readable or no answer', async () => {
+      const same = { version: 1, bakedAt: BAKED_AT, schedules: { '380_toKojori': day } };
+      for (const site of [
+        () => Response.json(same),
+        () => Response.json({ ...same, bakedAt: later, version: 2 }),
+        () => Response.json({ ...same, bakedAt: later, schedules: { '380_toKojori': [{ stops: 'none' }] } }),
+        () => Response.json({ ...same, bakedAt: later, schedules: {} }),
+        () => new Response('<html>', { status: 200 }),
+        () => new Response('no', { status: 404 }),
+      ]) {
+        const { state } = await ask(site);
+        expect(state.dataUpdatedAt).toBe(Date.parse(BAKED_AT));
+        expect(state.data.length).toBeGreaterThan(0);
+        expect(state.data).not.toEqual(day);
+      }
+    });
+
+    it('asks our site once for a while, and never about other routes', async () => {
+      const answer = () => Response.json({ version: 1, bakedAt: later, schedules: { '380_toKojori': day } });
+      expect((await ask(answer, line, 3)).asked()).toBe(1);
+      expect((await ask(answer, { ...line, route: { ...line.route, id: '1:R216088' } })).asked()).toBe(0);
+    });
+  });
+
   it('clears transit cache while preserving settings, location and unrelated queries', async () => {
     const client = makeQueryClient();
     storage.set('@kojori_settings_v2', 'saved favorites');

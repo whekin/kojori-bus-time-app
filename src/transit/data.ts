@@ -21,6 +21,7 @@ import {
   type VehiclePosition,
 } from "@/services/ttc";
 import { reportTtcFailure } from "@/hooks/use-ttc-health";
+import { siteTimetable } from "@/services/site-timetable";
 import type { TtcQueryKind } from "@/services/ttc-query-log";
 import {
   patternKey,
@@ -132,6 +133,7 @@ async function save(
   queryKey: readonly unknown[],
   data: unknown,
   generation: number,
+  updatedAt = Date.now(),
 ) {
   writes = writes
     .catch(() => {})
@@ -142,7 +144,7 @@ async function save(
         JSON.stringify({
           queryKey,
           data,
-          updatedAt: Date.now(),
+          updatedAt,
         } satisfies Envelope),
       );
     })
@@ -377,6 +379,21 @@ export function stopsQuery(
   });
 }
 
+/**
+ * TTC gave no timetable. Ours may have changed since this version of the app was built, so take
+ * the one from our site when it is newer than what the rider sees. The question to TTC stays
+ * failed: it is asked again as usual, and the app goes on saying that TTC does not answer.
+ */
+async function takeSiteTimetable(client: QueryClient, queryKey: readonly unknown[], key: string, generation: number) {
+  const site = await siteTimetable();
+  const data = site?.schedules[key];
+  if (!site || !Array.isArray(data) || !data.length || !validCacheData("schedule", data) || generation !== cacheGeneration) return;
+  const updatedAt = Date.parse(site.bakedAt);
+  if (updatedAt <= (client.getQueryState(queryKey)?.dataUpdatedAt ?? 0)) return;
+  client.setQueryData(queryKey, data, { updatedAt });
+  await save(queryKey, data, generation, updatedAt);
+}
+
 export function scheduleQuery(boarding: Boarding) {
   const queryKey = ["transit", "schedule", patternKey(boarding)];
   const key = bakedKey(boarding) as keyof typeof BAKED_SCHEDULES | null;
@@ -391,16 +408,21 @@ export function scheduleQuery(boarding: Boarding) {
       ? (BAKED_SCHEDULES[key] as unknown as SchedulePeriod[])
       : undefined,
     initialDataUpdatedAt: Date.parse(BAKED_AT),
-    queryFn: async ({ signal }) => {
+    queryFn: async ({ signal, client }) => {
       const generation = cacheGeneration;
-      const data = await request<SchedulePeriod[]>(
-        `/v3/routes/${encodeURIComponent(boarding.route.id)}/schedule?patternSuffix=${encodeURIComponent(boarding.pattern.patternSuffix)}&locale=en`,
-        "schedule",
-        signal,
-      );
-      if (!Array.isArray(data)) throw new Error("TTC timetable unavailable");
-      await save(queryKey, data, generation);
-      return data;
+      try {
+        const data = await request<SchedulePeriod[]>(
+          `/v3/routes/${encodeURIComponent(boarding.route.id)}/schedule?patternSuffix=${encodeURIComponent(boarding.pattern.patternSuffix)}&locale=en`,
+          "schedule",
+          signal,
+        );
+        if (!Array.isArray(data)) throw new Error("TTC timetable unavailable");
+        await save(queryKey, data, generation);
+        return data;
+      } catch (error) {
+        if (key && !signal.aborted && typeof document === "undefined") await takeSiteTimetable(client, queryKey, key, generation);
+        throw error;
+      }
     },
   });
 }

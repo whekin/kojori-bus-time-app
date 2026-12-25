@@ -2,6 +2,9 @@ import { createHash } from 'node:crypto';
 import { readdir, readFile, writeFile } from 'node:fs/promises';
 import { resolve, relative } from 'node:path';
 
+import { BAKED_AT, BAKED_SCHEDULES } from '../assets/ttc-baked';
+import type { SiteTimetable } from '../src/services/site-timetable';
+
 // Must match the `experiments.baseUrl` the export ran with (see web:build).
 const base = (process.env.GZAAP_WEB_BASE_URL ?? '').replace(/\/+$/, '');
 const client = resolve('dist/client');
@@ -29,4 +32,7 @@ const worker = template.replace('__BUILD_ID__', hash.digest('hex').slice(0, 20))
   .replace('const MAP_FOLDERS = __MAP_FOLDERS__;', `const MAP_FOLDERS = ${JSON.stringify(folders)};`)
   .replace('new Set(__SCENE_TILES__)', `new Set(${JSON.stringify(assets.filter(isLazyTile).map(url))})`);
 await writeFile(resolve(client, 'sw.js'), worker);
+// For the phone apps when TTC does not answer them. Written last: the web app does not need it cached.
+await writeFile(resolve(client, 'timetable.json'),
+  JSON.stringify({ version: 1, bakedAt: BAKED_AT, schedules: BAKED_SCHEDULES } satisfies SiteTimetable));
 console.log(`PWA ready under ${base || '/'}: ${assets.filter(file => !isLazyTile(file)).length} assets plus four app pages; ${assets.filter(isLazyTile).length} map tiles load on demand.`);
