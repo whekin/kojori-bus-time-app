@@ -45,6 +45,7 @@ import { RouteLines } from './route-lines';
 import { SCENE_INK } from './scene-look';
 import { useSnowLine } from './use-scene-look';
 import type { SceneRoute } from './scene-trip';
+import { Tinted, useTone } from './tinted';
 import {
   bakedLook,
   DP_PER_PIXEL,
@@ -665,8 +666,13 @@ export function SceneMap({
         collapsable={false}
         {...(Platform.OS === 'web' ? { tabIndex: 0 as const } : null)}>
         <View style={[StyleSheet.absoluteFill, { bottom: clipped, overflow: 'hidden' }]} pointerEvents="box-none">
+          <Tinted look={look} style={StyleSheet.absoluteFill}>
+            <Animated.View style={[styles.world, worldStyle]}>
+              {laidOut ? <Tiles look={look} view={resting ? null : view} before={before} /> : null}
+            </Animated.View>
+          </Tinted>
           <Animated.View style={[styles.world, worldStyle]} pointerEvents="none">
-            {laidOut ? <Tiles look={look} routes={routes} view={resting ? null : view} before={before} /> : null}
+            {laidOut && !resting && view ? <Lines look={look} routes={routes} view={view} /> : null}
           </Animated.View>
           <Animated.View style={[styles.world, markersStyle]} pointerEvents="none">{children?.(lens, view)}</Animated.View>
         </View>
@@ -694,6 +700,7 @@ export function SceneStill({ look, routes, at, scale, focus = 0.5, style, childr
   const { width, height } = size;
   const left = width / 2 - at.x * scale;
   const top = height * focus - at.y * scale;
+  const world = { transform: [{ translateX: left }, { translateY: top }, { scale: scale * UNIT }] };
   const view: SceneView | null = width && height ? {
     rect: { left: -left / scale, top: -top / scale, right: (width - left) / scale, bottom: (height - top) / scale },
     level: levelFor(scale, PixelRatio.get()),
@@ -707,8 +714,13 @@ export function SceneStill({ look, routes, at, scale, focus = 0.5, style, childr
       pointerEvents="none">
       {view ? (
         <>
-          <View style={[styles.world, { transform: [{ translateX: left }, { translateY: top }, { scale: scale * UNIT }] }]}>
-            <Tiles look={look} routes={routes} view={view} underlay={false} levels={[...new Set([Math.min(INSIDE_LEVEL, view.level), view.level])]} />
+          <Tinted look={look} style={StyleSheet.absoluteFill}>
+            <View style={[styles.world, world]}>
+              <Tiles look={look} view={view} underlay={false} levels={[...new Set([Math.min(INSIDE_LEVEL, view.level), view.level])]} />
+            </View>
+          </Tinted>
+          <View style={[styles.world, world]}>
+            <Lines look={look} routes={routes} view={view} />
           </View>
           <StillScale.Provider value={scale}>
             <View style={[styles.world, { transform: [{ translateX: left }, { translateY: top }] }]}>{children}</View>
@@ -740,9 +752,8 @@ function overlap(a: SceneRect, b: SceneRect): SceneRect | null {
   return rect.left < rect.right && rect.top < rect.bottom ? rect : null;
 }
 
-function Tiles({ look, routes, view, before = null, underlay = true, levels }: {
+function Tiles({ look, view, before = null, underlay = true, levels }: {
   look: SceneLook;
-  routes: SceneRoute[];
   view: SceneView | null;
   /** What was in view at another level a moment ago. */
   before?: SceneView | null;
@@ -763,14 +774,9 @@ function Tiles({ look, routes, view, before = null, underlay = true, levels }: {
     ...(stays ? tilesFor(stays, before!.level, has) : []),
   ];
   for (const tile of inView) tiles.set(tile.key, tile);
-  // Handmade places rise in front of the lines that pass behind them, so they are needed only where one does.
-  const raised = view ? tilesFor(view.rect, view.level, has).filter(tile => tileSource(baked, 'front', tile.key, snowLine) != null
-    && standsBefore(tile, routes)) : [];
   return (
     <>
       <TileLevels look={baked} snowLine={snowLine} layer="art" tiles={[...tiles.values()]} />
-      {view && routes.length ? <RouteLines look={look} routes={routes} level={view.level} rect={view.rect} /> : null}
-      {raised.length ? <TileLevels look={baked} snowLine={snowLine} layer="front" tiles={raised} /> : null}
       {/* The picture ends in clouds, not in a straight edge. */}
       {!view || nearEdge(view.rect) ? (
         <Image
@@ -782,6 +788,25 @@ function Tiles({ look, routes, view, before = null, underlay = true, levels }: {
           style={styles.clouds}
         />
       ) : null}
+    </>
+  );
+}
+
+/**
+ * The trip's lines, and the handmade places that rise in front of the ones passing behind them. On a
+ * picture in the tone of the theme these places are all there, so that each keeps its colours at any zoom.
+ */
+function Lines({ look, routes, view }: { look: SceneLook; routes: SceneRoute[]; view: SceneView }) {
+  const baked = bakedLook(look);
+  const snowLine = useSnowLine();
+  const toned = useTone(look) != null;
+  if (!routes.length) return null;
+  const raised = tilesFor(view.rect, view.level, key => tileSource(baked, 'art', key, snowLine) != null)
+    .filter(tile => tileSource(baked, 'front', tile.key, snowLine) != null && (toned || standsBefore(tile, routes)));
+  return (
+    <>
+      <RouteLines look={look} routes={routes} level={view.level} rect={view.rect} />
+      {raised.length ? <TileLevels look={baked} snowLine={snowLine} layer="front" tiles={raised} /> : null}
     </>
   );
 }

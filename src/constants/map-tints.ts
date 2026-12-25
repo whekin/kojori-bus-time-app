@@ -1,0 +1,39 @@
+import type { SceneLook } from '@/scene/tiles';
+
+import type { AppThemeId } from './palettes';
+import type { AppColors } from './theme';
+
+type Tint = {
+  /** The strip of sky under the trip's name. */
+  sky: Record<AppColors['mode'], string>;
+  /** The colour the picture leans to, and how far, from 0 to 1. */
+  tone: string;
+  lean: Record<SceneLook, number>;
+};
+
+/**
+ * How the illustrated map leans towards each theme. Snow and night take a colour well; a summer
+ * day hardly any, or its greens turn muddy. Coal takes colour away instead.
+ */
+export const MAP_TINTS: Record<AppThemeId, Tint> = {
+  mist: { sky: { light: '#D8E1E5', dark: '#1A2429' }, tone: '#7FA3B4', lean: { winter: 0.3, winternight: 0.4, day: 0.15, evening: 0.4 } },
+  // Its night is the map's own.
+  hillside: { sky: { light: '#F1E3C6', dark: '#1F2542' }, tone: '#D79A55', lean: { winter: 0.24, winternight: 0, day: 0.15, evening: 0 } },
+  river: { sky: { light: '#CADDF6', dark: '#0F2342' }, tone: '#3D7FE0', lean: { winter: 0.26, winternight: 0.3, day: 0.1, evening: 0.3 } },
+  pines: { sky: { light: '#CDE4D4', dark: '#0E291F' }, tone: '#2F9A5E', lean: { winter: 0.26, winternight: 0.32, day: 0.18, evening: 0.32 } },
+  saperavi: { sky: { light: '#F0D5DD', dark: '#331826' }, tone: '#C24C7C', lean: { winter: 0.22, winternight: 0.3, day: 0.1, evening: 0.3 } },
+  coal: { sky: { light: '#E6E5E4', dark: '#0A0A0A' }, tone: '#808080', lean: { winter: 0.6, winternight: 0.7, day: 0.35, evening: 0.7 } },
+};
+
+/** With the phone's own colours, whatever the wallpaper is. */
+const DEVICE_LEAN: Tint['lean'] = { winter: 0.24, winternight: 0.3, day: 0.1, evening: 0.3 };
+
+/** The sky over the map, and the see-through colour to blend into its picture; null leaves it as it is drawn. */
+export function mapTint(colors: Pick<AppColors, 'theme' | 'mode' | 'primary' | 'surface' | 'surfaceRaised'>, look: SceneLook) {
+  const { theme, mode } = colors;
+  const { sky, tone, lean } = theme === 'device'
+    ? { sky: mode === 'light' ? colors.surfaceRaised : colors.surface, tone: colors.primary, lean: DEVICE_LEAN }
+    : { ...MAP_TINTS[theme], sky: MAP_TINTS[theme].sky[mode] };
+  const opacity = Math.round(lean[look] * 255).toString(16).padStart(2, '0');
+  return { sky, tone: lean[look] ? `${tone}${opacity}` : null };
+}

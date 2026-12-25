@@ -5,6 +5,7 @@ import type { Favorite } from '@/transit/model';
 
 import { StopStill } from './stop-still';
 import { NO_SNOW, SNOW_EVERYWHERE } from './tiles';
+import { Tinted } from './tinted';
 import { useSceneLook, useSnowLine } from './use-scene-look';
 
 // High-resolution crops from scripts/miniature/postcards.ts, available before any tiles download.
@@ -34,5 +35,9 @@ export function TripPostcard({ trip, height, covered }: { trip: Favorite; height
   const source = direction === 'toKojori'
     ? fortress[winter && snow === NO_SNOW ? (look === 'winter' ? 'day' : 'evening') : look]
     : bridge[winter && snow !== SNOW_EVERYWHERE ? (`${look}bare` as const) : look];
-  return <Image source={source} contentFit="cover" style={{ height }} accessible={false} />;
+  return (
+    <Tinted look={look} style={{ height }}>
+      <Image source={source} contentFit="cover" style={{ height }} accessible={false} />
+    </Tinted>
+  );
 }

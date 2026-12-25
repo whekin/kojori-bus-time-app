@@ -22,9 +22,14 @@ export function useSnowLine() {
   return useSettings().settings.snowLine;
 }
 
+/** What the map looks like in fact: with no snow anywhere, its winter is a summer. */
+export function useWornLook(look: SceneLook): SceneLook {
+  const dry = useSnowLine() === NO_SNOW;
+  return !dry ? look : look === 'winter' ? 'day' : look === 'winternight' ? 'evening' : look;
+}
+
 /** The sprites of something that moves or stands on the map. With no snow anywhere, none lies on the roofs of buses. */
 export function usePropImage(look: SceneLook, sheet: string) {
-  const dry = useSnowLine() === NO_SNOW;
-  const worn = !dry ? look : look === 'winter' ? 'day' : look === 'winternight' ? 'evening' : look;
+  const worn = useWornLook(look);
   return PROP_IMAGES[`${worn}-${sheet}`] ?? PROP_IMAGES[`day-${sheet}`];
 }

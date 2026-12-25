@@ -24,6 +24,7 @@ import { HEADER_HEIGHT, TripHeader } from '@/components/trip-header';
 import type { TripMapHandle, TripMapStop, TripMapVehicle, TripRoute } from '@/components/trip-map';
 import { TtcStatusButton } from '@/components/ttc-status-button';
 import { getCuratedStopIds } from '@/constants/curated-stops';
+import { mapTint } from '@/constants/map-tints';
 import { alpha, type AppColors } from '@/constants/theme';
 import { useAppColors, useResolvedAppThemeMode } from '@/hooks/use-app-colors';
 import { useBackStep } from '@/hooks/use-back-step';
@@ -40,7 +41,7 @@ import { useTabNav } from '@/hooks/use-tab-nav';
 import { combineData, useTripRoutes, useTripVehicles } from '@/hooks/use-trip-map';
 import { useTtcStatusRefresh } from '@/hooks/use-ttc-status-refresh';
 import { useWatchedPosition } from '@/map';
-import { SCENE_INK, sceneLookFor } from '@/scene/scene-look';
+import { sceneLookFor } from '@/scene/scene-look';
 import { tripInScene } from '@/scene/scene-trip';
 import { TripScene } from '@/scene/trip-scene';
 import { useWinterMap } from '@/scene/use-scene-look';
@@ -363,7 +364,7 @@ function MountedMap({ trip, isActive, suspended = false, cover }: TripMapPanePro
   }
 
   const scene = mapKind === 'scene';
-  const { sky, ink } = SCENE_INK[sceneLookFor(themeMode, winter)];
+  const { sky } = mapTint(colors, sceneLookFor(themeMode, winter));
   const headerBottom = insets.top + HEADER_HEIGHT + TAGS_HEIGHT;
   const covered = cover?.usual ?? insets.bottom + tabInset;
   // The drawn map goes along with the sheet at half its pace, so what is in the middle stays there. It
@@ -496,7 +497,7 @@ function MountedMap({ trip, isActive, suspended = false, cover }: TripMapPanePro
         </View>
       ) : null}
 
-      <TripHeader sky={scene ? sky : colors.bg} ink={scene ? ink : colors.text} top={insets.top} actions={<TtcStatusButton large />}>
+      <TripHeader sky={scene ? sky : colors.bg} ink={colors.text} top={insets.top} actions={<TtcStatusButton large />}>
         <Animated.View style={[styles.tags, tagsFade]} pointerEvents="box-none">
           {routes.length > TAGS_IN_VIEW
             ? <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={styles.tagRow}>{tags}</ScrollView>

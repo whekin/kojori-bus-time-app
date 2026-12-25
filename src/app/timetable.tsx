@@ -28,6 +28,7 @@ import {
 } from "@/components/timetable-rows";
 import { TripFonts, type AppColors } from "@/constants/theme";
 import { useBottomTabInset, useMapBeside } from "@/hooks/use-layout";
+import { mapTint } from "@/constants/map-tints";
 import { useAppColors } from "@/hooks/use-app-colors";
 import { useClosestTripStop } from "@/hooks/use-closest-stop";
 import { useI18n } from "@/hooks/use-i18n";
@@ -52,7 +53,6 @@ import {
 } from "@/transit/model";
 import { riderDeparture, waitUntil } from "@/transit/rider-departure";
 import { RouteTag, routeColor, tripAccent } from "@/transit/ui";
-import { SCENE_INK } from "@/scene/scene-look";
 import { useSceneLook } from "@/scene/use-scene-look";
 import { tripInScene } from "@/scene/scene-trip";
 import { StopStill } from "@/scene/stop-still";
@@ -422,7 +422,7 @@ export default function TimetableScreen({
           <>
             <View style={styles.stillWrap}>
               <StopStill trip={trip} height={insets.top + STILL_HEIGHT} covered={SHEET_OVERLAP} />
-              <TripHeader sky={SCENE_INK[look].sky} ink={SCENE_INK[look].ink} top={insets.top} actions={<TtcStatusButton large />} />
+              <TripHeader sky={mapTint(colors, look).sky} ink={colors.text} top={insets.top} actions={<TtcStatusButton large />} />
             </View>
             <View style={styles.stopSheet}>
               <ThemeMotif theme={colors.theme} mode={colors.mode} />
