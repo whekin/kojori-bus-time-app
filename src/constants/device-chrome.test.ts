@@ -1,6 +1,7 @@
 // @ts-nocheck
 import { describe, expect, it } from 'bun:test';
 
+import { contrast, luminance } from './contrast';
 import { deviceChrome, DEVICE_TONES, mixHex, type DeviceTonalPalettes } from './device-chrome';
 
 // A grey ramp per palette, tinted by a different channel each, so a token
@@ -23,19 +24,6 @@ const device: DeviceTonalPalettes = {
   neutral2: ramp('n'),
 };
 
-function luminance(hex: string) {
-  const [r, g, b] = [1, 3, 5].map(i => {
-    const c = parseInt(hex.slice(i, i + 2), 16) / 255;
-    return c <= 0.03928 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4;
-  });
-  return 0.2126 * r! + 0.7152 * g! + 0.0722 * b!;
-}
-
-function contrast(a: string, b: string) {
-  const [hi, lo] = [luminance(a), luminance(b)].sort((x, y) => y - x);
-  return (hi! + 0.05) / (lo! + 0.05);
-}
-
 describe('mixHex', () => {
   it('mixes channel by channel', () => {
     expect(mixHex('#000000', '#FFFFFF', 0)).toBe('#000000');
@@ -54,7 +42,7 @@ describe('deviceChrome', () => {
       expect(chrome.primary).toBe(mode === 'light' ? device.accent1['600'] : device.accent1['200']);
     });
 
-    it(`steps surfaces like HILLSIDE and keeps text readable (${mode})`, () => {
+    it(`steps surfaces like the themes and keeps text readable (${mode})`, () => {
       const c = deviceChrome(device, mode);
       const step = mode === 'light' ? -1 : 1;
       const depth = [c.bg, c.surfaceHigh, c.surfaceRaised].map(luminance);

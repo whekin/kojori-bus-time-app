@@ -63,7 +63,7 @@ describe("widget times", () => {
   const build = (serviceDates: string[], boardingId = "1:3078") =>
     buildFavoritesWidget([{ ...trip, boardings: [{ ...center, stop: { ...center.stop, id: boardingId } }] }],
       new Map([["1:R98445/0:01", [{ fromDay: "MONDAY", toDay: "SUNDAY", serviceDates, stops: [{ id: boardingId, name: "", position: 1, arrivalTimes: "16:48,16:50" }] }]]]),
-      "en", palette, {}, "gzaap", Date.parse("2026-12-23T16:00:00+04:00")).directions.t!;
+      "en", palette, {}, "device", Date.parse("2026-12-23T16:00:00+04:00")).directions.t!;
 
   it("are when to be at the stop, day by day, as in the app", () => {
     const { periodGroups, items } = build(week);

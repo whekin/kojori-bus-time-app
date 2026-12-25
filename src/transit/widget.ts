@@ -57,6 +57,9 @@ function usualPeriods(boarding: Boarding, period: WidgetPeriod): WidgetPeriod[] 
   });
 }
 
+export type WidgetInks = { surface: string; raised: string; text: string; dim: string; accent: string };
+export type WidgetChrome = Record<"dark" | "light", WidgetInks>;
+
 export function buildFavoritesWidget(
   favorites: Favorite[],
   schedules: Map<string, SchedulePeriod[]>,
@@ -64,8 +67,8 @@ export function buildFavoritesWidget(
   /** Route colours to write with, and `fills` of the same routes to put white text on. */
   palette: Record<"dark" | "light", { text: string[]; fills: string[] }>,
   ownStopNames: OwnStopNames = {},
-  /** Whose colours the widget wears: the app's own or the phone's, as the app itself. */
-  colors: "gzaap" | "device" = "gzaap",
+  /** What the widget wears, as the app itself: one of its themes, by day and by night, or the phone's own colours. */
+  chrome: WidgetChrome | "device" = "device",
   now = Date.now(),
 ) {
   const snapshots = favorites.map((favorite) => {
@@ -168,7 +171,8 @@ export function buildFavoritesWidget(
     schemaVersion: FAVORITES_WIDGET_SCHEMA,
     favoriteOrder: favorites.map((f) => f.id),
     directions,
-    colors,
+    colors: chrome === "device" ? "device" : "theme",
+    ...(chrome === "device" ? null : { chrome }),
     // Native widgets colour by route id; the first trip a route appears in
     // decides, matching how the app colours that trip.
     routeColors: Object.fromEntries(

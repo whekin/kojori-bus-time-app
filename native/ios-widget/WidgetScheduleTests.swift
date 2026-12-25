@@ -68,6 +68,13 @@ enum WidgetScheduleTests {
         assert(gapSchedule.departures(after: date("2026-11-02T20:00:00Z"), stopID: "gap").first?.date == date("2026-11-04T03:00:00Z"))
         let migratedStop = WidgetStop(id: "legacy:toKojori:1:2994", stopId: "1:2994", direction: "Kojori", names: [:], routes: [:])
         assert(WidgetSchedule(schemaVersion: 2, bakedAt: "", stops: [migratedStop]).resolveStop("toKojori:1:2994")?.id == migratedStop.id)
+        let inks = ["surface": "#F2F6F8", "text": "#1B2A30", "dim": "#4A5960", "accent": "#0066FF"]
+        let chrome = WidgetChrome(["chrome": ["light": inks, "dark": inks]])
+        assert(chrome?.light.accent == WidgetChrome.Ink("#0066FF"))
+        assert(chrome?.light.accent.blue == 1 && chrome?.light.accent.red == 0)
+        assert(WidgetChrome(["chrome": ["light": inks]]) == nil)
+        assert(WidgetChrome(["chrome": ["light": inks, "dark": ["surface": "red"]]]) == nil)
+        assert(WidgetChrome(nil) == nil)
         // Every output JSON must decode through the same model the extension uses.
         let data = try Data(contentsOf: URL(fileURLWithPath: CommandLine.arguments[1]))
         let bundled = try JSONDecoder().decode(WidgetSchedule.self, from: data)

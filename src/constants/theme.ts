@@ -8,6 +8,7 @@ import '@/global.css';
 import { Platform } from 'react-native';
 
 import { deviceChrome, type DeviceTonalPalettes } from './device-chrome';
+import { DEFAULT_THEME, THEME_IDS, THEMES, type AppThemeId } from './palettes';
 
 export { DEVICE_TONES, type DeviceTonalPalettes } from './device-chrome';
 
@@ -39,24 +40,9 @@ export type AppColorTokens = {
   route4: string;
 };
 
-/**
- * Gzaap 2.0 has one look, taken from the illustrated map: paper and pine by day,
- * dusk with lit windows in the dark.
- */
-export const HILLSIDE: Record<AppResolvedThemeMode, AppColorTokens> = {
+/** Colours that mean something. They are the same in every theme, on the map, in the list and in the widget. */
+export const SIGNS = {
   light: {
-    bg: '#FBF6EA',
-    surface: '#FFFDF7',
-    surfaceHigh: '#F3ECDB',
-    surfaceRaised: '#E9DFC9',
-    panel: '#F7F0E0',
-    panelHigh: '#EFE6D2',
-    border: '#E3DAC5',
-    borderStrong: '#CBBFA3',
-    text: '#143F38',
-    textDim: '#46645C',
-    textFaint: '#5F766D',
-    primary: '#C63E21',
     route380: '#0D5C50',
     route316: '#B8432A',
     live: '#0D7A66',
@@ -68,18 +54,6 @@ export const HILLSIDE: Record<AppResolvedThemeMode, AppColorTokens> = {
     route4: '#74458F',
   },
   dark: {
-    bg: '#171C33',
-    surface: '#222846',
-    surfaceHigh: '#2B3257',
-    surfaceRaised: '#363E66',
-    panel: '#1B2140',
-    panelHigh: '#252C4E',
-    border: '#3A4168',
-    borderStrong: '#545C88',
-    text: '#F6EAD9',
-    textDim: '#C6C2CE',
-    textFaint: '#A0A1BC',
-    primary: '#FF8A68',
     route380: '#7FDCC2',
     route316: '#FF9C7D',
     live: '#7FE0C0',
@@ -90,23 +64,31 @@ export const HILLSIDE: Record<AppResolvedThemeMode, AppColorTokens> = {
     route3: '#8FC3FF',
     route4: '#DCAAF2',
   },
+} satisfies Record<AppResolvedThemeMode, Partial<AppColorTokens>>;
+
+/** Where the app's chrome takes its colours from: one of Gzaap's themes, or the phone's Material You. */
+export type AppColorSource = AppThemeId | 'device';
+export const DEFAULT_APP_COLOR_SOURCE: AppColorSource = DEFAULT_THEME;
+
+export type AppColors = AppColorTokens & {
+  mode: AppResolvedThemeMode;
+  /** The theme these are of, for what else a theme brings along; `device` on Material You. */
+  theme: AppColorSource;
 };
 
-export type AppColors = AppColorTokens & { mode: AppResolvedThemeMode };
-
-/** Where the app's chrome takes its colours from: Gzaap's own, or the phone's Material You. */
-export type AppColorSource = 'gzaap' | 'device';
-export const DEFAULT_APP_COLOR_SOURCE: AppColorSource = 'gzaap';
-
 export function isAppColorSource(value: unknown): value is AppColorSource {
-  return value === 'gzaap' || value === 'device';
+  return value === 'device' || THEME_IDS.some(id => id === value);
 }
 
+/** Before Android 12 there is no Material You to follow, and `device` looks like the default theme. */
 export function getAppColors(
   mode: AppResolvedThemeMode,
+  source: AppColorSource = DEFAULT_APP_COLOR_SOURCE,
   device?: DeviceTonalPalettes | null,
 ): AppColors {
-  return { ...HILLSIDE[mode], ...(device ? deviceChrome(device, mode) : null), mode };
+  const theme = source === 'device' && !device ? DEFAULT_THEME : source;
+  const chrome = THEMES[theme === 'device' ? DEFAULT_THEME : theme][mode];
+  return { ...SIGNS[mode], ...chrome, ...(theme === 'device' && device ? deviceChrome(device, mode) : null), mode, theme };
 }
 
 export const Colors = {

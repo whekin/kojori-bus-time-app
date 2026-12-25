@@ -1,9 +1,9 @@
 <resources>
   <!-- See values. -->
-  <color name="widget_surface">#171C33</color>
-  <color name="widget_surface_high">#2B3257</color>
-  <color name="widget_text">#F6EAD9</color>
-  <color name="widget_text_dim">#C6C2CE</color>
+  <color name="widget_surface">#10171B</color>
+  <color name="widget_surface_high">#273136</color>
+  <color name="widget_text">#EDF1F3</color>
+  <color name="widget_text_dim">#C2C8CC</color>
   <color name="widget_warning">#FFCF7D</color>
 
   <!-- SCENE_INK.evening.tags. -->

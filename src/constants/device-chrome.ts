@@ -25,7 +25,7 @@ export function mixHex(a: string, b: string, t: number) {
  * Backgrounds, cards, borders, text and the accent from the wallpaper. Routes,
  * live, warning and error keep Gzaap's colours: they must look the same on the
  * map, in the list and from phone to phone. The steps between surfaces follow
- * HILLSIDE, so every screen keeps its depth.
+ * the themes in palettes.ts, so every screen keeps its depth.
  */
 export function deviceChrome(p: DeviceTonalPalettes, mode: AppResolvedThemeMode): Partial<AppColorTokens> {
   const n = p.neutral2;

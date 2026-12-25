@@ -2,7 +2,9 @@ import { useEffect, useEffectEvent, useRef } from "react";
 import { useQueryClient } from "@tanstack/react-query";
 import { AppState, Platform } from "react-native";
 
-import { HILLSIDE } from "@/constants/theme";
+import { DEFAULT_THEME, THEMES } from "@/constants/palettes";
+import { SIGNS } from "@/constants/theme";
+import { useDevicePalettesOrNull } from "@/hooks/use-app-colors";
 import { useTripStart } from "@/hooks/use-far-end";
 import { useI18n } from "@/hooks/use-i18n";
 import { useSettings } from "@/hooks/use-settings";
@@ -11,7 +13,7 @@ import type { SchedulePeriod } from "@/services/ttc";
 import { scheduleQuery } from "@/transit/data";
 import { useFavorites } from "@/transit/favorites";
 import { activeBoardings, patternKey } from "@/transit/model";
-import { buildFavoritesWidget } from "@/transit/widget";
+import { buildFavoritesWidget, type WidgetInks } from "@/transit/widget";
 import KojoriWidget from "../../modules/kojori-widget";
 
 /** Both native platforms render the same offline favorite snapshots. */
@@ -19,6 +21,7 @@ export function WidgetSync() {
   const { state, isLoaded } = useFavorites();
   const { resolvedLanguage } = useI18n();
   const { settings: { stopNames, colorSource } } = useSettings();
+  const hasDeviceColors = useDevicePalettesOrNull() !== null;
   const client = useQueryClient();
   const fromStart = useTripStart();
   const queue = useRef(Promise.resolve());
@@ -37,11 +40,15 @@ export function WidgetSync() {
       );
     }
     const colors = (mode: "dark" | "light") => {
-      const c = HILLSIDE[mode];
+      const c = SIGNS[mode];
       return {
         text: [c.route380, c.route316, c.route3, c.route4],
         fills: SCENE_INK[sceneLookFor(mode)].tags,
       };
+    };
+    const inks = (mode: "dark" | "light"): WidgetInks => {
+      const c = THEMES[colorSource === "device" ? DEFAULT_THEME : colorSource][mode];
+      return { surface: c.bg, raised: c.surfaceHigh, text: c.text, dim: c.textDim, accent: c.primary };
     };
     // Widgets follow the stop the rider currently boards at for each trip, but their switch, like the one in the app,
     // goes between the ends of a trip.
@@ -51,7 +58,8 @@ export function WidgetSync() {
       resolvedLanguage,
       { dark: colors("dark"), light: colors("light") },
       stopNames,
-      colorSource,
+      // Only Android 12+ has colours of its own to give; elsewhere the app wears the default theme then.
+      colorSource === "device" && hasDeviceColors ? "device" : { dark: inks("dark"), light: inks("light") },
     );
     await KojoriWidget.syncWidgetState(
       JSON.stringify({
@@ -98,6 +106,6 @@ export function WidgetSync() {
       unsubscribe();
       subscription.remove();
     };
-  }, [client, isLoaded, state.favorites, resolvedLanguage, stopNames, colorSource]);
+  }, [client, isLoaded, state.favorites, resolvedLanguage, stopNames, colorSource, hasDeviceColors]);
   return null;
 }

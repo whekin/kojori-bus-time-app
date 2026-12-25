@@ -4,7 +4,7 @@ import Animated, { Easing, Keyframe } from 'react-native-reanimated';
 import { scheduleOnRN } from 'react-native-worklets';
 
 import { BrandMark } from '@/components/brand-mark';
-import { HILLSIDE } from '@/constants/theme';
+import { DEFAULT_THEME, THEMES } from '@/constants/palettes';
 import { useColorScheme } from '@/hooks/use-color-scheme';
 import { useReducedMotion } from '@/hooks/use-reduced-motion';
 
@@ -51,7 +51,7 @@ export function AnimatedSplashOverlay() {
           scheduleOnRN(setVisible, false);
         }
       })}
-      style={[styles.overlay, { backgroundColor: HILLSIDE[mode].bg }]}>
+      style={[styles.overlay, { backgroundColor: THEMES[DEFAULT_THEME][mode].bg }]}>
       <Animated.View entering={logoKeyframe.duration(totalDuration)}>
         <BrandMark size={SPLASH_MARK} mode={mode} />
       </Animated.View>

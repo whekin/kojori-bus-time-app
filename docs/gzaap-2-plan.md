@@ -9,7 +9,7 @@ The artwork style is approved (2026-12-12): real map data rendered as a flat-sha
 - The boarding-stop map on Departures becomes an illustrated miniature of the real place. The rider recognises a stop by where it is, not by its name.
 - **Our map for every route** (2026-12-12): the picture covers all TTC stops. Only a trip with a stop off the picture would get the street map.
 - Most of the sharp tiles are not in the app: it downloads them from gzaap.whekin.dev/map, next to the web app (2026-12-12). The whole city in softer detail, and 380/316 in full detail, ship inside.
-- One look replaces the four palettes: light, dark (evening) and New Year.
+- One look replaces the four palettes: light, dark (evening) and New Year. *Changed 2026-12-25:* the beige was not liked as the default, so there are six themes with a pattern each, `mist` first; the old look stays as `hillside`.
 - **Material You** (2026-12-13): on Android 12+ the rider can pick "Phone" colours in Settings. Backgrounds, cards, borders, text and the accent come from the wallpaper; the map, route, live, warning and error colours stay ours. Off by default.
 - **One screen for buses and map** (2026-12-13): the map fills the Buses tab and the departures lie over it on a sheet; the Map tab is gone. Riders who need directions get a button that opens the stop in Google Maps.
 - **Landmarks stay at their true positions.** Far ones (Azeula, Udzo, the TV tower) are small discoveries for whoever scrolls there.

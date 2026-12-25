@@ -82,17 +82,23 @@ struct WidgetSchedule: Codable {
         return schedule
     }()
 
-    static var current: WidgetSchedule {
-        let group = Bundle.main.object(forInfoDictionaryKey: "KojoriWidgetAppGroup") as? String ?? "group.com.whekin.kojoribus.shared"
+    /// What the app has last left for the widget.
+    static var synced: [String: Any]? {
         #if os(iOS)
-        if let container = FileManager.default.containerURL(forSecurityApplicationGroupIdentifier: group),
-           let data = try? Data(contentsOf: container.appendingPathComponent("favorites.json")),
-           let root = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
-           let raw = root["iosSchedule"],
+        let group = Bundle.main.object(forInfoDictionaryKey: "KojoriWidgetAppGroup") as? String ?? "group.com.whekin.kojoribus.shared"
+        guard let container = FileManager.default.containerURL(forSecurityApplicationGroupIdentifier: group),
+              let data = try? Data(contentsOf: container.appendingPathComponent("favorites.json")) else { return nil }
+        return try? JSONSerialization.jsonObject(with: data) as? [String: Any]
+        #else
+        return nil
+        #endif
+    }
+
+    static var current: WidgetSchedule {
+        if let raw = synced?["iosSchedule"],
            let encoded = try? JSONSerialization.data(withJSONObject: raw),
            let saved = try? JSONDecoder().decode(WidgetSchedule.self, from: encoded),
            saved.schemaVersion == 2 { return saved }
-        #endif
         return bundled
     }
 
@@ -144,6 +150,33 @@ struct WidgetSchedule: Codable {
             }
         }
         return result.sorted { $0.date == $1.date ? $0.bus < $1.bus : $0.date < $1.date }
+    }
+}
+
+/// The theme chosen in the app, by day and by night.
+struct WidgetChrome: Equatable {
+    struct Ink: Equatable {
+        let red: Double, green: Double, blue: Double
+        init?(_ hex: String?) {
+            guard let hex, hex.count == 7, hex.hasPrefix("#"), let value = Int(hex.dropFirst(), radix: 16) else { return nil }
+            red = Double(value >> 16 & 255) / 255
+            green = Double(value >> 8 & 255) / 255
+            blue = Double(value & 255) / 255
+        }
+    }
+    struct Inks: Equatable {
+        let surface: Ink, text: Ink, dim: Ink, accent: Ink
+        init?(_ raw: Any?) {
+            guard let raw = raw as? [String: String], let surface = Ink(raw["surface"]), let text = Ink(raw["text"]),
+                  let dim = Ink(raw["dim"]), let accent = Ink(raw["accent"]) else { return nil }
+            (self.surface, self.text, self.dim, self.accent) = (surface, text, dim, accent)
+        }
+    }
+    let light: Inks, dark: Inks
+    /// Nil until the app has synced a theme: then the widget wears the system's colours.
+    init?(_ root: [String: Any]?) {
+        guard let raw = root?["chrome"] as? [String: Any], let light = Inks(raw["light"]), let dark = Inks(raw["dark"]) else { return nil }
+        (self.light, self.dark) = (light, dark)
     }
 }
 

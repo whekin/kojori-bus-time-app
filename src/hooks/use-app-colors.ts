@@ -44,7 +44,7 @@ export function AppColorsProvider({ children }: { children: React.ReactNode }) {
   const systemScheme = useColorScheme();
   const devicePalettes = useDevicePalettes();
   const resolvedMode = resolveAppThemeMode(settings.themeMode, systemScheme);
-  const colors = getAppColors(resolvedMode, settings.colorSource === 'device' ? devicePalettes : null);
+  const colors = getAppColors(resolvedMode, settings.colorSource, devicePalettes);
   if (!isLoaded) return null;
 
   return React.createElement(

@@ -8,6 +8,7 @@ import {
   type AppColorSource,
   type AppThemeMode,
 } from '@/constants/theme';
+import { themeAfterPalette } from '@/constants/palettes';
 import {
   DEFAULT_KOJORI_FAVORITES,
   DEFAULT_TBILISI_FAVORITES,
@@ -50,7 +51,7 @@ export interface Settings {
   widgetTbilisiStopId: string;
   /** Legacy direction retained to migrate version-2 stop settings. */
   sharedDirection: SharedDirection;
-  /** Gzaap's own colours, or the phone's Material You (Android 12+) */
+  /** One of Gzaap's themes, or the phone's Material You (Android 12+) */
   colorSource: AppColorSource;
   /** Light, dark, or follow system */
   themeMode: AppThemeMode;
@@ -142,11 +143,11 @@ export function SettingsProvider({ children }: { children: React.ReactNode }) {
           skipStartScreen: _legacySkip,
           hasSeenSmartDirectionPrompt: _legacyPrompt,
           // The four palettes before Gzaap 2.0.
-          paletteId: _legacyPalette,
+          paletteId: legacyPalette,
           ...rest
         } = parsed;
         const launchBehavior = migrateLaunchBehavior(parsed);
-        const colorSource = isAppColorSource(rest.colorSource) ? rest.colorSource : DEFAULT_APP_COLOR_SOURCE;
+        const colorSource = isAppColorSource(rest.colorSource) ? rest.colorSource : themeAfterPalette(legacyPalette);
         const winterMap = isWinterMap(rest.winterMap) ? rest.winterMap : DEFAULT_WINTER_MAP;
         const snowLine = isSnowLine(rest.snowLine) ? rest.snowLine : DEFAULT_SNOW_LINE;
         const stopNames = readOwnStopNames(rest.stopNames);

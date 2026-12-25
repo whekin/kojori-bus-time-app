@@ -47,6 +47,7 @@ struct BusEntry: TimelineEntry {
     let date: Date
     let stop: WidgetStop?
     let departures: [WidgetDeparture]
+    var chrome: WidgetChrome? = nil
 }
 
 struct BusProvider: AppIntentTimelineProvider {
@@ -55,7 +56,7 @@ struct BusProvider: AppIntentTimelineProvider {
         let stop = schedule.resolveStop(configuration.favorite?.id ?? configuration.stop?.id)
         return BusEntry(date: date, stop: stop, departures: Array(schedule.departures(
             after: date, stopID: stop?.id ?? "", route: configuration.favorite == nil ? configuration.routes.bus : "all"
-        ).prefix(16)))
+        ).prefix(16)), chrome: WidgetChrome(WidgetSchedule.synced))
     }
     func placeholder(in context: Context) -> BusEntry {
         entry(at: Date(), configuration: BusConfiguration())
@@ -74,6 +75,28 @@ struct BusProvider: AppIntentTimelineProvider {
         let dates = [now] + transitions.sorted().prefix(60)
         return Timeline(entries: dates.map { entry(at: $0, configuration: configuration) },
                         policy: .after(now.addingTimeInterval(6 * 3600)))
+    }
+}
+
+private extension Color {
+    init(_ ink: WidgetChrome.Ink) { self.init(red: ink.red, green: ink.green, blue: ink.blue) }
+}
+
+/// The theme of the app, or the system's colours before the app has synced one.
+private struct Dressed: ViewModifier {
+    @Environment(\.colorScheme) private var scheme
+    let chrome: WidgetChrome?
+
+    func body(content: Content) -> some View {
+        if let inks = scheme == .dark ? chrome?.dark : chrome?.light {
+            content
+                // The second one is what the views call secondary.
+                .foregroundStyle(Color(inks.text), Color(inks.dim))
+                .tint(Color(inks.accent))
+                .containerBackground(Color(inks.surface), for: .widget)
+        } else {
+            content.containerBackground(.background, for: .widget)
+        }
     }
 }
 
@@ -235,7 +258,7 @@ struct BusWidgetView: View {
         Group {
             if isPortrait { portraitBody } else { compactBody }
         }
-        .containerBackground(.background, for: .widget)
+        .modifier(Dressed(chrome: entry.chrome))
         .widgetURL(entry.stop?.deepLink ?? URL(string: "kojoribs://"))
     }
 }

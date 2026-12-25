@@ -14,6 +14,7 @@ import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { Heading } from "@/components/heading";
 import { RetryButton } from "@/components/retry-button";
 import { StopSelector } from "@/components/stop-selector";
+import { ThemeMotif } from "@/components/theme-motif";
 import { TripHeader } from "@/components/trip-header";
 import { TtcStatusButton } from "@/components/ttc-status-button";
 import {
@@ -423,7 +424,10 @@ export default function TimetableScreen({
               <StopStill trip={trip} height={insets.top + STILL_HEIGHT} covered={SHEET_OVERLAP} />
               <TripHeader sky={SCENE_INK[look].sky} ink={SCENE_INK[look].ink} top={insets.top} actions={<TtcStatusButton large />} />
             </View>
-            <View style={styles.stopSheet}>{stopName}</View>
+            <View style={styles.stopSheet}>
+              <ThemeMotif theme={colors.theme} mode={colors.mode} />
+              {stopName}
+            </View>
           </>
         ) : mapBeside ? (
           <View style={styles.stopBeside}>{stopName}</View>
@@ -571,6 +575,7 @@ function createStyles(C: AppColors) {
       borderTopLeftRadius: SHEET_OVERLAP,
       borderTopRightRadius: SHEET_OVERLAP,
       backgroundColor: C.bg,
+      overflow: "hidden",
     },
     stopBeside: { paddingTop: 12, gap: 14 },
     stop: { minHeight: 48, justifyContent: "center", gap: 2 },

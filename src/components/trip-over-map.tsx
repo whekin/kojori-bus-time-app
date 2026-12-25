@@ -16,6 +16,7 @@ import { DepartureBoard } from '@/components/departure-board';
 import { LiveDot } from '@/components/live-dot';
 import { StopHeader } from '@/components/stop-header';
 import { HEADER_HEIGHT } from '@/components/trip-header';
+import { ThemeMotif } from '@/components/theme-motif';
 import { TripMapPane } from '@/components/trip-map-pane';
 import { UnderCover } from '@/components/under-cover';
 import type { AppColors } from '@/constants/theme';
@@ -58,11 +59,12 @@ function SheetTop() {
 }
 
 function SheetBack({ style, pointerEvents }: BottomSheetBackgroundProps) {
-  const themed = getStyles(useAppColors());
+  const colors = useAppColors();
+  const themed = getStyles(colors);
   return (
     <View style={style} pointerEvents={pointerEvents}>
       <View style={themed.lift} />
-      <View style={themed.sheet} />
+      <View style={themed.sheet}><ThemeMotif theme={colors.theme} mode={colors.mode} /></View>
     </View>
   );
 }
@@ -288,7 +290,7 @@ const styles = StyleSheet.create({
 });
 
 const getStyles = createThemedStyles((C: AppColors) => StyleSheet.create({
-  sheet: { ...StyleSheet.absoluteFill, backgroundColor: C.bg, borderTopLeftRadius: 26, borderTopRightRadius: 26 },
+  sheet: { ...StyleSheet.absoluteFill, backgroundColor: C.bg, borderTopLeftRadius: 26, borderTopRightRadius: 26, overflow: 'hidden' },
   // As tall as the round corners need: a shadow of the whole sheet takes Android 50 MB of GPU memory.
   lift: {
     position: 'absolute', top: 0, left: 0, right: 0, height: 60, borderRadius: 26,

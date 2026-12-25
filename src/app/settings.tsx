@@ -24,6 +24,8 @@ import {
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { BAKED_AT } from '@/assets/ttc-baked';
+import { ThemeMotif } from '@/components/theme-motif';
+import { THEME_NAMES, ThemePicker } from '@/components/theme-picker';
 import { ScrollableBottomSheet } from '@/components/scrollable-bottom-sheet';
 import { SettingsSwitch } from '@/components/settings-switch';
 import { SettingsTripsCard, useTripCountLabel } from '@/components/settings-trips';
@@ -32,6 +34,7 @@ import {
   alpha,
   Fonts,
   type AppColors,
+  DEFAULT_APP_COLOR_SOURCE,
   type AppColorSource,
 } from '@/constants/theme';
 import { useAppColors, useDevicePalettesOrNull, useResolvedAppThemeMode } from '@/hooks/use-app-colors';
@@ -952,10 +955,6 @@ export default function SettingsScreen({ isActive = true, onSubmenuChange }: {
     { value: 'light' as const, label: t('settingsThemeLightShort') },
     { value: 'dark' as const, label: t('settingsThemeDarkShort') },
   ];
-  const colorSourceOptions: { value: AppColorSource; label: string }[] = [
-    { value: 'gzaap', label: 'Gzaap' },
-    { value: 'device', label: t('settingsColorsDevice') },
-  ];
   const winterMapOptions = [
     { value: 'auto' as const, label: t('settingsWinterAuto'), caption: t('settingsWinterAutoNote') },
     { value: 'on' as const, label: t('settingsWinterOn'), caption: t('settingsWinterOnNote') },
@@ -975,9 +974,13 @@ export default function SettingsScreen({ isActive = true, onSubmenuChange }: {
     { value: 'schedule-stale', label: t('ttcScheduleStale'), caption: t('settingsTtcDemoScheduleNote') },
   ];
   const activeLanguageLabel = languageOptions.find(option => option.value === resolvedLanguage)?.label ?? t('commonEnglish');
-  const activeColorsLabel = canUseDeviceColors
-    ? colorSourceOptions.find(option => option.value === selectedColorSource)?.label ?? 'Gzaap'
-    : null;
+  // Colours of the phone that it cannot give look like the default theme.
+  const shownColorSource = selectedColorSource === 'device' && !canUseDeviceColors ? DEFAULT_APP_COLOR_SOURCE : selectedColorSource;
+  const activeColorsLabel = t(shownColorSource === 'device' ? 'settingsColorsDevice' : THEME_NAMES[shownColorSource]);
+  function pickColors(value: AppColorSource) {
+    setSelectedColorSource(value);
+    scheduleAppearanceUpdate({ colorSource: value });
+  }
   const activeThemeLabel = selectedThemeMode === 'system'
     ? t('settingsThemeSystemShort')
     : selectedThemeMode === 'light'
@@ -1040,6 +1043,7 @@ export default function SettingsScreen({ isActive = true, onSubmenuChange }: {
       testID={activeSection ? `settings-page-${activeSection}` : 'settings-root'}
       {...backGesture.panHandlers}
       style={[styles.screen, { paddingTop: insets.top }]}>
+      <ThemeMotif theme={colors.theme} mode={colors.mode} height={insets.top + 120} />
       <View style={[styles.header, styles.contentColumn, { maxWidth: columnWidth }]}>
         {activeSection ? (
           <Pressable
@@ -1134,30 +1138,23 @@ export default function SettingsScreen({ isActive = true, onSubmenuChange }: {
 
         {activeSection === 'appearance' ? (
           <>
-        {canUseDeviceColors ? (
-          <>
-            <View style={styles.sectionMeta}>
-              <Heading style={styles.sectionHeader}>{t('settingsColors')}</Heading>
-              <Text style={styles.sectionNote}>{t('settingsColorsNote')}</Text>
+        <View style={styles.sectionMeta}>
+          <Heading style={styles.sectionHeader}>{t('settingsColors')}</Heading>
+          <Text style={styles.sectionNote}>{t('settingsColorsNote')}</Text>
+        </View>
+        <View style={[styles.card, styles.themes]}>
+          <ThemePicker selected={shownColorSource} onSelect={pickColors} />
+          {canUseDeviceColors ? (
+            <View style={styles.themeOfPhone}>
+              <ThemeModeCard
+                option={{ value: 'device', label: t('settingsColorsDevice') }}
+                selected={shownColorSource === 'device'}
+                colors={colors}
+                onSelect={() => pickColors('device')}
+              />
             </View>
-            <View style={styles.card}>
-              <View style={styles.themeModeRow}>
-                {colorSourceOptions.map(option => (
-                  <ThemeModeCard
-                    key={option.value}
-                    option={option}
-                    selected={selectedColorSource === option.value}
-                    colors={colors}
-                    onSelect={value => {
-                      setSelectedColorSource(value);
-                      scheduleAppearanceUpdate({ colorSource: value });
-                    }}
-                  />
-                ))}
-              </View>
-            </View>
-          </>
-        ) : null}
+          ) : null}
+        </View>
 
         <View style={styles.sectionMeta}>
           <Heading style={styles.sectionHeader}>{t('settingsColorMode')}</Heading>
@@ -1977,6 +1974,8 @@ function createStyles(C: AppColors) {
     launchBehaviorFooterTitle: { color: C.text, fontSize: 13, fontWeight: '600' },
     launchBehaviorFooterNote: { color: C.textDim, fontSize: 12, lineHeight: 17 },
     themeModeRow: { flexDirection: 'row', gap: 10, padding: 12 },
+    themes: { padding: 12, gap: 10 },
+    themeOfPhone: { flexDirection: 'row' },
     themeModePressable: { flex: 1 },
     themeModeButton: {
       minHeight: 48,

@@ -10,27 +10,27 @@ import androidx.annotation.ColorRes
 import androidx.core.content.ContextCompat
 import org.json.JSONObject
 
-// The widget is dressed as the app: in the app's own colours, or in the phone's (Android 12+)
-// when those are chosen in the app's settings. The colours are day/night resources, so the widget
-// always matches the phone's day or night. Only the colours of routes come from the synced app
-// state, as day/night pairs.
+// The widget is dressed as the app: in the theme chosen in the app's settings, or in the phone's
+// own colours (Android 12+). It always matches the phone's day or night. The colours of a theme and
+// of routes come from the synced app state, as day/night pairs; the phone's are day/night resources.
+// The default theme is also in the layouts, for a widget the app has not synced yet.
 //
 // Colours are handed to RemoteViews so that the launcher, not this process,
 // picks the day or night one when it applies the views (Android 12+). The
 // launcher re-applies widgets when the phone switches between day and night,
 // so the widget follows at once instead of at the next minute's refresh.
-// Android 11 and earlier can only take one colour: there resource colours set
-// in the layouts still follow, and route colours are one of four drawables.
+// Android 11 and earlier can only take one colour: there the widget stays in the
+// default theme of the layouts, and route colours are one of four drawables.
 object WidgetTheme {
-  /** What a colour is for, in the app's palette and in the phone's. */
-  enum class Ink(@ColorRes val app: Int, @ColorRes val device: Int) {
-    SURFACE(R.color.widget_surface, R.color.widget_device_surface),
-    RAISED(R.color.widget_surface_high, R.color.widget_device_surface_high),
-    TEXT(R.color.widget_text, R.color.widget_device_text),
-    DIM(R.color.widget_text_dim, R.color.widget_device_text_dim),
+  /** What a colour is for: its name in the synced theme, and the phone's colour for it. */
+  enum class Ink(val key: String, @ColorRes val device: Int) {
+    SURFACE("surface", R.color.widget_device_surface),
+    RAISED("raised", R.color.widget_device_surface_high),
+    TEXT("text", R.color.widget_device_text),
+    DIM("dim", R.color.widget_device_text_dim),
   }
 
-  /** Puts views in the phone's colours when the app wears them. The app's own are already in the layouts. */
+  /** Puts views in the colours the app wears: a theme's, or the phone's. */
   fun dress(
     views: RemoteViews,
     root: JSONObject?,
@@ -38,10 +38,25 @@ object WidgetTheme {
     background: Map<Int, Ink> = emptyMap(),
     icon: Map<Int, Ink> = emptyMap(),
   ) {
-    if (Build.VERSION.SDK_INT < Build.VERSION_CODES.S || root?.optString("colors") != "device") return
-    text.forEach { (id, ink) -> views.setColorStateList(id, "setTextColor", ink.device) }
-    background.forEach { (id, ink) -> views.setColorStateList(id, "setBackgroundTintList", ink.device) }
-    icon.forEach { (id, ink) -> views.setColorStateList(id, "setImageTintList", ink.device) }
+    if (Build.VERSION.SDK_INT < Build.VERSION_CODES.S || root == null) return
+    val fromPhone = root.optString("colors") == "device"
+    fun paint(views: RemoteViews, id: Int, method: String, ink: Ink) {
+      if (fromPhone) return views.setColorStateList(id, method, ink.device)
+      val (day, night) = themeInk(root, ink) ?: return
+      views.setColorStateList(id, method, ColorStateList.valueOf(Color.parseColor(day)), ColorStateList.valueOf(Color.parseColor(night)))
+    }
+    text.forEach { (id, ink) -> paint(views, id, "setTextColor", ink) }
+    background.forEach { (id, ink) -> paint(views, id, "setBackgroundTintList", ink) }
+    icon.forEach { (id, ink) -> paint(views, id, "setImageTintList", ink) }
+  }
+
+  private val HEX = Regex("#[0-9A-Fa-f]{6}")
+
+  /** A colour of the synced theme by day and by night, or null when the app has not said both. */
+  internal fun themeInk(root: JSONObject, ink: Ink): Pair<String, String>? {
+    val chrome = root.optJSONObject("chrome") ?: return null
+    val (day, night) = listOf("light", "dark").map { chrome.optJSONObject(it)?.optString(ink.key).orEmpty() }
+    return if (HEX.matches(day) && HEX.matches(night)) day to night else null
   }
 
   /** Fills a route's tag with the colour the route has in its trip, under white type. */

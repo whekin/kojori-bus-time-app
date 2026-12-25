@@ -1,10 +1,10 @@
 <resources>
-  <!-- The app's HILLSIDE colours (src/constants/theme.ts). The widget follows the phone's
-       day and night, independent of the theme chosen in the app. -->
-  <color name="widget_surface">#FBF6EA</color>
-  <color name="widget_surface_high">#F3ECDB</color>
-  <color name="widget_text">#143F38</color>
-  <color name="widget_text_dim">#46645C</color>
+  <!-- The app's default theme (src/constants/palettes.ts), until the app has synced the one chosen
+       in it. The widget follows the phone's day and night. -->
+  <color name="widget_surface">#F2F6F8</color>
+  <color name="widget_surface_high">#E7EEF1</color>
+  <color name="widget_text">#202E33</color>
+  <color name="widget_text_dim">#4A585D</color>
   <color name="widget_warning">#9A5A16</color>
 
   <!-- Fills to put white type on (route numbers), as the app's route tags (SCENE_INK.day.tags in

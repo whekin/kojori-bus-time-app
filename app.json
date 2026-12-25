@@ -36,7 +36,7 @@
         "android.permission.WRITE_EXTERNAL_STORAGE"
       ],
       "allowBackup": false,
-      "backgroundColor": "#171C33",
+      "backgroundColor": "#10171B",
       "versionCode": 2026092300,
       "predictiveBackGestureEnabled": false
     },
@@ -66,9 +66,9 @@
       [
         "expo-splash-screen",
         {
-          "backgroundColor": "#FBF6EA",
+          "backgroundColor": "#F2F6F8",
           "dark": {
-            "backgroundColor": "#171C33"
+            "backgroundColor": "#10171B"
           },
           "android": {
             "drawable": {

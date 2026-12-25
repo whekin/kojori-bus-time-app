@@ -14,6 +14,15 @@ class WidgetSchedulesTest {
     val first = (0 until items.length()).map { items.getJSONObject(it).getLong("departureEpochMs") }.minOrNull()
     assertEquals(time("2026-11-04T03:00:00Z"), first)
   }
+
+  @Test fun theThemeOfTheAppIsTakenOnlyWhenWhole() {
+    val root = JSONObject("""{"colors":"theme","chrome":{"light":{"surface":"#F2F6F8","text":"#1B2A30","dim":"grey"},"dark":{"surface":"#10171A","dim":"#C2C9CD"}}}""")
+    assertEquals("#F2F6F8" to "#10171A", WidgetTheme.themeInk(root, WidgetTheme.Ink.SURFACE))
+    assertNull(WidgetTheme.themeInk(root, WidgetTheme.Ink.TEXT))
+    assertNull(WidgetTheme.themeInk(root, WidgetTheme.Ink.DIM))
+    assertNull(WidgetTheme.themeInk(JSONObject("{}"), WidgetTheme.Ink.SURFACE))
+  }
+
   private fun time(value: String) = Instant.parse(value).toEpochMilli()
   private fun snapshot(): JSONObject = JSONObject("""{
     "periodGroups":[{"id":"route-101","routeId":"1:R216088","bus":"101","periods":[
