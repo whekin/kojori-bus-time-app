@@ -10,14 +10,13 @@ const span = tileSpan(TOP);
 const box = tileBox({ level: TOP, column: 3, row: 4 });
 const at = (x, y) => ({ x: (3 + x) * span, y: (4 + y) * span });
 const road = (...points) => ({ x: points.map(point => point.x), y: points.map(point => point.y) });
-const numbers = d => d.match(/-?[\d.]+/g).map(Number);
 
 describe('route lines in tiles', () => {
   it('draws a street as one shape in tile coordinates', () => {
     const [shape, ...rest] = lineInTile(road(at(0.25, 0.5), at(0.5, 0.5), at(0.5, 0.75)), TOP, box);
     expect(rest).toEqual([]);
-    expect(shape.d).toMatch(/^M[\d.]+ [\d.]+L[\d.]+ [\d.]+L[\d.]+ [\d.]+$/);
-    const [x, y] = numbers(shape.d);
+    expect(shape.flat).toHaveLength(6);
+    const [x, y] = shape.flat;
     expect(x / TILE_SIDE).toBeCloseTo(0.25, 1);
     expect(y / TILE_SIDE).toBeCloseTo(0.5, 1);
   });
@@ -31,7 +30,7 @@ describe('route lines in tiles', () => {
   it('meets itself at the edge between two tiles', () => {
     const line = road(at(0.5, 0.5), at(1.5, 0.6));
     const next = tileBox({ level: TOP, column: 4, row: 4 });
-    const [[ax, ay], [bx, by]] = [box, next].map(one => numbers(lineInTile(line, TOP, one)[0].d));
+    const [[ax, ay], [bx, by]] = [box, next].map(one => lineInTile(line, TOP, one)[0].flat);
     expect(ax - bx).toBeCloseTo(256, 0);
     expect(ay).toBeCloseTo(by, 1);
   });
@@ -45,14 +44,14 @@ describe('route lines in tiles', () => {
 
   it('draws a dotted way whole, or not at all', () => {
     const way = [at(-3, 0.5), at(-2, 0.5), at(0.2, 0.5)];
-    expect(numbers(linkInTile(way, TOP, box).d)).toHaveLength(6);
+    expect(linkInTile(way, TOP, box).flat).toHaveLength(6);
     expect(linkInTile([at(5, 5), at(6, 6)], TOP, box)).toBeNull();
     expect(linkInTile([], TOP, box)).toBeNull();
   });
 
   it('knows the part of the tile a line can touch, its light edge with it', () => {
     const [shape] = lineInTile(road(at(0.25, 0.5), at(0.5, 0.5)), TOP, box);
-    const [x1, y1, x2] = numbers(shape.d);
+    const [x1, y1, x2] = shape.flat;
     const edge = (shape.width * CASING) / 2;
     expect(shape.reach.left).toBeLessThanOrEqual(x1 - edge);
     expect(shape.reach.right).toBeGreaterThanOrEqual(x2 + edge);

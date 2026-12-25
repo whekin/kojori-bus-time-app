@@ -4,10 +4,13 @@ import android.app.Application
 import android.content.Context
 import com.bumptech.glide.Glide
 import com.bumptech.glide.GlideBuilder
+import com.bumptech.glide.load.engine.executor.GlideExecutor
 import com.bumptech.glide.request.RequestOptions
 import com.github.penfeizhou.animation.glide.AnimationDecoderOption
 import expo.modules.core.interfaces.ApplicationLifecycleListener
 import expo.modules.core.interfaces.Package
+
+private const val DECODERS = 4
 
 /**
  * expo-image hands every AVIF to its animated-image decoder, still or not: each
@@ -23,7 +26,10 @@ class StillImagesPackage : Package {
     listOf(object : ApplicationLifecycleListener {
       override fun onCreate(application: Application) {
         val still = RequestOptions().set(AnimationDecoderOption.DISABLE_ANIMATION_AVIF_DECODER, true)
-        Glide.init(application, GlideBuilder().setDefaultRequestOptions(still))
+        // Pictures from inside the app are decoded on this executor. By default it has one thread, and
+        // the last of ten new map tiles waited up to 0.2 s for its turn.
+        val decoders = GlideExecutor.newDiskCacheBuilder().setThreadCount(DECODERS).build()
+        Glide.init(application, GlideBuilder().setDefaultRequestOptions(still).setDiskCacheExecutor(decoders))
         keepAvifInGraphicsMemory(application)
       }
     })

@@ -33,6 +33,7 @@
 - The Android widget looks like the app: where the trip goes in large type, the stop under it, the next bus on a card with its time and countdown, and the rest below with the same coloured route numbers. It wears the app's colours, or your wallpaper's when you chose those in the app. Rows are sized so that none is cut in half, long names shrink before they are cut, and the button with two arrows turns the trip around. Settings → Widget shows the three sizes as pictures.
 - With a single trip (and its way back) the app opens straight on Buses, the right way round, when your phone already knows where you are. If the place is unknown or unclear, or you have just turned the card by hand, the start screen opens as before.
 - Switching between Buses and Timetable no longer makes the screen jump. A tab opens on the current times at once, instead of showing old ones or a spinner for a moment, and the mark in the tab bar glides one way.
+- On Android the map no longer stutters when you fling it: its pictures and the route lines are prepared in the background, ahead of where the map is going.
 - Timetable knows about live buses: the next departure under the stop's name is the one Buses shows, with the timetable's time beside it when the bus runs off it.
 - A bus on the map says what matters: how many stops it is from yours, as the next-bus card does, or when it leaves while it still stands at the first stop of its line.
 - One typeface for headings and one for large times on every screen, in Georgian too.
