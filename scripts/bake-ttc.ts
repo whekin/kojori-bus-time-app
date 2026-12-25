@@ -1,7 +1,10 @@
 #!/usr/bin/env bun
 /**
- * Fetches TTC static data and writes src/assets/ttc-baked.ts.
- * Run: bun scripts/bake-ttc.ts
+ * Fetches TTC static data and writes assets/ttc-baked.ts.
+ * Run: bun scripts/bake-ttc.ts [--keep-if-unavailable]
+ *
+ * With --keep-if-unavailable an unreachable TTC leaves the file as it is and is not an error:
+ * scripts/check-baked-freshness.ts then says whether the old timetable may still ship.
  */
 
 const BASE = 'https://transit.ttc.com.ge/pis-gateway/api';
@@ -23,10 +26,19 @@ function sleep(ms: number) {
   return new Promise(resolve => setTimeout(resolve, ms));
 }
 
+/** TTC did not answer or refused. An answer that makes no sense is another matter and always fails. */
+function unavailable(reason: string): never {
+  console.error(`\nTTC is unavailable: ${reason}`);
+  if (!process.argv.includes('--keep-if-unavailable')) process.exit(1);
+  console.warn('Keeping the timetable baked before.');
+  process.exit(0);
+}
+
 async function get(path: string) {
   await sleep(800);
-  const res = await fetch(`${BASE}${path}`, { headers });
-  if (!res.ok) throw new Error(`HTTP ${res.status} for ${path}`);
+  const res = await fetch(`${BASE}${path}`, { headers, signal: AbortSignal.timeout(20_000) })
+    .catch((error: unknown) => unavailable(`${error instanceof Error ? error.message : error} for ${path}`));
+  if (!res.ok) unavailable(`HTTP ${res.status} for ${path}`);
   return res.json();
 }
 

@@ -1,20 +1,23 @@
 #!/usr/bin/env bun
 /**
- * Fails when the bundled TTC data in assets/ttc-baked.ts is about to run out of
- * service days. Each baked schedule only carries ~a week of serviceDates; past
- * that, getUpcomingServiceDepartures returns nothing and the app looks broken on
- * a device with no network cache.
+ * Says whether the timetable in assets/ttc-baked.ts may ship. TTC lists only ~a week
+ * of serviceDates; past them the app repeats the timetable by weekday (periodForDate
+ * in src/transit/model.ts). So a bake that has run out of dates still ships with a
+ * warning while it covers every weekday and is at most a month old: 380 and 316 kept
+ * their departures in every bake from April to December 2026. Older ones fail.
  *
  * Run: bun scripts/check-baked-freshness.ts [--min-days=3] [--today=YYYY-MM-DD]
  *
  * Store builds (`release:android:store-checks`, run by every production
  * `release:android:build*` script) re-bake and then ask for --min-days=5, since
  * Play review delays the install. A fresh bake covers today plus about 6 days,
- * so anything above 6 would always fail.
+ * so anything above 6 would always warn.
  */
 
 export interface BakedPeriodLike {
   serviceDates: string[];
+  fromDay?: string;
+  toDay?: string;
 }
 
 export interface RouteCoverage {
@@ -34,6 +37,27 @@ export interface CoverageReport {
 }
 
 export const DEFAULT_MIN_DAYS_AHEAD = 3;
+export const MAX_REPEATED_DAYS = 30;
+
+const WEEK = ['MONDAY', 'TUESDAY', 'WEDNESDAY', 'THURSDAY', 'FRIDAY', 'SATURDAY', 'SUNDAY'];
+
+function coversWeek(periods: BakedPeriodLike[]) {
+  const days = new Set<number>();
+  for (const { fromDay = '', toDay = '' } of periods) {
+    const from = WEEK.indexOf(fromDay);
+    const to = WEEK.indexOf(toDay);
+    if (from < 0 || to < 0) continue;
+    for (let i = 0; i <= (to - from + 7) % 7; i += 1) days.add((from + i) % 7);
+  }
+  return days.size === 7;
+}
+
+/** True when the app can go on repeating these timetables by weekday. */
+export function mayRepeat(schedules: Record<string, BakedPeriodLike[]>, bakedAt: string, today = formatToday()) {
+  const lines = Object.values(schedules);
+  const age = daysBetween(formatToday(new Date(bakedAt)), today);
+  return lines.length > 0 && age >= 0 && age <= MAX_REPEATED_DAYS && lines.every(coversWeek);
+}
 
 function toUtcMs(serviceDate: string) {
   const [year, month, day] = serviceDate.split('-').map(Number);
@@ -110,9 +134,17 @@ async function main() {
     process.exit(1);
   }
 
+  if (!report.ok && mayRepeat(schedules, BAKED_AT, report.today)) {
+    console.warn(
+      `\nThe timetable lists too few days, but it is at most ${MAX_REPEATED_DAYS} days old and the app repeats it by weekday, so it may ship.`,
+    );
+    console.warn('Look by hand if a public holiday comes after the last listed day.');
+    return;
+  }
+
   if (!report.ok) {
     console.error(
-      `\nBundled timetable is too old to ship: it must cover today and at least ${report.minDaysAhead} more day(s).`,
+      `\nBundled timetable is too old to ship: it must cover today and at least ${report.minDaysAhead} more day(s), or be at most ${MAX_REPEATED_DAYS} days old.`,
     );
     console.error('Re-bake with: bun scripts/bake-ttc.ts');
     process.exit(1);

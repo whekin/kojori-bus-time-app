@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'bun:test';
 
-import { evaluateBakedCoverage } from './check-baked-freshness';
+import { evaluateBakedCoverage, mayRepeat } from './check-baked-freshness';
 
 function week(start: string, days = 7) {
   const [year, month, day] = start.split('-').map(Number);
@@ -78,5 +78,30 @@ describe('evaluateBakedCoverage', () => {
 
     expect(report.ok).toBe(true);
     expect(report.routes[0].coverageEnd).toBe('2026-08-21');
+  });
+});
+
+describe('mayRepeat', () => {
+  const everyDay = { '380_toKojori': [{ serviceDates: week('2026-12-23'), fromDay: 'MONDAY', toDay: 'SUNDAY' }] };
+  const baked = '2026-12-23T19:11:00Z';
+
+  it('lets a timetable without listed days ship for a month', () => {
+    expect(mayRepeat(everyDay, baked, '2027-01-05')).toBe(true);
+    expect(mayRepeat(everyDay, baked, '2027-01-22')).toBe(true);
+    expect(mayRepeat(everyDay, baked, '2027-01-23')).toBe(false);
+  });
+
+  it('needs every weekday, in one period or in several', () => {
+    const [period] = everyDay['380_toKojori'];
+    const split = [{ ...period, toDay: 'FRIDAY' }, { ...period, fromDay: 'SATURDAY', toDay: 'SUNDAY' }];
+    expect(mayRepeat({ a: split }, baked, '2027-01-05')).toBe(true);
+    expect(mayRepeat({ a: [{ ...period, fromDay: 'SUNDAY', toDay: 'SATURDAY' }] }, baked, '2027-01-05')).toBe(true);
+    expect(mayRepeat({ a: split.slice(0, 1) }, baked, '2027-01-05')).toBe(false);
+    expect(mayRepeat({ ...everyDay, b: split.slice(1) }, baked, '2027-01-05')).toBe(false);
+  });
+
+  it('does not vouch for data it cannot read', () => {
+    expect(mayRepeat({}, baked, '2027-01-05')).toBe(false);
+    expect(mayRepeat({ a: [{ serviceDates: week('2026-12-23') }] }, baked, '2026-12-24')).toBe(false);
   });
 });

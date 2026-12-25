@@ -411,15 +411,15 @@ if (!isDone(state, 'changelog')) {
 step('3/10  Bake TTC data + freshness check');
 
 if (!isDone(state, 'bake_ttc')) {
-  run('bun run bake:ttc');
-  console.log('Fresh TTC data baked ✓');
+  // Without TTC the release goes on with the timetable it has; the check below says whether that is fine.
+  run('bun run bake:ttc --keep-if-unavailable');
   markDone(state, 'bake_ttc');
 } else {
   console.log('Bake already completed ✓');
 }
 
 // Always verified, including on --continue runs where the bake itself was skipped:
-// shipping a timetable that has already run out of service days leaves the app empty.
+// a timetable nobody has confirmed for a month must not ship.
 run('bun run bake:check');
 
 // ── 4. Stamp version ────────────────────────────────────────────────────────
