@@ -25,7 +25,7 @@ export default function AppTabs({
   backEnabled?: boolean;
   /** The start screen is over the tabs: only the first one gets ready, and nothing on it moves. */
   covered?: boolean;
-  onRequestDirectionPicker?: () => void;
+  onLeave?: () => void;
 }) {
   const colors = useAppColors();
   const { t } = useI18n();

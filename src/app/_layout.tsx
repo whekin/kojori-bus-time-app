@@ -69,7 +69,8 @@ function AppReady() {
   // A shared or bookmarked web link to a tab goes straight there.
   const [deepLinked] = useState(() => Platform.OS === 'web' && pathname !== '/');
   const [dismissedStart, setDismissedStart] = useState(false);
-  const [forcedStartOpen, setForcedStartOpen] = useState(false);
+  /** Opened over Buses to pick another trip, or gone back to from there; `null` while it is not asked for. */
+  const [askedStart, setAskedStart] = useState<'over' | 'back' | null>(null);
   const [editor, setEditor] = useState<{ key: number; options: TripEditorOptions } | null>(null);
   const [waitingForSmart, setWaitingForSmart] = useState(false);
   const [onlyCard, setOnlyCard] = useState<{ place: RiderPlace | null; last: boolean } | null>(null);
@@ -154,40 +155,44 @@ function AppReady() {
 
   // With no trips the chooser is the welcome screen; with one there is
   // nothing to choose.
+  const opensOnStart =
+    state.favorites.length !== 1 && (settings.launchBehavior !== 'remember' || state.favorites.length === 0);
   const showStart =
-    forcedStartOpen ||
+    askedStart != null ||
     (!dismissedStart &&
-      state.favorites.length !== 1 &&
-      (settings.launchBehavior !== 'remember' || state.favorites.length === 0) &&
+      opensOnStart &&
       !launchedFromWidget &&
       !(deepLinked && state.favorites.length > 0));
 
   useEffect(() => {
-    if (!isLoaded || !showStart || !forcedStartOpen || waitingForSmart || editor) return;
+    // Gone back to, the chooser is the first screen of the app, and the next step back leaves it.
+    if (!isLoaded || !showStart || askedStart !== 'over' || waitingForSmart || editor) return;
 
     const subscription = BackHandler.addEventListener('hardwareBackPress', () => {
-      setForcedStartOpen(false);
+      setAskedStart(null);
       setDismissedStart(true);
       return true;
     });
 
     return () => subscription.remove();
-  }, [editor, forcedStartOpen, isLoaded, showStart, waitingForSmart]);
+  }, [askedStart, editor, isLoaded, showStart, waitingForSmart]);
 
   function handleStartDone() {
     setDismissedStart(true);
-    setForcedStartOpen(false);
+    setAskedStart(null);
   }
-  useHistoryStep(showStart && forcedStartOpen, handleStartDone);
+  useHistoryStep(showStart && askedStart === 'over', handleStartDone);
   useHistoryStep(editor !== null, () => editorRef.current?.goBack());
 
   if (!isLoaded) return null;
 
+  function openStart(asked: 'over' | 'back') {
+    setAskedStart(asked);
+    setDismissedStart(false);
+  }
+
   const tripUi = {
-    openPicker: () => {
-      setForcedStartOpen(true);
-      setDismissedStart(false);
-    },
+    openPicker: () => openStart('over'),
     openEditor: (options: TripEditorOptions = {}) =>
       setEditor(prev => ({ key: (prev?.key ?? 0) + 1, options })),
   };
@@ -209,7 +214,7 @@ function AppReady() {
             <AppTabs
               backEnabled={!showStart && !editor}
               covered={showStart}
-              onRequestDirectionPicker={tripUi.openPicker}
+              onLeave={opensOnStart ? () => openStart('back') : undefined}
             />
           </UnderCover>
         </AppReveal>

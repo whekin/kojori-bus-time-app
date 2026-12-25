@@ -199,12 +199,13 @@ function TabButton({
 export default function AppTabs({
   backEnabled = true,
   covered = false,
-  onRequestDirectionPicker,
+  onLeave,
 }: {
   backEnabled?: boolean;
   /** The start screen is over the tabs: only the first one gets ready, and nothing on it moves. */
   covered?: boolean;
-  onRequestDirectionPicker?: () => void;
+  /** Where Android's back goes from the first tab. Without it the app closes. */
+  onLeave?: () => void;
 }) {
   const C = useAppColors();
   const styles = React.useMemo(() => createStyles(C), [C]);
@@ -394,12 +395,8 @@ export default function AppTabs({
           return true;
         }
 
-        if (onRequestDirectionPicker) {
-          onRequestDirectionPicker();
-          return true;
-        }
-
-        return false;
+        onLeave?.();
+        return onLeave != null;
       },
     );
 
@@ -407,7 +404,7 @@ export default function AppTabs({
   }, [
     activeIndex,
     backEnabled,
-    onRequestDirectionPicker,
+    onLeave,
     settingsSubmenuOpen,
     switchToTabIndex,
   ]);
