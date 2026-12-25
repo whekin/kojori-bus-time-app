@@ -1,5 +1,5 @@
 // @ts-nocheck
-import { describe, expect, it } from 'bun:test';
+import { describe, expect, it, test } from 'bun:test';
 
 import { ROUTES } from '@/services/ttc';
 
