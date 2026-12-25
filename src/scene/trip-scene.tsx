@@ -1,4 +1,4 @@
-import React, { useImperativeHandle, useMemo, useRef } from 'react';
+import React, { useEffect, useImperativeHandle, useMemo, useRef, useState } from 'react';
 import { StyleSheet } from 'react-native';
 import { useAnimatedStyle, useDerivedValue, useSharedValue } from 'react-native-reanimated';
 
@@ -15,10 +15,10 @@ import { SceneBus } from './scene-bus';
 import { SCENE_INK, sceneLookFor } from './scene-look';
 import { useWinterMap } from './use-scene-look';
 import { MarkerStand, markerStyle, SceneMap, SceneMarker, type SceneCamera, type SceneMapHandle, type SceneView } from './scene-map';
-import { PlaceName, RiderDot } from './scene-pins';
+import { FADE_MS, PlaceName, RiderDot } from './scene-pins';
 import { busAt, depth, ORDINARY_RANK, SceneSigns, signAt, signsInView, TAP_REACH_DP, type SceneSign } from './scene-signs';
 import { sceneRoutes, sceneStops, type PlacedStop } from './scene-trip';
-import { nameFits, nameCovered, numberSpots, spreadNames } from './spread';
+import { nameStrength, nameCovered, numberSpots, spreadNames } from './spread';
 import type { SceneLook } from './tiles';
 import { usualScale } from './usual-scale';
 import { busesInView, useDrivenBuses } from './use-driven-buses';
@@ -178,6 +178,22 @@ function signsOf(
   return signs;
 }
 
+/** What has just been taken off the list, for as long as it takes to fade. */
+function useLeaving(shown: NamedPlace[]) {
+  const [last, setLast] = useState(shown);
+  const [leaving, setLeaving] = useState<NamedPlace[]>([]);
+  if (last.length !== shown.length || last.some((place, i) => place !== shown[i])) {
+    setLast(shown);
+    setLeaving([...leaving, ...last].filter((place, i, all) => !shown.includes(place) && all.indexOf(place) === i));
+  }
+  useEffect(() => {
+    if (!leaving.length) return;
+    const timer = setTimeout(() => setLeaving([]), FADE_MS + 40);
+    return () => clearTimeout(timer);
+  }, [leaving]);
+  return leaving;
+}
+
 function PlaceNames({ camera, view, look, buses, signs, focus, insets }: Pick<TripMapProps, 'focus' | 'insets'> & {
   camera: SceneCamera;
   view: SceneView | null;
@@ -187,14 +203,16 @@ function PlaceNames({ camera, view, look, buses, signs, focus, insets }: Pick<Tr
   signs: ScenePoint[];
 }) {
   const { resolvedLanguage } = useI18n();
-  if (!view) return null;
-  const { left, top, right, bottom } = view.rect;
-  const shown = spreadNames(
-    PLACES.filter(({ x, y, from, to }) =>
-      view.scale >= from && view.scale < to && x > left && x < right && y > top && y < bottom),
+  const shown = view ? spreadNames(
+    PLACES.filter(({ x, y, from, to }) => {
+      const { left, top, right, bottom } = view.rect;
+      return view.scale >= from && view.scale < to && x > left && x < right && y > top && y < bottom;
+    }),
     view.scale,
-  );
-  return shown.map(place => (
+  ) : [];
+  const leaving = useLeaving(shown);
+  if (!view) return null;
+  return [...shown, ...leaving].map(place => (
     <Name
       key={place.id}
       camera={camera}
@@ -204,7 +222,7 @@ function PlaceNames({ camera, view, look, buses, signs, focus, insets }: Pick<Tr
       focus={focus}
       above={insets.top}
       below={insets.bottom}
-      hidden={nameCovered(place, buses, signs, view.scale)}
+      hidden={leaving.includes(place) || nameCovered(place, buses, signs, view.scale)}
     />
   ));
 }
@@ -222,13 +240,13 @@ const Name = React.memo(function Name({ camera, look, place, name, hidden, focus
 }) {
   const labelWidth = useSharedValue(120);
   const { x, y } = place;
-  // The parent moves all labels together. Only a change in visibility or zoom
-  // needs to update an individual marker's style while the map moves.
-  const visible = useDerivedValue(() => {
+  // The parent moves all labels together. Only near an edge or with a new zoom
+  // does a label need a style of its own while the map moves.
+  const strength = useDerivedValue(() => {
     const width = camera.width.get();
     const height = camera.height.get();
     const scale = camera.scale.get();
-    return nameFits(
+    return nameStrength(
       width / 2 + (x - camera.x.get()) * scale,
       height * focus + (y - camera.y.get()) * scale,
       labelWidth.get(), width, above, height - below,
@@ -236,7 +254,7 @@ const Name = React.memo(function Name({ camera, look, place, name, hidden, focus
   });
   const style = useAnimatedStyle(() => ({
     ...markerStyle(x, y, camera.scale.get(), true),
-    opacity: visible.get() ? 1 : 0,
+    opacity: strength.get(),
   }));
   return (
     <MarkerStand style={style}>

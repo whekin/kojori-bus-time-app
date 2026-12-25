@@ -71,10 +71,17 @@ export function spreadNames<T extends ScenePoint>(places: T[], scale: number): T
   return kept;
 }
 
-/** A clipped label reads like a different word. Reserve the header and the strip
- * with the map credit, location and stop buttons, including on the lowered sheet. */
-export function nameFits(x: number, y: number, labelWidth: number, width: number, top: number, bottom: number) {
+/** A name goes from nothing to its full strength over this many dp. */
+const SOFT_DP = 36;
+
+/**
+ * How strongly to draw a name, 0 to 1. A clipped label reads like a different word, so it is gone before
+ * it touches the edge, and fades on the way there. The header and the strip with the map credit,
+ * location and stop buttons are kept free, including on the lowered sheet.
+ */
+export function nameStrength(x: number, y: number, labelWidth: number, width: number, top: number, bottom: number) {
   'worklet';
   const half = labelWidth / 2 + 3;
-  return x >= half && x <= width - half && y >= top + 18 && y <= bottom - 80;
+  const room = Math.min(x - half, width - half - x, y - top - 18, bottom - 80 - y);
+  return Math.min(Math.max(room / SOFT_DP, 0), 1);
 }

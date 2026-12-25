@@ -60,12 +60,13 @@ export function Sprite({ look, sheet, frame, dx = 0, dy = 0 }: {
   );
 }
 
+export const FADE_MS = 180;
 /** Comes and goes softly instead of blinking as the rider zooms or a bus rolls by. */
 export function Fade({ hidden = false, children }: { hidden?: boolean; children: React.ReactNode }) {
   const reduceMotion = useReducedMotion();
   const shown = useSharedValue(0);
   useEffect(() => {
-    shown.set(withTiming(hidden ? 0 : 1, { duration: reduceMotion ? 0 : 180 }));
+    shown.set(withTiming(hidden ? 0 : 1, { duration: reduceMotion ? 0 : FADE_MS }));
   }, [hidden, reduceMotion, shown]);
   const style = useAnimatedStyle(() => ({ opacity: shown.value }));
   return <Animated.View style={[styles.point, style]}>{children}</Animated.View>;

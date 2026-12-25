@@ -2,7 +2,7 @@
 import { describe, expect, it } from 'bun:test';
 
 import { PLACES } from './places';
-import { nameFits, nameCovered, numberSpots, spread, spreadNames } from './spread';
+import { nameCovered, nameStrength, numberSpots, spread, spreadNames } from './spread';
 
 const ids = things => things.map(thing => thing.id).sort();
 
@@ -64,12 +64,22 @@ describe('place names', () => {
   });
 
   it('shows the whole name between the edges, header and controls', () => {
-    expect(nameFits(44, 200, 60, 360, 108, 366)).toBe(true);
-    expect(nameFits(44, 200, 110, 360, 108, 366)).toBe(false);
-    expect(nameFits(330, 200, 80, 360, 108, 366)).toBe(false);
-    expect(nameFits(160, 110, 80, 360, 108, 366)).toBe(false);
-    expect(nameFits(160, 320, 80, 360, 108, 366)).toBe(false);
-    expect(nameFits(160, 320, 80, 360, 108, 610)).toBe(true);
+    expect(nameStrength(90, 200, 60, 360, 108, 366)).toBe(1);
+    expect(nameStrength(44, 200, 110, 360, 108, 366)).toBe(0);
+    expect(nameStrength(330, 200, 80, 360, 108, 366)).toBe(0);
+    expect(nameStrength(160, 110, 80, 360, 108, 366)).toBe(0);
+    expect(nameStrength(160, 320, 80, 360, 108, 366)).toBe(0);
+    expect(nameStrength(160, 320, 80, 360, 108, 610)).toBe(1);
+  });
+
+  it('lets a name fade little by little on its way to an edge', () => {
+    const across = Array.from({ length: 181 }, (_, i) => nameStrength(180 - i, 200, 80, 360, 108, 366));
+    expect(across[0]).toBe(1);
+    expect(across.at(-1)).toBe(0);
+    for (let i = 1; i < across.length; i++) {
+      expect(across[i]).toBeLessThanOrEqual(across[i - 1]);
+      expect(across[i - 1] - across[i]).toBeLessThan(0.03);
+    }
   });
 
   it('all fall on the picture and have every language', () => {
