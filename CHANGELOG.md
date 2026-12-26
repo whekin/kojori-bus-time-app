@@ -6,6 +6,8 @@
 - The website shows the app as it is now: the three screens, day and evening, in each language, one screen in all six themes, and the hills with the Azeula fortress. Its departure board looks like the app's next-bus card.
 
 ### Fixed
+- In Chrome on Android the web app's tab bar stays at the bottom: the address bar no longer hides while a list scrolls, which left the tabs hanging above it.
+- In the web app the sheet over the map stays where it was when you come back to Buses from another tab. Sometimes it had dropped to one line.
 - The website's departure board no longer says "Couldn't reach TTC" all the time. When TTC does not answer our server, it shows the next buses by the timetable. Its times are Tbilisi's wherever you look from.
 - In the raised sheet the list of buses fades as it scrolls in under the stop's name and buttons. The next bus's card used to be cut off right along the edge of "Board here".
 

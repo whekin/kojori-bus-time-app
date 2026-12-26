@@ -155,7 +155,7 @@ function Tabs({ covered = false }: AppTabsProps) {
             return (
               <View
                 key={route}
-                style={[frame.style, !isShown(route) && styles.hidden]}
+                style={[frame.style, !isShown(route) && (route === "index" ? styles.unseen : styles.hidden)]}
                 aria-hidden={!isShown(route)}>
                 <View style={[styles.pageInner, frame.size && { maxWidth: frame.size.width }]}>
                   <ScreenSizeProvider value={frame.size}>
@@ -287,6 +287,8 @@ function createStyles(C: AppColors) {
     root: { flex: 1, backgroundColor: C.bg },
     pageInner: { flex: 1, width: "100%" },
     hidden: { display: "none" },
+    // Without a size the sheet over the map would fall to nothing, and stand somewhere else on the way back.
+    unseen: { visibility: "hidden" } as object,
     navWrap: {
       position: "absolute",
       left: 0,

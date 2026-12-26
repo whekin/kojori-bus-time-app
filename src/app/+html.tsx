@@ -19,6 +19,9 @@ export default function Root({ children }: PropsWithChildren) {
         <meta name="apple-mobile-web-app-capable" content="yes" />
         <meta name="apple-mobile-web-app-title" content="Gzaap" />
         <ScrollViewStyleReset />
+        {/* Chrome on Android takes a list as tall as the page for the page's own scrolling, hides its address bar with it
+            and stretches the list alone: the tabs then hang where the bottom was. Under a parent that clips it never does. */}
+        <style dangerouslySetInnerHTML={{ __html: '#root{overflow:hidden}' }} />
         {headNodes}
       </head>
       <body {...bodyAttributes}>
