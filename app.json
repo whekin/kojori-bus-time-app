@@ -2,7 +2,7 @@
   "expo": {
     "name": "Gzaap",
     "slug": "kojori-bus-time",
-    "version": "2026.9.23",
+    "version": "2026.12.26",
     "orientation": "portrait",
     "icon": "./assets/images/icon.png",
     "scheme": "kojoribs",
@@ -16,7 +16,7 @@
     },
     "ios": {
       "bundleIdentifier": "com.whekin.kojoribus",
-      "buildNumber": "2026092300",
+      "buildNumber": "2026122600",
       "supportsTablet": false,
       "icon": "./assets/brand/Gzaap.icon",
       "infoPlist": {
@@ -37,7 +37,7 @@
       ],
       "allowBackup": false,
       "backgroundColor": "#10171B",
-      "versionCode": 2026092300,
+      "versionCode": 2026122600,
       "predictiveBackGestureEnabled": false
     },
     "web": {

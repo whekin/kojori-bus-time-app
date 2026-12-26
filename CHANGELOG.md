@@ -1,7 +1,6 @@
 # Changelog
 
-## [UNRELEASED]
-
+## v2026.12.26
 **Gzaap 2.0.** Kojoring Time is now Gzaap and follows any TTC bus, metro or cable-car route. The live map became an illustrated miniature of Tbilisi and Kojori with buses driving along the road, one screen shows the map and the next buses together, and there are six themes, a new timetable, new widgets and a web app at gzaap.whekin.dev/app. Your trips, stops and settings carry over.
 
 ### New
