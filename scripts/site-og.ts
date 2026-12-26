@@ -39,10 +39,11 @@ const tile = (column: number, row: number) => {
 
 const html = `<!doctype html>
 <html lang="en"><head><meta charset="utf-8"><style>
+  @font-face { font-family: 'Nunito Sans'; src: url(file://${resolve(root, 'site/fonts/nunito-sans.woff2')}); }
   :root {
     --bg: #fbf6ea; --surface: #fffdf7; --surface-high: #f3ecdb; --border: #e3dac5;
     --text: #143f38; --text-dim: #46645c; --text-faint: #5f766d; --primary: #cf4325; --live: #0d7a66;
-    --display: ui-rounded, 'SF Pro Rounded', system-ui, -apple-system, 'Segoe UI', Roboto, sans-serif;
+    --display: 'Nunito Sans', system-ui, -apple-system, 'Segoe UI', Roboto, sans-serif;
     --sans: system-ui, -apple-system, 'Segoe UI', Roboto, sans-serif;
   }
   * { box-sizing: border-box; }

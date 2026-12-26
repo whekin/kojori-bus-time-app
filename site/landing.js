@@ -20,32 +20,35 @@
   addEventListener('scroll', onScroll, { passive: true });
   onScroll();
 
-  // SMIL ignores prefers-reduced-motion, so stop the bus on the route here.
-  if (reducedMotion) $('.route')?.pauseAnimations?.();
-
   /* ---------- Live departure board ---------- */
-  // Mirrors the app's Departures screen (src/app/index.tsx): a NEXT card with
-  // the countdown, then a LATER list. Labels match the app's translations.
+  // Mirrors the app's Buses screen: the next bus on a card, then the later ones.
+  // Labels match the app's translations. When TTC does not answer, the times
+  // come from the timetable the site publishes for the apps (scripts/build-pwa.ts).
   const board = $('#board');
   if (board) {
     const msg = (key, values = {}) => ($(`[data-msg="${key}"]`, board)?.textContent ?? key)
       .replace(/\{(\w+)\}/g, (_, name) => String(values[name] ?? ''));
-    // Same stops and patterns as the app's default Tbilisi ⇄ Kojori trip.
+    // Stops and patterns of the app's first trip, Tbilisi ⇄ Kojori.
     const TRIPS = {
-      kojori: { stop: '1:3932', patterns: { 380: '0:01', 316: '1:01' }, from: 'tbilisi', to: 'kojori', stopName: 'stopTbilisi' },
-      tbilisi: { stop: '1:2856', patterns: { 380: '1:01', 316: '0:01' }, from: 'kojori', to: 'tbilisi', stopName: 'stopKojori' },
+      kojori: { stop: '1:3932', patterns: { 380: '0:01', 316: '1:01' }, direction: 'toKojori', from: 'tbilisi', to: 'kojori', stopName: 'stopTbilisi' },
+      tbilisi: { stop: '1:3078', patterns: { 380: '1:01', 316: '0:01' }, direction: 'toTbilisi', from: 'kojori', to: 'tbilisi', stopName: 'stopKojori' },
     };
     const REFRESH_MS = 30_000;
+    // TTC that did not answer is left alone for a while.
+    const RETRY_MS = 5 * 60_000;
+    const DAY_MS = 86_400_000;
+    const TBILISI_MS = 4 * 3_600_000;
     const cache = {};
     const nextSlot = $('#next');
     const laterBlock = $('#later-block');
     const later = $('#later');
-    const chip = $('.dir-chip', board);
-    const timeFormat = new Intl.DateTimeFormat(lang === 'en' ? 'en-GB' : lang, { hour: '2-digit', minute: '2-digit', hour12: false });
+    const heading = $('.board-dir', board);
+    const timeFormat = new Intl.DateTimeFormat(lang === 'en' ? 'en-GB' : lang, { hour: '2-digit', minute: '2-digit', hour12: false, timeZone: 'Asia/Tbilisi' });
     const plural = new Intl.PluralRules(lang);
     const clockAt = minutes => timeFormat.format(new Date(Date.now() + minutes * 60_000));
     const relative = minutes => {
       if (minutes < 1) return msg('now');
+      if (minutes >= 60) return msg('in-hours', { hours: Math.floor(minutes / 60), minutes: minutes % 60 });
       const form = plural.select(minutes);
       return msg(['one', 'few', 'many'].includes(form) ? `in-${form}` : 'in-other', { count: minutes });
     };
@@ -57,12 +60,7 @@
       node.append(...children);
       return node;
     };
-    const pill = (label, small) => el('span', small ? 'pill small' : 'pill', el('i'), label);
-    const calendarIcon = () => {
-      const span = el('span');
-      span.innerHTML = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="5" width="15" height="15" rx="2"/><path d="M3 10h15M8 3v4M13 3v4"/><circle cx="18" cy="17" r="4" fill="var(--surface)"/><path d="M18 15.5V17l1 1"/></svg>';
-      return span.firstChild;
-    };
+    const stale = entry => Date.now() - entry.at >= (entry.live ? REFRESH_MS : RETRY_MS);
 
     function note(text) {
       nextSlot.replaceChildren(el('div', 'next-card note', text));
@@ -70,76 +68,108 @@
     }
 
     function nextCard(dep) {
-      const head = el('div', 'next-head',
-        el('span', 'route-badge', dep.route),
-        el('span', 'next-copy', el('b', '', msg('nextDeparture')), el('small', '', msg('route'))));
-      if (dep.live) head.append(pill(msg('live')));
+      const source = dep.live ? el('small', 'live', el('i'), msg('live')) : el('small', '', msg('scheduled'));
+      const head = el('div', 'next-head', el('span', 'route-badge', dep.route), el('span', 'next-copy', el('b', '', msg('nextDeparture')), source));
       const label = relative(dep.min);
-      let hero, meta;
+      let hero, side;
       if (dep.live) {
-        // "In 20 mins" with the number in the route color, as in the app.
+        // "In 20 mins" with a large number: what matters is how long is left.
         const text = label.charAt(0).toLocaleUpperCase(lang) + label.slice(1);
-        const match = text.match(/\d+/);
+        const match = dep.min < 60 ? text.match(/\d+/) : null;
         hero = el('p', 'next-hero');
         if (match) hero.append(text.slice(0, match.index), el('em', '', match[0]), text.slice(match.index + match[0].length));
         else hero.append(text);
-        meta = el('p', 'next-meta');
-        if (dep.scheduled != null) {
-          meta.append(el('span', '', msg('scheduledAt', { time: clockAt(dep.scheduled) })));
-          const drift = dep.min - dep.scheduled;
-          if (Math.abs(drift) <= 30) {
-            meta.append(el('span', 'drift', drift > 0 ? msg('late', { minutes: drift }) : drift < 0 ? msg('early', { minutes: -drift }) : msg('onTime')));
-          }
-        }
+        side = el('p', 'next-side', el('b', '', clockAt(dep.min)));
+        if (dep.scheduled != null) side.append(dep.min === dep.scheduled ? msg('onTime') : msg('scheduledAt', { time: clockAt(dep.scheduled) }));
       } else {
         hero = el('p', 'next-hero time', clockAt(dep.min));
-        meta = el('p', 'next-meta', calendarIcon(), el('span', '', msg('scheduled')), el('span', 'dot', '•'), el('b', '', label));
+        side = el('p', 'next-side', label);
       }
-      return el('div', `next-card r${dep.route}`, el('div', 'next-body', head, hero, meta));
+      return el('div', `next-card r${dep.route}`, head, el('div', 'next-times', hero, side));
     }
 
     function render(animate) {
       const entry = cache[dir];
       if (!entry) return;
-      board.classList.toggle('offline', Boolean(entry.error));
+      board.classList.toggle('planned', !entry.live);
       board.classList.toggle('settled', !animate);
+      $('#board-note').textContent = msg(entry.live ? 'foot' : 'footPlan');
       if (entry.error) { note(msg('error')); return; }
       const elapsed = Math.floor((Date.now() - entry.at) / 60_000);
       const rows = entry.list
+        // A bus that is seen may be late; one that is only planned is gone at its minute.
+        .filter(dep => dep.live || dep.min >= elapsed)
         .map(dep => ({
           ...dep,
           min: Math.max(0, dep.min - elapsed),
           scheduled: dep.scheduled == null ? null : dep.scheduled - elapsed,
         }))
-        .slice(0, 3);
+        .slice(0, 4);
       if (!rows.length) { note(msg('empty')); return; }
       nextSlot.replaceChildren(nextCard(rows[0]));
       later.replaceChildren(...rows.slice(1).map(dep => {
-        const meta = el('span', 'row-meta');
-        if (dep.live) meta.append(pill(msg('live'), true));
-        meta.append(el('span', '', relative(dep.min)));
+        const meta = el('span', dep.live ? 'row-meta live' : 'row-meta', ...(dep.live ? [el('i')] : []), relative(dep.min));
         return el('li', `r${dep.route}`, el('span', 'bus-tag', dep.route), el('span', 'row-time', clockAt(dep.min)), meta);
       }));
       laterBlock.hidden = rows.length < 2;
     }
 
+    async function fromTtc(trip) {
+      const path = `/v2/stops/${trip.stop}/arrival-times?locale=en&ignoreScheduledArrivalTimes=false`;
+      const response = await fetch(`/app/ttc?path=${encodeURIComponent(path)}`, { cache: 'no-store' });
+      if (!response.ok) throw new Error(String(response.status));
+      const data = await response.json();
+      return (Array.isArray(data) ? data : [])
+        .filter(item => trip.patterns[item.shortName] === item.patternSuffix)
+        .map(item => {
+          const live = Boolean(item.realtime) && Number.isFinite(item.realtimeArrivalMinutes);
+          const scheduled = Number.isFinite(item.scheduledArrivalMinutes) ? item.scheduledArrivalMinutes : null;
+          return { route: item.shortName, live, scheduled: live ? scheduled : null, min: live ? item.realtimeArrivalMinutes : scheduled };
+        })
+        .filter(item => Number.isFinite(item.min) && item.min >= 0 && item.min <= 120)
+        .sort((a, b) => a.min - b.min);
+    }
+
+    let timetable = null;
+    const siteTimetable = () => {
+      timetable ??= fetch('/app/timetable.json').then(response => {
+        if (!response.ok) throw new Error(String(response.status));
+        return response.json();
+      }).catch(error => { timetable = null; throw error; });
+      return timetable;
+    };
+
+    // Today's buses and tomorrow's, on Tbilisi time. Past the days TTC vouches for, the week repeats.
+    async function fromTimetable(trip) {
+      const { schedules } = await siteTimetable();
+      const now = new Date(Date.now() + TBILISI_MS); // to be read as UTC
+      const minute = now.getUTCHours() * 60 + now.getUTCMinutes();
+      const list = [];
+      for (const route of Object.keys(trip.patterns)) {
+        const periods = schedules[`${route}_${trip.direction}`] ?? [];
+        for (const ahead of [0, 1]) {
+          const day = new Date(now.getTime() + ahead * DAY_MS);
+          const period = periods.find(({ serviceDates }) => serviceDates.includes(day.toISOString().slice(0, 10)))
+            ?? periods.find(({ serviceDates }) => serviceDates.some(date => new Date(date).getUTCDay() === day.getUTCDay()));
+          const times = period?.stops.find(({ id }) => id === trip.stop)?.arrivalTimes ?? '';
+          for (const time of times.split(',').filter(Boolean)) {
+            const [hours, minutes] = time.split(':').map(Number);
+            const min = ahead * 1440 + hours * 60 + minutes - minute;
+            if (min >= 0) list.push({ route, live: false, scheduled: null, min });
+          }
+        }
+      }
+      return list.sort((a, b) => a.min - b.min).slice(0, 24);
+    }
+
     async function load(target) {
       const trip = TRIPS[target];
-      const path = `/v2/stops/${trip.stop}/arrival-times?locale=en&ignoreScheduledArrivalTimes=false`;
+      let list = [];
+      try { list = await fromTtc(trip); } catch { /* the timetable below */ }
+      const live = list.length > 0;
       try {
-        const response = await fetch(`/app/ttc?path=${encodeURIComponent(path)}`, { cache: 'no-store' });
-        if (!response.ok) throw new Error(String(response.status));
-        const data = await response.json();
-        const list = (Array.isArray(data) ? data : [])
-          .filter(item => trip.patterns[item.shortName] === item.patternSuffix)
-          .map(item => {
-            const live = Boolean(item.realtime) && Number.isFinite(item.realtimeArrivalMinutes);
-            const scheduled = Number.isFinite(item.scheduledArrivalMinutes) ? item.scheduledArrivalMinutes : null;
-            return { route: item.shortName, live, scheduled: live ? scheduled : null, min: live ? item.realtimeArrivalMinutes : scheduled };
-          })
-          .filter(item => Number.isFinite(item.min) && item.min >= 0 && item.min <= 120)
-          .sort((a, b) => a.min - b.min);
-        cache[target] = { at: Date.now(), list };
+        if (!live) list = await fromTimetable(trip);
+        cache[target] = { at: Date.now(), list, live };
       } catch {
         cache[target] = { at: Date.now(), error: true };
       }
@@ -152,14 +182,13 @@
       $('#trip-from').textContent = msg(trip.from);
       $('#trip-to').textContent = msg(trip.to);
       $('#trip-stop').textContent = msg(trip.stopName);
-      $('#trip-code').textContent = `#${trip.stop.split(':')[1]}`;
       if (animate && !reducedMotion) {
-        chip.classList.remove('swap');
-        void chip.offsetWidth;
-        chip.classList.add('swap');
+        heading.classList.remove('swap');
+        void heading.offsetWidth;
+        heading.classList.add('swap');
       }
       const entry = cache[dir];
-      if (entry && Date.now() - entry.at < REFRESH_MS) render(true);
+      if (entry && !stale(entry)) render(true);
       else load(dir);
     }
 
@@ -170,11 +199,11 @@
     setInterval(() => {
       if (document.hidden) return;
       const entry = cache[dir];
-      if (!entry || Date.now() - entry.at >= REFRESH_MS) load(dir);
+      if (!entry || stale(entry)) load(dir);
       else render(false);
     }, 15_000);
     document.addEventListener('visibilitychange', () => {
-      if (!document.hidden && cache[dir] && Date.now() - cache[dir].at >= REFRESH_MS) load(dir);
+      if (!document.hidden && cache[dir] && stale(cache[dir])) load(dir);
     });
     showTrip(false);
     // Warm the way back so the flip is instant.
@@ -205,7 +234,7 @@
     return { tabs, select };
   }
 
-  /* ---------- One trip, three views ---------- */
+  /* ---------- The three screens ---------- */
   const views = $('.views');
   if (views) {
     const screen = $('#screen');

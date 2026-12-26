@@ -1,5 +1,14 @@
 # Changelog
 
+## [UNRELEASED]
+
+### Improved
+- The website shows the app as it is now: the three screens, day and evening, in each language, one screen in all six themes, and the hills with the Azeula fortress. Its departure board looks like the app's next-bus card.
+
+### Fixed
+- The website's departure board no longer says "Couldn't reach TTC" all the time. When TTC does not answer our server, it shows the next buses by the timetable. Its times are Tbilisi's wherever you look from.
+- In the raised sheet the list of buses fades as it scrolls in under the stop's name and buttons. The next bus's card used to be cut off right along the edge of "Board here".
+
 ## v2026.12.26
 **Gzaap 2.0.** Kojoring Time is now Gzaap and follows any TTC bus, metro or cable-car route. The live map became an illustrated miniature of Tbilisi and Kojori with buses driving along the road, one screen shows the map and the next buses together, and there are six themes, a new timetable, new widgets and a web app at gzaap.whekin.dev/app. Your trips, stops and settings carry over.
 
