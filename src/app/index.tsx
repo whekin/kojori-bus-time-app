@@ -16,6 +16,7 @@ import { DepartureBoard } from "@/components/departure-board";
 import { StopHeader } from "@/components/stop-header";
 import { TripOverMap } from "@/components/trip-over-map";
 import { TtcStatusButton } from "@/components/ttc-status-button";
+import { ScrollAlong, useScrollAlong } from "@/components/unfold";
 import { alpha, type AppColors } from "@/constants/theme";
 import { useAppColors } from "@/hooks/use-app-colors";
 import { useTripStart } from "@/hooks/use-far-end";
@@ -43,6 +44,8 @@ function TripPanel({ trip, isActive, now }: { trip: Favorite; isActive: boolean;
   const { stop, patternStops, board, boardTrip } = useStopBoard(trip, isActive, now);
   const [isRefreshing, setIsRefreshing] = useState(false);
   const stops = tripStops(trip);
+  const covered = insets.bottom + tabInset;
+  const { list, scroller, ...along } = useScrollAlong({ covered });
 
   async function handleRefresh() {
     setIsRefreshing(true);
@@ -55,7 +58,9 @@ function TripPanel({ trip, isActive, now }: { trip: Favorite; isActive: boolean;
 
   return (
     <ScrollView
-      contentContainerStyle={[styles.panel, { paddingBottom: insets.bottom + tabInset + 24 }]}
+      ref={list}
+      {...along}
+      contentContainerStyle={[styles.panel, { paddingBottom: covered + 24 }]}
       showsVerticalScrollIndicator={false}
       refreshControl={
         <RefreshControl
@@ -89,7 +94,9 @@ function TripPanel({ trip, isActive, now }: { trip: Favorite; isActive: boolean;
           })}
         </View>
       ) : null}
-      <DepartureBoard board={board} trip={boardTrip} passing={stop.looking != null} />
+      <ScrollAlong value={scroller}>
+        <DepartureBoard board={board} trip={boardTrip} passing={stop.looking != null} />
+      </ScrollAlong>
     </ScrollView>
   );
 }

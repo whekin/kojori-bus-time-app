@@ -1,5 +1,5 @@
 import MaterialCommunityIcons from '@expo/vector-icons/MaterialCommunityIcons';
-import React, { useState } from 'react';
+import React, { useRef, useState } from 'react';
 import { ActivityIndicator, Pressable, StyleSheet, Text, useWindowDimensions, View } from 'react-native';
 
 import { FollowBell } from '@/components/follow-button';
@@ -9,6 +9,7 @@ import { LiveDot } from '@/components/live-dot';
 import { PassedEarlyNotice } from '@/components/passed-early-card';
 import { PlannedTime } from '@/components/planned-time';
 import { TimeSourcesPanel } from '@/components/time-sources';
+import { Unfold, useUnfold } from '@/components/unfold';
 import { TripFonts, type AppColors } from '@/constants/theme';
 import { useAppColors } from '@/hooks/use-app-colors';
 import { useCountdown } from '@/hooks/use-countdown';
@@ -16,7 +17,7 @@ import { useI18n } from '@/hooks/use-i18n';
 import { capitalize } from '@/i18n/capitalize';
 import { KOJORI_TIMETABLE_START, tripStopId, type ApproachingVehicle, type Favorite } from '@/transit/model';
 import type { PassedEarly } from '@/transit/passed-early';
-import { canCompare, clockLabel, isApproximate, nextBusStatus, waitUntil, type RiderDeparture } from '@/transit/rider-departure';
+import { canCompare, clockLabel, isApproximate, nextBusStatus, waitUntil, type RiderDeparture, type TimeSources } from '@/transit/rider-departure';
 import { RetryButton } from '@/components/retry-button';
 import { RouteTag } from '@/transit/ui';
 import { createThemedStyles } from '@/utils/themed-styles';
@@ -61,6 +62,7 @@ export function NextBusCard({ dep, trip, isLoading, news, approach, passed, star
   // Belongs to one bus: the next one starts closed.
   const [compared, setCompared] = useState<string | null>(null);
   const compareOpen = dep != null && compared === dep.key;
+  const card = useRef<React.ComponentRef<typeof View>>(null);
   // Enlarged text needs both columns for itself, one under the other.
   const stacked = useWindowDimensions().fontScale > 1.1;
 
@@ -142,7 +144,7 @@ export function NextBusCard({ dep, trip, isLoading, news, approach, passed, star
   );
 
   return (
-    <View style={styles.card} testID="next-bus">
+    <View ref={card} style={styles.card} testID="next-bus">
       {/* In a box of their own, whose height says where the times end: on the web a move alone is not reported. */}
       <View style={styles.upper} onLayout={({ nativeEvent }) => onAnswer?.(PADDING + nativeEvent.layout.height)}>
         {gone}
@@ -155,7 +157,7 @@ export function NextBusCard({ dep, trip, isLoading, news, approach, passed, star
               <Text style={[styles.status, seen && { color: colors.live }]} numberOfLines={2}>{statusText}</Text>
             </View>
           </View>
-          <FollowBell dep={dep} trip={trip} />
+          <FollowBell key={dep.key} dep={dep} trip={trip} />
         </View>
 
         <View style={[styles.answer, stacked && styles.stacked]}>
@@ -200,9 +202,18 @@ export function NextBusCard({ dep, trip, isLoading, news, approach, passed, star
       ) : null}
 
       {/* The toggle goes away with our own times, and takes the open comparison with it. */}
-      {compareOpen && comparable ? <TimeSourcesPanel sources={dep.sources} /> : null}
+      <Comparison key={`times/${dep.key}`} card={card} sources={dep.sources} open={compareOpen && comparable} />
     </View>
   );
+}
+
+function Comparison({ card, sources, open }: {
+  card: React.RefObject<React.ComponentRef<typeof View> | null>;
+  sources: TimeSources;
+  open: boolean;
+}) {
+  const unfolding = useUnfold(open, { around: card });
+  return <Unfold unfolding={unfolding} gap={GAP}><TimeSourcesPanel sources={sources} /></Unfold>;
 }
 
 const PADDING = 16;

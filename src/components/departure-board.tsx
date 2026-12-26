@@ -1,4 +1,4 @@
-import React, { useRef } from 'react';
+import React, { useRef, useState } from 'react';
 import { StyleSheet, Text, View } from 'react-native';
 
 import { DepartureRows } from '@/components/departure-rows';
@@ -34,25 +34,34 @@ export function DepartureBoard({ board, trip, passing = false, timeFirst = passi
   const { next, laterToday, nextDay, missing } = board;
   // What failed here failed for the map too: its line and stops are asked for along with the times.
   const { refreshTtcStatus } = useTtcStatusRefresh();
-  const card = useRef({ top: 0, answer: 0 });
+  const card = useRef({ top: 0, strip: 0, answer: 0 });
   function measured(part: Partial<typeof card.current>) {
     card.current = { ...card.current, ...part };
-    if (card.current.answer) onTimeHeight?.(Math.ceil(card.current.top + card.current.answer));
+    const { top, strip, answer } = card.current;
+    if (answer) onTimeHeight?.(Math.ceil(top + strip + answer));
+  }
+  // One bus stands open at a time, today or tomorrow, and only at the stop where it was opened.
+  const place = `${trip.id}:${tripStopId(trip)}`;
+  const [open, setOpen] = useState<{ place: string; key: string } | null>(null);
+  const opened = open?.place === place ? open.key : null;
+  function openRow(key: string | null) {
+    setOpen(key == null ? null : { place, key });
+    if (key != null) onOpenRow?.();
   }
   const doubts = !timeFirst && board.overdue.length > 0;
   return (
     <>
-      {/* Its height tells where the card starts: on the web a move alone is not reported. */}
-      <View
-        style={styles.above}
-        onLayout={({ nativeEvent }) => measured({ top: nativeEvent.layout.height })}>
-        {board.stopsChanged ? <View style={styles.before}><Banner message={copy('stopsChanged')} /></View> : null}
-        {doubts ? <View style={styles.before}><OverdueNotice deps={board.overdue} /></View> : null}
-        <FollowedStrip board={board} style={styles.before} />
+      <View style={styles.above}>
+        {/* Its height tells where the card starts: on the web a move alone is not reported. */}
+        <View onLayout={({ nativeEvent }) => measured({ top: nativeEvent.layout.height })}>
+          {board.stopsChanged ? <View style={styles.before}><Banner message={copy('stopsChanged')} /></View> : null}
+          {doubts ? <View style={styles.before}><OverdueNotice deps={board.overdue} /></View> : null}
+        </View>
+        <FollowedStrip board={board} opened={opened} onHeight={strip => measured({ strip })} />
       </View>
       <View style={styles.now}>
         <NextBusCard
-          key={`${trip.id}:${tripStopId(trip)}`}
+          key={place}
           dep={next}
           trip={trip}
           isLoading={board.loading}
@@ -64,7 +73,7 @@ export function DepartureBoard({ board, trip, passing = false, timeFirst = passi
           onRetry={board.unknown ? refreshTtcStatus : undefined}
           onAnswer={answer => measured({ answer })}
         />
-        <FollowRefusedNote />
+        <FollowRefusedNote gap={GAP} />
         {timeFirst ? <OverdueNotice deps={board.overdue} /> : null}
         {missing ? (
           <Banner message={t(missing === 'all' ? 'homeScheduleLoadFailed' : 'timetableRoutesFailed')}>
@@ -74,8 +83,8 @@ export function DepartureBoard({ board, trip, passing = false, timeFirst = passi
       </View>
       {laterToday.length || nextDay.length ? (
         <View style={styles.later}>
-          {laterToday.length ? <DepartureRows label={t('homeUpcoming')} departures={laterToday} trip={trip} onOpen={onOpenRow} /> : null}
-          {nextDay.length ? <DepartureRows label={board.nextDayLabel} departures={nextDay} trip={trip} anotherDay onOpen={onOpenRow} /> : null}
+          {laterToday.length ? <DepartureRows label={t('homeUpcoming')} departures={laterToday} trip={trip} opened={opened} onOpen={openRow} /> : null}
+          {nextDay.length ? <DepartureRows label={board.nextDayLabel} departures={nextDay} trip={trip} anotherDay opened={opened} onOpen={openRow} /> : null}
         </View>
       ) : null}
     </>
@@ -93,11 +102,12 @@ function Banner({ message, children }: { message: string; children?: React.React
 }
 
 const SIDE = 16;
+const GAP = 12;
 
 const getStyles = createThemedStyles((C: AppColors) => StyleSheet.create({
-  now: { paddingHorizontal: SIDE, gap: 12 },
+  now: { paddingHorizontal: SIDE, gap: GAP },
   above: { paddingHorizontal: SIDE },
-  before: { paddingBottom: 12 },
+  before: { paddingBottom: GAP },
   later: { paddingHorizontal: SIDE + 6 },
   banner: {
     flexDirection: 'row', alignItems: 'center', gap: 12,

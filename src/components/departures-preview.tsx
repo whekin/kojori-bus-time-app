@@ -39,7 +39,7 @@ function bus(now: number, at: Boarding, planned: number, live?: number, more: Pa
   };
 }
 
-type Scene = { name: string; trip: Favorite; next?: EstimatedDeparture; card?: Partial<NextBusCardProps>; overdue?: EstimatedDeparture[]; later?: EstimatedDeparture[]; nextDay?: boolean };
+type Scene = { name: string; trip: Favorite; next?: EstimatedDeparture; card?: Partial<NextBusCardProps>; overdue?: EstimatedDeparture[]; later?: EstimatedDeparture[]; nextDay?: boolean; /** Which of the later buses stands open at first. */ open?: number };
 
 function scenes(now: number): Scene[] {
   const both = trip(B380, B316);
@@ -52,7 +52,16 @@ function scenes(now: number): Scene[] {
     key: 'p', boarding: at, vehicleId: 'v', scheduledAt: now + 3 * MIN, passedFrom: now - 5 * MIN, passedTo: now - 4 * MIN,
     minutesEarly: 8, unexpected, hideAt: now + 8 * MIN,
   });
+  const usual = (from: number, to: number): Partial<EstimatedDeparture> => ({
+    basis: 'typical', typical: { at: now + (from + 2) * MIN, from: now + from * MIN, to: now + to * MIN, samples: 23 },
+    window: { from: now + from * MIN + 5000, to: now + to * MIN }, epochMs: now + (from + 2) * MIN,
+  });
+  const tomorrow = (planned: number) => bus(now, B380, planned, undefined, usual(planned - 6, planned - 1));
   return [
+    { name: 'later, live and early', trip: both, next: bus(now, B380, 3, 3), card: away(1), later: [bus(now, B316, 24, 19), bus(now, B380, 41), bus(now, B316, 63)], open: 0 },
+    { name: 'later, from the timetable', trip: both, next: bus(now, B316, 12), later: [bus(now, B380, 28), bus(now, B316, 65), bus(now, B380, 121)], open: 1 },
+    { name: 'later, several times', trip: van, next: bus(now, B531, 6), later: [bus(now, B531, 17, 11, ours(11, 15)), bus(now, B531, 32, undefined, usual(24, 30)), bus(now, B531, 76)], open: 0 },
+    { name: 'tomorrow, several times', trip: both, next: bus(now, B380, 34), card: { news: 'homeLastDeparture' }, later: [tomorrow(1590), bus(now, B316, 1610), tomorrow(1640)], nextDay: true, open: 2 },
     { name: 'live, two stops away, late', trip: van, next: bus(now, B531, -21, 3), card: away(2), later: [bus(now, B531, 17, 11), bus(now, B531, 32), bus(now, B531, 76)] },
     { name: 'live, your stop is next', trip: both, next: bus(now, B316, 1, 1), card: away(0), later: [bus(now, B380, 18, 14), bus(now, B316, 25), bus(now, B380, 41)] },
     { name: 'live, far away, early', trip: both, next: bus(now, B380, 19, 14), card: away(9) },
@@ -79,7 +88,7 @@ function scenes(now: number): Scene[] {
 
 export function DeparturesPreview() {
   const colors = useAppColors();
-  const { t, setLanguage } = useI18n();
+  const { setLanguage } = useI18n();
   const { update } = useSettings();
   const [now] = useState(() => Date.now());
   const [followed, setFollowed] = useState<string | null>(null);
@@ -100,26 +109,43 @@ export function DeparturesPreview() {
         {(['en', 'ru', 'ka'] as const).map(language => pick(language, () => setLanguage(language)))}
         {(['light', 'dark'] as const).map(themeMode => pick(themeMode, () => update({ themeMode })))}
       </View>
-      {scenes(now).map(({ name, trip: favorite, next, card, overdue = [], later = [], nextDay }) => (
-        <View key={name} style={styles.scene} testID={`scene-${name}`}>
-          <Text style={[styles.name, { color: colors.textFaint }]}>{name}</Text>
-          <OverdueNotice deps={overdue} />
-          <NextBusCard
-            dep={next && riderDeparture(next, now)} trip={favorite} isLoading={false} approach={[]} passed={[]} start={null} unseen={false}
-            {...card}
-            news={card?.news ? t(card.news as 'homeLastDeparture') : null}
-          />
-          {later.length ? (
-            <DepartureRows label={t(nextDay ? 'widgetTomorrow' : 'homeUpcoming')} departures={later.map(dep => riderDeparture(dep, now))} trip={favorite} anotherDay={nextDay} />
-          ) : null}
-        </View>
-      ))}
+      {scenes(now).map(scene => <SceneView key={scene.name} scene={scene} now={now} />)}
     </ScrollView>
     </FollowDemoProvider>
   );
 }
 
+function SceneView({ scene: { name, trip: favorite, next, card, overdue = [], later = [], nextDay, open }, now }: { scene: Scene; now: number }) {
+  const colors = useAppColors();
+  const { t } = useI18n();
+  const [opened, setOpened] = useState(open == null ? null : later[open]!.key);
+  const [left, setLeft] = useState(0);
+  // A tap on the name takes the first of the later buses away, as time does.
+  const rows = later.slice(left);
+  return (
+    <View style={styles.scene} testID={`scene-${name}`}>
+      <Text style={[styles.name, { color: colors.textFaint }]} onPress={() => setLeft(left + 1)} testID={`leave-${name}`}>{name}</Text>
+      <OverdueNotice deps={overdue} />
+      <NextBusCard
+        dep={next && riderDeparture(next, now)} trip={favorite} isLoading={false} approach={[]} passed={[]} start={null} unseen={false}
+        {...card}
+        news={card?.news ? t(card.news as 'homeLastDeparture') : null}
+      />
+      {later.length ? (
+        // As far from the edges as under the card on Buses.
+        <View style={styles.later}>
+          <DepartureRows
+            label={t(nextDay ? 'widgetTomorrow' : 'homeUpcoming')} departures={rows.map(dep => riderDeparture(dep, now))} trip={favorite}
+            anotherDay={nextDay} opened={opened} onOpen={setOpened}
+          />
+        </View>
+      ) : null}
+    </View>
+  );
+}
+
 const styles = StyleSheet.create({
+  later: { paddingHorizontal: 6 },
   page: { padding: 16, paddingTop: 48, gap: 28, flexDirection: 'row', flexWrap: 'wrap' },
   picks: { flexDirection: 'row', width: '100%' },
   pick: { padding: 10 },

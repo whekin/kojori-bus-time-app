@@ -1,82 +1,85 @@
 import MaterialCommunityIcons from '@expo/vector-icons/MaterialCommunityIcons';
-import React from 'react';
-import { Pressable, StyleSheet, Text } from 'react-native';
+import React, { useEffect } from 'react';
+import { Pressable, StyleSheet } from 'react-native';
+import Animated, { interpolateColor, useAnimatedStyle, useSharedValue, withSequence, withTiming } from 'react-native-reanimated';
 
-import type { AppColors } from '@/constants/theme';
 import { useAppColors } from '@/hooks/use-app-colors';
 import { useI18n } from '@/hooks/use-i18n';
+import { useReducedMotion } from '@/hooks/use-reduced-motion';
 import { useFollow } from '@/transit/follow-context';
 import type { Favorite } from '@/transit/model';
 import type { RiderDeparture } from '@/transit/rider-departure';
-import { createThemedStyles } from '@/utils/themed-styles';
 
-type Props = { dep: RiderDeparture; trip: Favorite };
-
-/** Whether this bus is the followed one, and what a tap on its button does. Null where it cannot be followed. */
-function useFollowing({ dep, trip }: Props) {
-  const { supported, followed, follow, stop } = useFollow();
-  const { toFollow } = dep;
-  if (!supported) return null;
-  if (followed?.key === dep.key) return { on: true, toggle: stop };
-  return toFollow ? { on: false, toggle: () => follow(toFollow, trip) } : null;
+/** Whether a departure gets a bell: it can be followed, or is. */
+export function useHasBell() {
+  const { supported, followed } = useFollow();
+  return (dep: RiderDeparture) => supported && (dep.toFollow != null || followed?.key === dep.key);
 }
 
-/** Says in words what it does. Opens under a departure that was tapped. */
-export function FollowButton(props: Props) {
-  const colors = useAppColors();
-  const styles = getStyles(colors);
-  const { t } = useI18n();
-  const following = useFollowing(props);
-  if (!following) return null;
-  const { on, toggle } = following;
-  return (
-    <Pressable
-      accessibilityRole="button"
-      onPress={toggle}
-      testID={on ? 'stop-following' : 'follow-bus'}
-      style={({ pressed }) => [styles.button, !on && styles.call, pressed && styles.pressed]}>
-      <MaterialCommunityIcons name={on ? 'bell-off-outline' : 'bell-outline'} size={19} color={on ? colors.text : colors.bg} />
-      <Text style={[styles.text, !on && styles.callText]} maxFontSizeMultiplier={1.4}>{t(on ? 'followStop' : 'followBus')}</Text>
-    </Pressable>
-  );
-}
+/** Degrees and milliseconds of the short swing it answers with. */
+const SWING = [[15, 80], [-12, 100], [8, 90], [-4, 80], [0, 80]] as const;
 
-/** The same as a bell in the corner of the next bus's card: the words of three languages find no room beside its title. */
-export function FollowBell(props: Props) {
+/** Follows a bus, or lets it go. The same bell wherever a bus can be followed: the words of three languages find no room beside it. */
+export function FollowBell({ dep, trip }: { dep: RiderDeparture; trip: Favorite }) {
   const colors = useAppColors();
-  const styles = getStyles(colors);
   const { t } = useI18n();
-  const following = useFollowing(props);
-  if (!following) return null;
-  const { on, toggle } = following;
+  const reduceMotion = useReducedMotion();
+  const { followed, follow, stop } = useFollow();
+  const hasBell = useHasBell();
+  const on = followed?.key === dep.key;
+  const lit = useSharedValue(on ? 1 : 0);
+  const angle = useSharedValue(0);
+  const pressed = useSharedValue(0);
+  useEffect(() => {
+    lit.set(reduceMotion ? Number(on) : withTiming(Number(on), { duration: 180 }));
+  }, [lit, on, reduceMotion]);
+  const { surfaceHigh, primary } = colors;
+  const plate = useAnimatedStyle(() => ({
+    backgroundColor: interpolateColor(lit.get(), [0, 1], [surfaceHigh, primary]),
+    transform: [{ scale: 1 - 0.08 * pressed.get() }],
+  }));
+  const swing = useAnimatedStyle(() => ({ transform: [{ rotate: `${angle.get()}deg` }] }));
+  const quiet = useAnimatedStyle(() => ({ opacity: 1 - lit.get() }));
+  const ringing = useAnimatedStyle(() => ({ opacity: lit.get() }));
+  if (!hasBell(dep)) return null;
+
+  function toggle() {
+    if (on) return stop();
+    if (!reduceMotion) angle.set(withSequence(...SWING.map(([to, duration]) => withTiming(to, { duration }))));
+    follow(dep.toFollow!, trip);
+  }
   return (
     <Pressable
       accessibilityRole="switch"
       accessibilityLabel={t('followBus')}
       accessibilityState={{ checked: on }}
       onPress={toggle}
-      testID={on ? 'stop-following' : 'follow-bus'}
-      style={({ pressed }) => [styles.bell, on && styles.bellOn, pressed && styles.pressed]}>
-      <MaterialCommunityIcons name={on ? 'bell-ring' : 'bell-outline'} size={22} color={on ? colors.bg : colors.text} />
+      onPressIn={() => pressed.set(withTiming(1, { duration: 60 }))}
+      onPressOut={() => pressed.set(withTiming(0, { duration: 180 }))}
+      testID={on ? 'stop-following' : 'follow-bus'}>
+      <Animated.View style={[styles.bell, plate]}>
+        <Animated.View style={[styles.swinging, swing]}>
+          <Animated.View style={quiet}><MaterialCommunityIcons name="bell-outline" size={ICON} color={colors.text} /></Animated.View>
+          <Animated.View style={[styles.over, ringing]}><MaterialCommunityIcons name="bell-ring" size={ICON} color={colors.bg} /></Animated.View>
+        </Animated.View>
+      </Animated.View>
     </Pressable>
   );
 }
 
 /** Stands by the time of the followed bus wherever it is listed. */
-export function FollowedMark({ small = false, color }: { small?: boolean; color?: string }) {
+export function FollowedMark({ small = false }: { small?: boolean }) {
   const colors = useAppColors();
-  return <MaterialCommunityIcons name="bell-ring" size={small ? 14 : 17} color={color ?? colors.primary} />;
+  return <MaterialCommunityIcons name="bell-ring" size={small ? 13 : MARK_SIZE} color={colors.primary} />;
 }
 
-const getStyles = createThemedStyles((C: AppColors) => StyleSheet.create({
-  button: {
-    minHeight: 44, paddingHorizontal: 18, paddingVertical: 8, borderRadius: 22, alignSelf: 'flex-start',
-    flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 8, backgroundColor: C.surfaceHigh,
-  },
-  call: { backgroundColor: C.primary },
-  text: { flexShrink: 1, color: C.text, fontSize: 15, lineHeight: 21, fontWeight: '800' },
-  callText: { color: C.bg },
-  bell: { width: 44, height: 44, borderRadius: 22, alignItems: 'center', justifyContent: 'center', backgroundColor: C.surfaceHigh },
-  bellOn: { backgroundColor: C.primary },
-  pressed: { opacity: 0.6 },
-}));
+export const BELL_SIZE = 44;
+export const MARK_SIZE = 17;
+const ICON = 22;
+
+const styles = StyleSheet.create({
+  bell: { width: BELL_SIZE, height: BELL_SIZE, borderRadius: BELL_SIZE / 2, alignItems: 'center', justifyContent: 'center' },
+  // It hangs from its top.
+  swinging: { width: ICON, height: ICON, transformOrigin: '50% 10%' },
+  over: { position: 'absolute', top: 0, left: 0 },
+});

@@ -20,6 +20,7 @@ import { HEADER_HEIGHT } from '@/components/trip-header';
 import { ThemeMotif } from '@/components/theme-motif';
 import { TripMapPane } from '@/components/trip-map-pane';
 import { UnderCover } from '@/components/under-cover';
+import { ScrollAlong, useScrollAlong } from '@/components/unfold';
 import type { AppColors } from '@/constants/theme';
 import { useAppColors } from '@/hooks/use-app-colors';
 import { useBackStep } from '@/hooks/use-back-step';
@@ -112,7 +113,6 @@ function MapAndSheet({ trip, isActive, suspendMap, now, size: { width, height } 
   const { looking, requestedAt } = stop;
 
   const sheet = useRef<BottomSheet>(null);
-  const list = useRef<BottomSheetScrollViewMethods>(null);
   const area = useRef<React.ComponentRef<typeof View>>(null);
   const [stand, setStand] = useState(USUAL);
   /** More than half of what the sheet says has faded, whether or not it has come to rest. */
@@ -157,6 +157,9 @@ function MapAndSheet({ trip, isActive, suspendMap, now, size: { width, height } 
   // Told only to fill the sheet, on Android the list stays as tall as before the sheet was measured: all of its rows,
   // with nothing left to scroll.
   const listHeight = most - HANDLE_HEIGHT - headHeight;
+
+  // Only the raised sheet lets its list scroll. Lower, a row that opens brings the whole sheet up.
+  const { list, scroller, ...along } = useScrollAlong({ covered: tabs, still: stand !== RAISED });
 
   const moveTo = (next: number) => sheet.current?.snapToIndex(next);
   // Whoever points at a stop, here or on another tab, wants to see both the stop and its buses.
@@ -247,18 +250,24 @@ function MapAndSheet({ trip, isActive, suspendMap, now, size: { width, height } 
           <Animated.View style={[{ height: listHeight }, body]}>
             <UnderCover covered={faded}>
               <BottomSheetScrollView
-                ref={list}
+                ref={list as unknown as React.Ref<BottomSheetScrollViewMethods>}
                 showsVerticalScrollIndicator={false}
-                onScroll={({ nativeEvent }) => scrolled.set(nativeEvent.contentOffset.y)}
+                {...along}
+                onScroll={event => {
+                  scrolled.set(event.nativeEvent.contentOffset.y);
+                  along.onScroll(event);
+                }}
                 contentContainerStyle={{ paddingTop: listTop, paddingBottom: insets.bottom + tabInset + 24 }}>
-                <DepartureBoard
-                  board={board}
-                  trip={boardTrip}
-                  passing={looking != null}
-                  timeFirst={looking != null || low}
-                  onTimeHeight={setTimeHeight}
-                  onOpenRow={() => moveTo(RAISED)}
-                />
+                <ScrollAlong value={scroller}>
+                  <DepartureBoard
+                    board={board}
+                    trip={boardTrip}
+                    passing={looking != null}
+                    timeFirst={looking != null || low}
+                    onTimeHeight={setTimeHeight}
+                    onOpenRow={() => moveTo(RAISED)}
+                  />
+                </ScrollAlong>
               </BottomSheetScrollView>
             </UnderCover>
             <Animated.View pointerEvents="none" style={[styles.fade, fade]}><Fade color={colors.bg} /></Animated.View>
