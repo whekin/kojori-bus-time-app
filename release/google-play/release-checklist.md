@@ -22,6 +22,7 @@
 - [ ] Add privacy policy URL
 - [ ] Add terms of service URL
 - [ ] Complete Data Safety
+- [ ] Declare the special-use foreground service, with its video (`foreground-service.md`)
 - [ ] Complete content rating
 - [ ] Set production release notes
 

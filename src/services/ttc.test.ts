@@ -448,11 +448,54 @@ describe('mergeArrivalsIntoSchedule', () => {
       [makeArrival('380', 2, 11)],
       new Date('2026-07-05T20:41:00+04:00'),
       undefined,
-      { stopId: '1:3782' },
+      { stopId: '1:4186', pattern: '1:01' },
     );
 
     expect(result.some(dep => dep.live)).toBe(false);
     expect(result[0].status).toBe('scheduled');
+  });
+
+  it('keeps early live arrivals further into the 380 and at the end of its line', () => {
+    const at = (stopId: string, pattern: string, live: number) => mergeArrivalsIntoSchedule(
+      [makeDeparture('380', 14, '20:55')],
+      [makeArrival('380', live, 14)],
+      new Date('2026-07-05T20:41:00+04:00'),
+      undefined,
+      { stopId, pattern, liveVehicleCounts: { '380': 1 } },
+    )[0];
+
+    // Kojori Center is the 17th stop: a quarter of the buses come more than 2 min early.
+    expect(at('1:3078', '1:01', 10).status).toBe('live');
+    expect(at('1:4186', '1:01', 10).status).toBe('scheduled');
+    // The same stop is the last one the other way.
+    expect(at('1:4186', '0:01', 10).status).toBe('live');
+  });
+
+  it('measures a live arrival by when the bus usually comes', () => {
+    const departures = [
+      { ...makeDeparture('380', 6, '18:06'), usualMinsUntil: -8, earliestLiveMinutes: -15 },
+      { ...makeDeparture('380', 45, '18:45'), usualMinsUntil: 31, earliestLiveMinutes: 24 },
+    ];
+    const merge = (live: number, scheduled: number) => mergeArrivalsIntoSchedule(
+      departures, [makeArrival('380', live, scheduled)], new Date('2026-04-15T18:00:00+04:00'), undefined, { liveVehicleCounts: { '380': 1 } },
+    ).map(dep => (dep.live ? `${dep.scheduledTime} in ${dep.minsUntil}` : dep.time));
+
+    // 14 minutes before the timetable, as on any other day.
+    expect(merge(31, 45)).toEqual(['18:06', '18:45 in 31']);
+    // TTC names no trip: by the timetable alone this would be the late 18:06.
+    expect(merge(25, 300)).toEqual(['18:06', '18:45 in 25']);
+    // Too soon for the 18:45 even so, whatever TTC calls it.
+    expect(merge(22, 45)).toEqual(['18:06', '18:45']);
+  });
+
+  it('does not tie a live arrival to a departure it comes too early for', () => {
+    const merge = (departures: Departure[]) => mergeArrivalsIntoSchedule(
+      departures, [makeArrival('380', 2, 21)], new Date('2026-04-15T18:00:00+04:00'), undefined, { liveVehicleCounts: { '380': 1 } },
+    ).map(dep => (dep.live ? `${dep.scheduledTime} in ${dep.minsUntil}` : dep.time));
+
+    expect(merge([makeDeparture('380', 21, '18:21')])).toEqual(['18:21']);
+    // A departure just past its time may still be coming, and then this is its bus.
+    expect(merge([makeDeparture('380', -17, '17:43'), makeDeparture('380', 21, '18:21')])).toEqual(['17:43 in 2', '18:21']);
   });
 
   it('keeps live arrivals away from the early route zone', () => {

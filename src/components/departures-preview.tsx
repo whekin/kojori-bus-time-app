@@ -9,7 +9,9 @@ import { NextBusCard, type NextBusCardProps } from '@/components/next-bus-card';
 import { OverdueNotice } from '@/components/overdue-notice';
 import { useAppColors } from '@/hooks/use-app-colors';
 import { useI18n } from '@/hooks/use-i18n';
+import type { FollowPlan } from '@/transit/follow';
 import { useSettings } from '@/hooks/use-settings';
+import { FollowDemoProvider } from '@/transit/follow-context';
 import { boardingKey, type Boarding, type Favorite } from '@/transit/model';
 import type { EstimatedDeparture } from '@/transit/our-times';
 import type { PassedEarly } from '@/transit/passed-early';
@@ -80,12 +82,19 @@ export function DeparturesPreview() {
   const { t, setLanguage } = useI18n();
   const { update } = useSettings();
   const [now] = useState(() => Date.now());
+  const [followed, setFollowed] = useState<string | null>(null);
   // The app does this once its own screens are ready, and here they never are.
   useEffect(() => { void SplashScreen.hideAsync(); }, []);
   const pick = (label: string, onPress: () => void) => (
     <Pressable key={label} accessibilityRole="button" onPress={onPress} style={styles.pick}><Text style={{ color: colors.text }}>{label}</Text></Pressable>
   );
+  const follow = {
+    supported: true, silent: false, stop: () => setFollowed(null),
+    followed: followed == null ? null : { key: followed } as FollowPlan,
+    follow: (dep: EstimatedDeparture) => setFollowed(dep.key),
+  };
   return (
+    <FollowDemoProvider value={follow}>
     <ScrollView style={{ backgroundColor: colors.bg }} contentContainerStyle={styles.page} testID="departures-preview">
       <View style={styles.picks}>
         {(['en', 'ru', 'ka'] as const).map(language => pick(language, () => setLanguage(language)))}
@@ -106,6 +115,7 @@ export function DeparturesPreview() {
         </View>
       ))}
     </ScrollView>
+    </FollowDemoProvider>
   );
 }
 

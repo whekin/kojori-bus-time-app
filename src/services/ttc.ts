@@ -261,20 +261,16 @@ const TBILISI_EARLY_ROUTE_STOP_IDS = [
   '1:4673',
 ];
 
-const KOJORI_EARLY_ROUTE_STOP_IDS = [
-  '1:3078',
-  '1:4186',
-  '1:2856',
-  '1:2139',
-  '1:3782',
-];
+// Where the 380 starts in Kojori. From the third stop on its buses gain on the
+// timetable: at Kojori Center, the 17th, a quarter comes more than 2 min early.
+const KOJORI_EARLY_ROUTE_STOP_IDS = ['1:2856', '1:4186'];
 
 // 380 terminates in Kojori, so both ends are route starts for it. 316 runs
 // Kiketi–Tbilisi: Kojori is mid-route, where buses legitimately arrive
 // several minutes off schedule.
-const EARLY_ROUTE_STOP_IDS_BY_BUS: Record<BusLine, Set<string>> = {
-  '380': new Set([...TBILISI_EARLY_ROUTE_STOP_IDS, ...KOJORI_EARLY_ROUTE_STOP_IDS]),
-  '316': new Set(TBILISI_EARLY_ROUTE_STOP_IDS),
+const EARLY_ROUTE_STOP_IDS: Record<BusLine, { toKojori: string[]; toTbilisi: string[] }> = {
+  '380': { toKojori: TBILISI_EARLY_ROUTE_STOP_IDS, toTbilisi: KOJORI_EARLY_ROUTE_STOP_IDS },
+  '316': { toKojori: TBILISI_EARLY_ROUTE_STOP_IDS, toTbilisi: [] },
 };
 
 export const ALL_KOJORI_STOPS: StopInfo[] = [
@@ -562,6 +558,10 @@ export interface Departure {
   scheduledMinsUntil?: number;
   liveMinutes?: number; // realtime ETA in mins (only when live=true)
   driftMinutes?: number;
+  /** When its bus usually comes, where that is known; `minsUntil` is the timetable's. */
+  usualMinsUntil?: number;
+  /** A live time sooner than this is not this departure's bus. */
+  earliestLiveMinutes?: number;
 }
 
 export interface ServiceDeparture extends DepartureSummary {
@@ -588,10 +588,29 @@ const MAX_GENERAL_EARLY_LIVE_DRIFT_MINUTES = 10;
 // be held up a few minutes before departing.
 const ROUTE_START_MAX_EARLY_DRIFT_MINUTES = 2;
 const ROUTE_START_MAX_LATE_DRIFT_MINUTES = 5;
+// Of a month of 380 and 316 (118,484 passages, 24 November to 23 December 2026)
+// 1 in 600 came sooner than this before its usual window. Against the timetable
+// the general limit above is no use there: at the far ends of both lines most
+// buses run more than 10 min ahead of it.
+const MAX_EARLY_BEFORE_USUAL_MINUTES = 5;
 const LIVE_ON_TIME_DRIFT_TOLERANCE_MINUTES = 2;
 
-function isEarlyRouteStop(bus: BusLine, stopId?: string) {
-  return Boolean(stopId && EARLY_ROUTE_STOP_IDS_BY_BUS[bus].has(resolveTtcLookupStopId(stopId)));
+/** Where a line starts a bus must not leave ahead of the timetable. The other way that same stop is its end. */
+function isEarlyRouteStop(bus: BusLine, stopId?: string, pattern?: string) {
+  if (!stopId) return false;
+  const { toKojori, toTbilisi } = EARLY_ROUTE_STOP_IDS[bus];
+  const id = resolveTtcLookupStopId(stopId);
+  return (pattern !== ROUTES[bus].toTbilisi && toKojori.includes(id)) || (pattern !== ROUTES[bus].toKojori && toTbilisi.includes(id));
+}
+
+/**
+ * How many minutes ahead of the timetable a live time may be and still be this
+ * departure's. `usualLead` is how much sooner than the timetable to be at the
+ * stop, zero or less, or null where nobody has learned when the bus comes.
+ */
+export function maxEarlyLiveMinutes(bus: BusLine, stopId?: string, pattern?: string, usualLead: number | null = null) {
+  if (isEarlyRouteStop(bus, stopId, pattern)) return ROUTE_START_MAX_EARLY_DRIFT_MINUTES;
+  return usualLead == null ? MAX_GENERAL_EARLY_LIVE_DRIFT_MINUTES : MAX_EARLY_BEFORE_USUAL_MINUTES - usualLead;
 }
 
 function scheduledDeparturesForDate(
@@ -856,6 +875,8 @@ export function mergeArrivalsIntoSchedule(
   arrivalsUpdatedAt?: number,
   options: {
     stopId?: string;
+    /** TTC's pattern suffix, which tells the start of a line from its end. */
+    pattern?: string;
     liveVehicleCounts?: LiveVehicleCounts;
     /**
      * Subtract the exact time since the feed was fetched instead of whole
@@ -890,6 +911,8 @@ export function mergeArrivalsIntoSchedule(
   for (const bus of ['380', '316'] as const) {
     const scheduleCandidates = (byBus.get(bus) ?? [])
       .sort((a, b) => a.minsUntil - b.minsUntil);
+    const earliest = (dep: Departure) =>
+      dep.earliestLiveMinutes ?? dep.minsUntil - maxEarlyLiveMinutes(bus, options.stopId, options.pattern);
     const scheduled = scheduleCandidates.filter(
       dep => dep.minsUntil >= MIN_SCHEDULED_DEPARTURE_MINUTES,
     );
@@ -905,11 +928,10 @@ export function mergeArrivalsIntoSchedule(
             .filter(arrival => Number.isFinite(arrival.realtimeMinutes) && Number.isFinite(arrival.scheduledMinutes))
             .filter(arrival => arrival.realtimeMinutes > 0)
             .filter(arrival => !isSuspiciousLiveArrival(
-              bus,
               arrival,
               scheduleCandidates,
-              options.stopId,
-              (options.liveVehicleCounts?.[bus] ?? 0) > 0,
+              earliest,
+              isEarlyRouteStop(bus, options.stopId, options.pattern) && !options.liveVehicleCounts?.[bus],
             )),
           bus,
           options.liveVehicleCounts,
@@ -955,6 +977,8 @@ export function mergeArrivalsIntoSchedule(
       // arrival to realtime fallback matching instead of consuming a wrong slot.
       const realtimeDrift = Math.abs(arrival.realtimeMinutes - scheduleCandidates[closestIndex].minsUntil);
       if (realtimeDrift > MAX_TRUSTED_LIVE_DRIFT_MINUTES) return;
+      // Nor is it this trip when it comes too soon for it, whatever TTC calls it.
+      if (arrival.realtimeMinutes < earliest(scheduleCandidates[closestIndex])) return;
       usedScheduledIndexes.add(closestIndex);
       usedArrivalIndexes.add(arrivalIndex);
       matchedByIndex.set(closestIndex, arrival);
@@ -968,8 +992,8 @@ export function mergeArrivalsIntoSchedule(
 
       for (let index = 0; index < scheduleCandidates.length; index += 1) {
         if (usedScheduledIndexes.has(index)) continue;
-        const driftMinutes = arrival.realtimeMinutes - scheduleCandidates[index].minsUntil;
-        const distance = Math.abs(driftMinutes);
+        if (arrival.realtimeMinutes < earliest(scheduleCandidates[index])) continue;
+        const distance = minutesOffPlan(scheduleCandidates[index], arrival.realtimeMinutes);
         if (distance > LIVE_TIMETABLE_FALLBACK_MATCH_WINDOW_MINUTES) continue;
         if (distance < closestDistance) {
           closestDistance = distance;
@@ -1049,12 +1073,22 @@ function gateRealtimeArrivalsByLiveVehicles(
     .sort((a, b) => a.scheduledMinutes - b.scheduledMinutes);
 }
 
+/** How far a live time is from a departure: nothing between when its bus usually comes and the timetable. */
+function minutesOffPlan({ minsUntil, usualMinsUntil = minsUntil }: Departure, live: number) {
+  return Math.max(Math.min(minsUntil, usualMinsUntil) - live, live - Math.max(minsUntil, usualMinsUntil), 0);
+}
+
+/**
+ * Whether a live time belongs to no departure. TTC now and then times a bus that
+ * is not coming, or far sooner than it can be here.
+ */
 function isSuspiciousLiveArrival(
-  bus: BusLine,
   arrival: { realtimeMinutes: number; scheduledMinutes: number },
   scheduled: Departure[],
-  stopId?: string,
-  hasLiveVehicleEvidence = false,
+  /** The soonest live time that can be a departure's. */
+  earliest: (dep: Departure) => number,
+  /** Where a line starts, a late one counts only with a bus on the road. */
+  unseenAtStart: boolean,
 ) {
   const delayedPastSchedule = scheduled.find(dep => (
     dep.minsUntil < MIN_SCHEDULED_DEPARTURE_MINUTES &&
@@ -1065,23 +1099,14 @@ function isSuspiciousLiveArrival(
 
   const nearestScheduleByRealtime = scheduled.reduce<Departure | undefined>((nearest, dep) => {
     if (!nearest) return dep;
-    const depDistance = Math.abs(dep.minsUntil - arrival.realtimeMinutes);
-    const nearestDistance = Math.abs(nearest.minsUntil - arrival.realtimeMinutes);
-    return depDistance < nearestDistance ? dep : nearest;
+    return minutesOffPlan(dep, arrival.realtimeMinutes) < minutesOffPlan(nearest, arrival.realtimeMinutes) ? dep : nearest;
   }, undefined);
   if (!nearestScheduleByRealtime || nearestScheduleByRealtime.minsUntil < MIN_SCHEDULED_DEPARTURE_MINUTES) {
     return false;
   }
 
-  const driftMinutes = arrival.realtimeMinutes - nearestScheduleByRealtime.minsUntil;
-  if (isEarlyRouteStop(bus, stopId)) {
-    return (
-      driftMinutes < -ROUTE_START_MAX_EARLY_DRIFT_MINUTES ||
-      (!hasLiveVehicleEvidence && driftMinutes > ROUTE_START_MAX_LATE_DRIFT_MINUTES)
-    );
-  }
-
-  return driftMinutes < -MAX_GENERAL_EARLY_LIVE_DRIFT_MINUTES;
+  return arrival.realtimeMinutes < earliest(nearestScheduleByRealtime) ||
+    (unseenAtStart && arrival.realtimeMinutes - nearestScheduleByRealtime.minsUntil > ROUTE_START_MAX_LATE_DRIFT_MINUTES);
 }
 
 function liveDepartureFromArrival(

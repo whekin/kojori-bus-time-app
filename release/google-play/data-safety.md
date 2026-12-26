@@ -19,6 +19,12 @@ Nothing else leaves the device for the developer. The app:
 ## Device permissions used
 
 - **Location**: optional, used only on-device for map display and direction detection
+- **Notifications** (`POST_NOTIFICATIONS`): optional, asked for only when the user follows a bus for the first time. `POST_PROMOTED_NOTIFICATIONS` lets Android 16+ show it as a Live Update
+- **Foreground service, special use** (`FOREGROUND_SERVICE_SPECIAL_USE`): keeps the notification of the followed bus true, see `foreground-service.md`
+- **Run at startup** (`RECEIVE_BOOT_COMPLETED`): goes on following a bus after the phone was restarted, and does nothing otherwise
+- **Wake lock**: in the last 15 minutes before the followed bus, so that the minutes on the screen are right
+
+Following a bus sends nothing about the user: the phone asks the TTC API about one stop and one route. The Data Safety answers above stay as they are.
 
 ## Data sharing
 

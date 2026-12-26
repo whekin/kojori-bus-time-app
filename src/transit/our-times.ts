@@ -69,10 +69,20 @@ export function withRecentSlots(
 }
 
 /**
+ * When a bus nobody sees may come. With a usual time it opens at the timetable
+ * time even when the bus usually runs late, so an on-time or early bus is never
+ * promised later than the timetable; it closes when the usual range ends.
+ */
+export function plannedWindow({ scheduledEpochMs, typical }: Pick<EstimatedDeparture, "scheduledEpochMs" | "typical">) {
+  return {
+    from: Math.min(scheduledEpochMs, typical?.from ?? Infinity),
+    to: Math.max(scheduledEpochMs, typical?.to ?? -Infinity),
+  };
+}
+
+/**
  * The window a rider should plan for. Seen buses use our model's window or
- * TTC's estimate. A usual-time row opens at the timetable time even when the
- * bus usually runs late, so an on-time or early bus is never promised later
- * than the timetable; it closes when the usual range ends.
+ * TTC's estimate, others the planned one.
  */
 function arrivalWindow(row: Omit<EstimatedDeparture, "window">) {
   if (row.ourLive) {
@@ -83,12 +93,7 @@ function arrivalWindow(row: Omit<EstimatedDeparture, "window">) {
     }
     return { from: row.ourLive.from, to: row.ourLive.to };
   }
-  if (row.basis === "typical" && row.typical) {
-    return {
-      from: Math.min(row.scheduledEpochMs, row.typical.from),
-      to: Math.max(row.scheduledEpochMs, row.typical.to),
-    };
-  }
+  if (row.basis === "typical" && row.typical) return plannedWindow(row);
   return { from: row.epochMs, to: row.epochMs };
 }
 

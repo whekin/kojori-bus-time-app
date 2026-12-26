@@ -9,7 +9,7 @@
 1. **When was the bus at the stop?** Read back from the stop it is driving to now, as a range. On 380 and 316 the learned usual times (`bakedTypical`) of both stops give the drive, give or take up to 3 minutes. Elsewhere it is TTC's planned drive, from 0.55 of it to 1.5. Ranges over 10 minutes are not told.
 2. **Which departure was it?** The one it came closest to, by the usual time where it is known. The whole range must be 20 minutes after the departure before, and the bus no more than 15 minutes, or a third of the gap, ahead.
 3. **Was it early?** The whole range must be at least a minute before the timetable time and its middle two. A bus leaves the first stop by the timetable and can only gain on the way (3 minutes and half of the planned drive); an "early" bus near the start of a line is a late one of the departure before.
-4. **Could the bus still come?** Nothing is said while another bus on its way comes nearer to this departure than to the following one, while TTC still times this departure, or when it had just timed it more than 4 minutes later than we read.
+4. **Could the bus still come?** Nothing is said while another bus on its way, or standing at the stop with its doors open, comes nearer to this departure than to the following one, while TTC still times this departure, or when it had just timed it more than 4 minutes later than we read.
 5. Nothing at a line's first stop, on a line that calls twice, or by a timetable that does not list the day.
 
 `unexpected` tells the two kinds apart:
@@ -19,6 +19,8 @@
 | before the time the app was showing | "10 min early", in amber | 5 minutes after the timetable time |
 | in its usual window, before the timetable | "6 min before the timetable", quiet, only on Buses | the timetable time |
 | later | not told, the departure is closed (`passed-stop.ts`) | |
+
+The notification of a followed bus tells the same with the app closed: `earlyPlan()` works out the limits and drives beforehand, and `FollowRules.kt` puts the buses in (see "Following a bus" in [agents/architecture.md](agents/architecture.md)).
 
 The narrowest range seen of a passage is kept (`rememberEarly`), so the note does not change while the bus drives on, and stays when TTC falls silent. A departure that is told is always closed too, so it can never stand as "not confirmed" beside it.
 
@@ -42,5 +44,5 @@ The narrowest range seen of a passage is kept (`rememberEarly`), so the note doe
 - Near the end of a line TTC stops showing the bus, so those who open the app late are not told.
 - Taken as lines without learned times: 2090 messages, none wrong, but fewer who come late are told (0 to 87%).
 - The rule of `passed-stop.ts`, which closes departures silently, hid a bus still to come 6 times in the month; since it too looks for another bus on its way, once, and it closes as many departures as before. Its times are no good for telling: it would have called 33 buses of 380 at Kojori Center early that were not: buses drive a quarter faster than TTC plans, so the plan puts them at the stop too early.
-- The guard on another bus still coming avoided 8 wrong messages, the one on early starts another.
+- The guard on another bus still coming avoided 8 wrong messages, the one on early starts another. A bus standing at the stop was added later: at a third of all stops it changes 17 messages in the month, some of them plainly wrong, and none at the stops above.
 - The usual times were learned from the same month, which flatters 380 and 316 a little. What TTC's live times add (point 4) could not be replayed.

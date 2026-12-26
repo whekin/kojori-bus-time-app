@@ -32,6 +32,7 @@ import { SettingsProvider, useSettings } from '@/hooks/use-settings';
 import { placeForHint, type RiderPlace } from '@/services/rider-place';
 import { cardKey, readTurn, TURNED_BY_HAND_MS } from '@/transit/card-turns';
 import { FavoritesProvider, useFavorites } from '@/transit/favorites';
+import { FollowProvider } from '@/transit/follow-context';
 import { nearbyFavorite, tripStopId } from '@/transit/model';
 import { startGroups, tripTowards } from '@/transit/start-hints';
 import { TripUiContext, type TripEditorHandle, type TripEditorOptions } from '@/transit/trip-ui';
@@ -299,9 +300,11 @@ export default function RootLayout() {
       <QueryClientProvider client={queryClient}>
         <SettingsProvider>
           <FavoritesProvider>
-            <AppColorsProvider>
-              <AppThemeShell />
-            </AppColorsProvider>
+            <FollowProvider>
+              <AppColorsProvider>
+                <AppThemeShell />
+              </AppColorsProvider>
+            </FollowProvider>
           </FavoritesProvider>
         </SettingsProvider>
       </QueryClientProvider>

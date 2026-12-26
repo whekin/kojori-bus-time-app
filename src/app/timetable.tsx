@@ -11,6 +11,7 @@ import {
 } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 
+import { FollowButton, FollowedMark } from "@/components/follow-button";
 import { Heading } from "@/components/heading";
 import { RetryButton } from "@/components/retry-button";
 import { StopSelector } from "@/components/stop-selector";
@@ -31,6 +32,7 @@ import { useBottomTabInset, useMapBeside } from "@/hooks/use-layout";
 import { mapTint } from "@/constants/map-tints";
 import { useAppColors } from "@/hooks/use-app-colors";
 import { useClosestTripStop } from "@/hooks/use-closest-stop";
+import { useCountdown } from "@/hooks/use-countdown";
 import { useI18n } from "@/hooks/use-i18n";
 import { useMapFocus } from "@/hooks/use-map-focus";
 import { capitalize } from "@/i18n/capitalize";
@@ -40,6 +42,7 @@ import { useTtcStatusRefresh } from "@/hooks/use-ttc-status-refresh";
 import { useTransitCopy } from "@/transit/copy";
 import { scheduleQuery } from "@/transit/data";
 import { useFavorites } from "@/transit/favorites";
+import { useFollow } from "@/transit/follow-context";
 import { useFavoriteDepartures, useTransitNow } from "@/transit/hooks";
 import {
   activeBoardings,
@@ -92,13 +95,19 @@ function formatRelativeTimeHint(
     : formatRelativeDuration("future", "hour", hours);
 }
 
-/** One departure: its minutes and, where several routes call, which one it is. Only the next one is filled. */
+/**
+ * One departure: its minutes and, where several routes call, which one it is. Only the next one is filled.
+ * A bus still to come opens what can be done about it.
+ */
 function Minutes({
   row,
   color,
   showRoute,
   past,
   next,
+  followed,
+  open,
+  onOpen,
   accessibilityLabel,
 }: {
   row: TimetableRow;
@@ -106,16 +115,32 @@ function Minutes({
   showRoute: boolean;
   past: boolean;
   next: boolean;
+  followed: boolean;
+  open: boolean;
+  onOpen?: () => void;
   accessibilityLabel: string;
 }) {
   const colors = useAppColors();
   const styles = useTimetableStyles();
   return (
-    <View
+    <Pressable
       accessible
+      accessibilityRole={onOpen ? "button" : undefined}
       accessibilityLabel={accessibilityLabel}
-      style={[styles.minutes, next && { backgroundColor: color }, past && styles.past]}
+      accessibilityState={onOpen ? { expanded: open } : undefined}
+      disabled={!onOpen}
+      hitSlop={{ top: 5, bottom: 5, left: 3, right: 3 }}
+      onPress={onOpen}
+      testID={onOpen ? "timetable-minutes" : undefined}
+      style={({ pressed }) => [
+        styles.minutes,
+        (open || followed) && { backgroundColor: colors.surfaceHigh },
+        next && { backgroundColor: color },
+        past && styles.past,
+        pressed && styles.pressed,
+      ]}
     >
+      {followed ? <FollowedMark small color={next ? colors.bg : undefined} /> : null}
       <Text style={[styles.minutesText, next && { color: colors.bg }]} maxFontSizeMultiplier={1.4}>
         {/* The colon tells minutes from every other number here. */}
         <Text style={!next && styles.colon}>:</Text>
@@ -128,7 +153,7 @@ function Minutes({
           </Text>
         </View>
       ) : null}
-    </View>
+    </Pressable>
   );
 }
 
@@ -284,6 +309,7 @@ export default function TimetableScreen({
   const styles = useTimetableStyles();
   const { t, formatDuration, formatRelativeDuration } =
     useI18n();
+  const { shortCountdown } = useCountdown();
   const copy = useTransitCopy();
   const insets = useSafeAreaInsets();
   const tabInset = useBottomTabInset();
@@ -295,6 +321,9 @@ export default function TimetableScreen({
   /** A day of the plan the rider looks at instead of the nearest one. */
   const [pickedDate, setPickedDate] = useState<string | null>(null);
   const [showEarlier, setShowEarlier] = useState(false);
+  /** The departure whose minutes were tapped. */
+  const [opened, setOpened] = useState<string | null>(null);
+  const { supported, followed } = useFollow();
   const now = useTransitNow(isActive, { keepUp: true });
   const look = useSceneLook();
   const mapBeside = useMapBeside();
@@ -389,6 +418,9 @@ export default function TimetableScreen({
   const earlierHours = date === today ? hours.filter((hour) => hour.data.every(isPast)) : [];
   const earlierCount = earlierHours.reduce((sum, hour) => sum + hour.data.length, 0);
   const visibleHours = showEarlier ? hours : hours.filter((hour) => !earlierHours.includes(hour));
+  // Only a bus the Buses tab still counts on can be followed, with the same times as there.
+  const ahead = new Map(date === today && supported ? live.rows.map((row) => [row.key, riderDeparture(row, now)] as const) : []);
+  const canOpen = (row: TimetableRow) => ahead.get(row.key)?.toFollow != null || (ahead.has(row.key) && row.key === followed?.key);
 
   function boardAt(tripId: string, id: string) {
     setStop(tripId, id);
@@ -513,6 +545,8 @@ export default function TimetableScreen({
           <View style={styles.grid}>
             {visibleHours.map((hour, index) => {
               const gone = date === today && hour.data.every(isPast);
+              const openedRow = hour.data.find((row) => row.key === opened && canOpen(row));
+              const openedBus = openedRow && ahead.get(openedRow.key);
               return (
                 <View key={hour.hour} style={[styles.hourRow, index > 0 && styles.hourRuled]}>
                   <View style={styles.hour}>
@@ -525,6 +559,7 @@ export default function TimetableScreen({
                       {String(hour.hour).padStart(2, "0")}
                     </Text>
                   </View>
+                  <View style={styles.hourBody}>
                   <View style={styles.hourMinutes}>
                     {hour.data.map((row) => (
                       <Minutes
@@ -534,9 +569,21 @@ export default function TimetableScreen({
                         showRoute={routes.length > 1 && !filter}
                         past={date === today && isPast(row)}
                         next={row === nextRow}
-                        accessibilityLabel={`${t("commonRoute")} ${row.boarding.route.shortName}, ${transitTime(row.epochMs)}`}
+                        followed={row.key === followed?.key}
+                        open={row === openedRow}
+                        onOpen={canOpen(row) ? () => setOpened(opened === row.key ? null : row.key) : undefined}
+                        accessibilityLabel={[`${t("commonRoute")} ${row.boarding.route.shortName}, ${transitTime(row.epochMs)}`, row.key === followed?.key && t("followOn")].filter(Boolean).join(", ")}
                       />
                     ))}
+                  </View>
+                  {openedBus ? (
+                    <View style={styles.openedBus}>
+                      <Text style={styles.openedText}>
+                        {[openedBus.route.shortName, openedBus.fromTime, shortCountdown(openedBus)].join(" · ")}
+                      </Text>
+                      <FollowButton dep={openedBus} trip={trip} />
+                    </View>
+                  ) : null}
                   </View>
                 </View>
               );
@@ -647,8 +694,11 @@ function createStyles(C: AppColors) {
     hourRuled: { borderTopWidth: 1, borderTopColor: C.border },
     hour: { width: HOUR_WIDTH, alignItems: "center", justifyContent: "center", backgroundColor: C.surfaceRaised },
     hourText: { color: C.text, fontFamily: TripFonts.clock, fontSize: 20, lineHeight: 26, fontVariant: ["tabular-nums"] },
+    hourBody: { flex: 1 },
+    openedBus: { gap: 8, paddingTop: 2, paddingBottom: 12, paddingLeft: 13, paddingRight: 12 },
+    openedText: { color: C.textDim, fontSize: 15, lineHeight: 20, fontWeight: "600", fontVariant: ["tabular-nums"] },
     // More air between departures than inside them. Three stand in a row on a phone 360 wide; the rare fourth goes below.
-    hourMinutes: { flex: 1, flexDirection: "row", flexWrap: "wrap", columnGap: 12, rowGap: 4, paddingVertical: 6, paddingLeft: 8, paddingRight: 2 },
+    hourMinutes: { flexDirection: "row", flexWrap: "wrap", columnGap: 12, rowGap: 4, paddingVertical: 6, paddingLeft: 8, paddingRight: 2 },
     minutes: { minHeight: 34, paddingHorizontal: 5, borderRadius: 12, flexDirection: "row", alignItems: "center", gap: 5 },
     minutesText: { color: C.text, fontSize: 18, lineHeight: 24, fontWeight: "700", fontVariant: ["tabular-nums"] },
     colon: { color: C.textFaint },

@@ -95,6 +95,8 @@ describe("passedEarly", () => {
     // 380 on 7 December: one bus had passed, and the departure's own bus was right behind.
     expect(early([to(MINE + 1)], "15:58")).toHaveLength(1);
     expect(early([to(MINE + 1), to(MINE - 3)], "15:58")).toEqual([]);
+    // It may have come already and stand there with its doors open.
+    expect(early([to(MINE + 2), to(MINE + 1, 41.6605)], "15:59")).toEqual([]);
     // One waiting to start has its own departure ahead of it.
     expect(early([to(MINE + 1), to(0)], "15:58")).toHaveLength(1);
   });

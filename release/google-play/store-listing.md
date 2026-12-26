@@ -18,6 +18,7 @@ Set up a trip in three taps: pick a route, a direction and the stop where you ge
 Use it to:
 - see the next departures from your stop, with a live countdown when TTC tracks the bus and the timetable time when it does not
 - see how many stops the next bus still has to pass before yours
+- follow one bus from the lock screen: a silent notification counts down to it, says whether it is seen live, and goes away by itself
 - keep planning at night: when today's last bus has gone, the list carries on with the first buses of the next day
 - read the full timetable as a compact hour grid, for today, tomorrow or any date
 - follow live buses on a map, with your stops and the route drawn on it

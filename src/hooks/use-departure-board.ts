@@ -2,7 +2,7 @@ import { useI18n } from '@/hooks/use-i18n';
 import { capitalize } from '@/i18n/capitalize';
 import { formatDate } from '@/i18n/dates';
 import { useFavoriteDepartures } from '@/transit/hooks';
-import { boardingKey, departureWindow, transitDate, type Favorite } from '@/transit/model';
+import { activeBoardings, boardingKey, departureWindow, transitDate, type Favorite } from '@/transit/model';
 import { riderDeparture } from '@/transit/rider-departure';
 
 /** Calendar days between now and a departure, in Tbilisi time. */
@@ -56,6 +56,8 @@ export function useDepartureBoard(trip: Favorite | null, isActive: boolean, now:
   const complete = data.hasSchedule && !data.loading && data.missingSchedules === 0;
 
   return {
+    /** Which routes at which stop are listed. */
+    boardings: trip ? activeBoardings(trip).map(boardingKey) : [],
     next,
     approach,
     start: next ? data.starts[next.boardingKey] ?? null : null,

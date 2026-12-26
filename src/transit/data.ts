@@ -322,6 +322,35 @@ export function stopRoutesQuery(stopId: string, locale: TtcLocale) {
   });
 }
 
+type TtcPatternStop = {
+  stop: { id: string; name: string; lat?: number; lon?: number };
+};
+
+/** TTC leaves out the stop where the buses to Kojori start and wait. */
+function withFirstKojoriStop(
+  key: string | null,
+  data: TtcPatternStop[],
+): StopInfo[] {
+  const stops: StopInfo[] = data.map(({ stop }) => ({
+    id: stop.id,
+    label: stop.name,
+    lat: stop.lat,
+    lon: stop.lon,
+  }));
+  if (
+    key?.endsWith("toKojori") &&
+    !stops.some((stop) => stop.id === "1:2994")
+  ) {
+    stops.unshift({
+      id: "1:2994",
+      label: "Elene Akhvlediani Street",
+      lat: 41.697618,
+      lon: 44.809107,
+    });
+  }
+  return stops;
+}
+
 export function stopsQuery(
   boarding: Pick<Boarding, "route" | "pattern">,
   locale: TtcLocale,
@@ -329,16 +358,7 @@ export function stopsQuery(
   const queryKey = ["transit", "stops", patternKey(boarding), locale];
   const key = bakedKey(boarding) as keyof typeof BAKED_STOPS | null;
   const seed = key
-    ? (
-        BAKED_STOPS[key] as unknown as {
-          stop: { id: string; name: string; lat: number; lon: number };
-        }[]
-      )?.map(({ stop }) => ({
-        id: stop.id,
-        label: stop.name,
-        lat: stop.lat,
-        lon: stop.lon,
-      }))
+    ? withFirstKojoriStop(key, BAKED_STOPS[key] as unknown as TtcPatternStop[])
     : undefined;
   return queryOptions({
     queryKey,
@@ -349,30 +369,12 @@ export function stopsQuery(
     initialDataUpdatedAt: Date.parse(BAKED_AT),
     queryFn: async ({ signal }) => {
       const generation = cacheGeneration;
-      const data = await request<
-        { stop: { id: string; name: string; lat?: number; lon?: number } }[]
-      >(
+      const data = await request<TtcPatternStop[]>(
         `/v3/routes/${encodeURIComponent(boarding.route.id)}/stops-of-patterns?patternSuffixes=${encodeURIComponent(boarding.pattern.patternSuffix)}&locale=${locale}`,
         "route-stops",
         signal,
       );
-      const stops: StopInfo[] = data.map(({ stop }) => ({
-        id: stop.id,
-        label: stop.name,
-        lat: stop.lat,
-        lon: stop.lon,
-      }));
-      if (
-        key?.endsWith("toKojori") &&
-        !stops.some((stop) => stop.id === "1:2994")
-      ) {
-        stops.unshift({
-          id: "1:2994",
-          label: "Elene Akhvlediani Street",
-          lat: 41.697618,
-          lon: 44.809107,
-        });
-      }
+      const stops = withFirstKojoriStop(key, data);
       await save(queryKey, stops, generation);
       return stops;
     },

@@ -4,12 +4,17 @@
 
 ### New
 - When a bus has already left your stop before its time, the app says so: "Bus 316 due 16:08 already passed" stands above the next bus on Buses and on the start screen, with when it passed ("Around 15:57–15:59, 10 min early"). It is there for someone who opens the app just after the bus has gone, too. A bus that left when it usually does, only before TTC's timetable, is told more quietly, and only on Buses ("6 min before the timetable"). The note goes away at the timetable's time, or five minutes later when the bus came earlier than the app had said. The phone works it out from where TTC shows the buses, on every route whose buses run far enough apart to tell them from each other; when in doubt it says nothing.
+- Follow a bus from the lock screen (Android). Tap the bell on the next bus, or tap a bus under "Later" or a minute in the Timetable and choose "Follow this bus". A silent notification then counts down to it with the app closed: the minutes left, whether TTC sees the bus or the time is only the usual one, and our little bus driving along its road to your stop. While the bus still waits at its first stop, it stands there with its doors open. The phone rings gently once, when it is time to go, and the notification goes away by itself after the bus has gone. On Android 16 and newer it is a Live Update and also shows in the status bar.
 
 ### Improved
 - The website shows the app as it is now: the three screens, day and evening, in each language, one screen in all six themes, and the hills with the Azeula fortress. Its departure board looks like the app's next-bus card.
 
 ### Fixed
+- 380 and 316 show TTC's live time much more often. The app used to throw a live time away when it was more than 10 minutes ahead of the timetable, and at Kojori Center more than 2, yet these buses often do run that far ahead of it. Now a live time is measured by when that bus usually comes.
 - A departure no longer disappears from the list while its own bus is still coming right behind another one.
+- Tapping a bus under "Later" raises the sheet, so what opens below it no longer hides behind the tab bar.
+- The app no longer stays empty when it opens while the phone is locked, as after a tap on something on the lock screen.
+- The next-bus card says "bus at the stop" when a bus stands at the first stop of its route. TTC usually names no next stop for a standing bus, and the card took that for no bus at all; the map already knew better. The first stop to Kojori is also on the line right after installing the app, not only once TTC has answered.
 - In Chrome on Android the web app's tab bar stays at the bottom: the address bar no longer hides while a list scrolls, which left the tabs hanging above it.
 - In the web app the sheet over the map stays where it was when you come back to Buses from another tab. Sometimes it had dropped to one line.
 - The website's departure board no longer says "Couldn't reach TTC" all the time. When TTC does not answer our server, it shows the next buses by the timetable. Its times are Tbilisi's wherever you look from.

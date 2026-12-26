@@ -2,6 +2,7 @@ import MaterialCommunityIcons from '@expo/vector-icons/MaterialCommunityIcons';
 import React, { useState } from 'react';
 import { ActivityIndicator, Pressable, StyleSheet, Text, useWindowDimensions, View } from 'react-native';
 
+import { FollowBell } from '@/components/follow-button';
 import { Heading } from '@/components/heading';
 import { ApproachRoad } from '@/components/approach-road';
 import { LiveDot } from '@/components/live-dot';
@@ -154,6 +155,7 @@ export function NextBusCard({ dep, trip, isLoading, news, approach, passed, star
               <Text style={[styles.status, seen && { color: colors.live }]} numberOfLines={2}>{statusText}</Text>
             </View>
           </View>
+          <FollowBell dep={dep} trip={trip} />
         </View>
 
         <View style={[styles.answer, stacked && styles.stacked]}>

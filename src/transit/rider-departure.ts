@@ -1,10 +1,12 @@
 import {
   boardingKey,
+  serviceDayBounds,
   transitTime,
   type ApproachingVehicle,
   type TransitRoute,
 } from "./model";
 import {
+  plannedWindow,
   riderCountdown,
   riderPhase,
   type EstimatedDeparture,
@@ -15,7 +17,7 @@ import {
 /** Windows narrower than this read as a single time. */
 const RANGE_MIN_MS = 2 * 60_000;
 /** A bus standing at the first stop this long before departure is likely the next one's. */
-const START_WAIT_MINUTES = 20;
+export const START_WAIT_MINUTES = 20;
 
 /** Every time we know for one departure, for the side-by-side comparison. */
 export type TimeSources = {
@@ -49,6 +51,8 @@ export type RiderDeparture = {
   driftMinutes: number | null;
   basis: TimeBasis;
   sources: TimeSources;
+  /** The departure to follow, when it is one that can be. */
+  toFollow: EstimatedDeparture | null;
 };
 
 /**
@@ -58,6 +62,20 @@ export type RiderDeparture = {
 function minutesOff(ms: number) {
   const seconds = Math.round(ms / 1000);
   return seconds < 0 && seconds > -60 ? 0 : Math.floor(seconds / 60);
+}
+
+/**
+ * Only a bus of today that is in the timetable and still ahead: tomorrow's would be a day of a
+ * notification away. Metro trains and cable cars come every few minutes, and nobody waits for one of them.
+ */
+export function canFollow(
+  dep: Pick<EstimatedDeparture, 'boarding' | 'unscheduled' | 'scheduledEpochMs' | 'typical' | 'ttcLiveMs' | 'window'>,
+  now: number,
+) {
+  return dep.boarding.route.mode === 'BUS' && !dep.unscheduled && riderPhase(dep, now) !== 'overdue'
+    && dep.scheduledEpochMs < serviceDayBounds(now).end
+    // The phone goes by the planned time and by TTC. A late bus that neither has any more is over for it.
+    && (dep.ttcLiveMs != null || plannedWindow(dep).to >= now);
 }
 
 export function riderDeparture(dep: EstimatedDeparture, now: number): RiderDeparture {
@@ -97,6 +115,7 @@ export function riderDeparture(dep: EstimatedDeparture, now: number): RiderDepar
         ? { from: dep.typical.from, to: dep.typical.to, samples: dep.typical.samples }
         : null,
     },
+    toFollow: canFollow(dep, now) ? dep : null,
   };
 }
 
@@ -159,7 +178,7 @@ export type NextBusStatus =
  * the one pulling in right now, which TTC no longer times, so a bus only counts when
  * it could plausibly take that long: up to twice the planned drive, or half of it.
  */
-function couldArriveIn(minutes: number, { drive }: ApproachingVehicle) {
+export function couldArriveIn(minutes: number, { drive }: ApproachingVehicle) {
   return !drive || (minutes <= drive.to * 2 + 4 && minutes >= drive.from / 2 - 3);
 }
 

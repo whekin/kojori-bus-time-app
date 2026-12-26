@@ -24,6 +24,21 @@ Expo Router (file-based) app targeting Android primarily. Entry point is `expo-r
 
 **Logo** (`scripts/icons/art.ts`): the bus coming down from Azeula, as plain shapes in day, night and tinted colours. `bun run icons` makes everything from it: `assets/brand/` (SVG, Android vectors, `Gzaap.icon` for iPhone), the few PNGs that stores, Android 7, the iPhone splash and old browsers need, the website's icon and `brand-mark-art.ts` for `<BrandMark>`. Change the drawing only there and commit the results. Android themed icons (Material You) use the one-colour layer: `ink` is a shape's strength, a shape without `ink` is a hole. `plugins/with-android-vector-icon.js` puts the vector layers in, as Expo takes only PNG. The tower, the rock and the cross follow the real Azeula.
 
+## Following a bus (Android)
+
+Native module `modules/bus-follow/`. A tap on the bell (`follow-button.tsx`; also in an opened row under "Later" and under a tapped minute of the Timetable) makes a `FollowPlan` (`src/transit/follow.ts`): times, slots, stops, the start of the line and all the words, in the rider's language. `FollowService` works from that alone, with no JavaScript running, and keeps the plan and what it has learned on disk. JS only starts, stops and reads it (`follow-context.tsx`).
+
+- **Service type**: `specialUse`. `dataSync` ends after six hours and may not start after a reboot. WorkManager is too rare, exact alarms are not allowed, and push needs a server. Play texts: `release/google-play/foreground-service.md`.
+- **Rules** (`FollowRules.kt`) repeat `mergeTransitArrivals`, `mergeArrivalsIntoSchedule`, `passedDepartures`, `passedEarly`, `vehicleWaitingAtStart` and `vehicleOf` for one departure. Limits that come from learned times are worked out in the plan (`slots[].earliest`, `early`), so there is one copy of them. `follow-cases.test.ts` runs the app's rules over `follow-cases.json`, `FollowRulesTest` the phone's. After changing a rule change both and write the cases anew (`UPDATE_FOLLOW_CASES=1`).
+- **State** (`FollowState.kt`, pure, tested): what is said, how the bus is drawn, when TTC is asked, when the phone rings.
+- **The bus itself**: once TTC's time fits a vehicle, or a waiting one sets off, it is followed by its number. TTC stops timing a bus in its last minute, and may not time it at all; it stays on the drawn road all the same, and is not given up when it is late.
+- **Coming forward**: whatever `startForegroundService` started has to show a notification before it may stop, or Android closes the app. So a bus that is over at once is shown first, and `stop` leaves a service alone that is still on its way.
+- **Sleep**: the minutes are redrawn at `SCREEN_ON` and at every turn of a minute, TTC is asked at every glance older than 20 s, inexact alarms wake the phone while the bus is far, a wake lock holds for the last 15 minutes. The system's own chronometer is right even when nothing of ours runs.
+- **Picture**: Android 16+ uses `ProgressStyle` (custom views cannot be Live Updates; at most 10 segments and 4 points; the bus fits 40 × 20 dp, the sign 20 × 20). Older ones get `FollowRoad.kt` in custom views. Sprites: `scripts/miniature/notification.ts`, from the map's own models. Pale bus and dashed road: nobody sees it. Open doors by the sign: waits at its first stop.
+- **Channels**: both of default importance, as some phones keep lower ones off the lock screen; `follow` has no sound, `follow_soon` rings once and the notification stays there afterwards.
+- Unit tests: `cd android && ./gradlew :bus-follow:testDebugUnitTest`.
+- Not on the web or iPhone: nothing there keeps a bus on the lock screen without a push server, and in the open app the card says it all already.
+
 ## Android Widget
 
 Native Expo module at `modules/kojori-widget/`. Three size variants (2x2, 2x3, 3x3) sharing the same provider logic via subclassing (`KojoriBusWidgetProvider` → `KojoriBusWidget2x2`, `KojoriBusWidget3x3`). All registered in `AndroidManifest.xml` with separate widget info XMLs. `refreshAll()` iterates all provider classes. Widget data synced from JS via `KojoriWidget.syncWidgetState()`. Users can pin widgets from Settings.

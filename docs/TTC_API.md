@@ -124,6 +124,8 @@ GET /v3/routes/{routeId}/positions?patternSuffixes={patternSuffix}
 }
 ```
 
+A bus standing at the first stop of its line usually has `"nextStopId": null` and `"heading": null`, with exactly that stop's coordinates, until it sets off.
+
 ### 5. Get Stop Details
 ```
 GET /v2/stops/{stopId}?locale=en
@@ -146,6 +148,18 @@ GET /v3/routes/{routeId}/polylines?patternSuffixes={patternSuffix}
 - Drift = `realtimeArrivalMinutes - scheduledArrivalMinutes`
 - Buses often arrive 5-10 minutes earlier than scheduled on middle/end stops
 - Starting stop schedules are most accurate
+
+## Which live times the app believes
+
+TTC now and then times a bus that is not coming. For 380 and 316 a live time counts only with a bus on the road, and not when it is too far ahead of its departure (`maxEarlyLiveMinutes` in `src/services/ttc.ts`, `liveBounds` in `src/transit/model.ts`):
+
+- where a line starts, 2 minutes before the timetable: buses do not leave early;
+- where the usual time is learned (`bakedTypical`), 5 minutes before the usual window opens;
+- elsewhere, 10 minutes before the timetable.
+
+Measured on 118,484 passages of 380 and 316, 24 November to 23 December 2026. At the far ends of both lines 70 to 90% of the buses run more than 10 minutes ahead of the timetable, so the timetable alone would throw away 29% of all real live times; this throws away 0.2%. TTC's live minutes themselves were not recorded: passages stood in for them, with an error of up to 2 minutes. Halfway between two buses the rule believes fewer live times than the old one did (0.5% instead of 1.6%).
+
+A live time goes to the departure TTC names, or else to the nearest one, counting nothing between its usual time and the timetable, and never to one it comes too early for.
 
 ## Notes for the app
 

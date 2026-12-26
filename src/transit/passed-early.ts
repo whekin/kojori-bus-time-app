@@ -122,6 +122,85 @@ function driveRange(clock: NonNullable<ReturnType<typeof tripClock>>, near: [fro
   return { least: plan[0] * PLAN_FASTEST, most: plan[1] * PLAN_SLOWEST + 0.5 };
 }
 
+type Slot = ReturnType<typeof expectedSlots>[number] & { clock: ReturnType<typeof tripClock> };
+
+/** The departures around, the bus of each to be expected as usual, and when its trip is where. */
+function slotsWithClocks(boarding: Boarding, periods: SchedulePeriod[], line: Line, now: number, usual?: TypicalModel | null): Slot[] {
+  return expectedSlots(boarding, periods, now - SLOTS_AROUND_MS, now + SLOTS_AROUND_MS, usual)
+    .map((slot) => ({ ...slot, clock: tripClock(boarding, line, slot.at) }));
+}
+
+/** How many minutes ago a bus that now drives to stop `next` was at the rider's, going by a departure's own trip. */
+function drivenSince({ clock }: Slot, selected: number, next: number) {
+  const drive = clock && driveRange(clock, [selected, next - 1], [selected, next]);
+  return drive && drive.least <= MAX_DRIVEN_MIN ? drive : null;
+}
+
+/** In how many minutes a bus that now drives to stop `next` is at the rider's. */
+function stillToDrive({ clock }: Slot, selected: number, next: number) {
+  const drive = clock && driveRange(clock, [next, selected], [next - 1, selected]);
+  return drive && (drive.least + drive.most) / 2;
+}
+
+/** When a bus was at the stop, somewhere from `from` to `to`, if it was this departure's and early for it. */
+function earlyBounds(slots: readonly Slot[], index: number, selected: number) {
+  const { at, expected, clock } = slots[index]!;
+  const planned = ((clock?.planned(selected) ?? 0) - (clock?.planned(0) ?? Infinity)) / MINUTE_MS;
+  const previous = slots[index - 1]?.expected ?? -Infinity;
+  return {
+    earliestFrom: previous + PREVIOUS_GAP_MS,
+    earliestMiddle: Math.max(
+      at - (START_EARLY_MIN + GAINED_SHARE * planned) * MINUTE_MS,
+      expected - Math.min(MAX_EARLY_MS, (expected - previous) * MAX_EARLY_SHARE),
+    ),
+    latestMiddle: at - MIN_EARLY_MS,
+    latestTo: at - SURE_EARLY_MS,
+  };
+}
+
+/**
+ * What the phone needs to tell by itself, without the app, that the bus of one
+ * departure went early: passedEarly with everything worked out but where the
+ * buses are. Null where nothing is ever told.
+ */
+export function earlyPlan(boarding: Boarding, periods: SchedulePeriod[], scheduledAt: number, usual?: TypicalModel | null) {
+  if (!periodForDate(periods, transitDate(scheduledAt)).confirmed) return null;
+  const line = stopOnLine(boarding, periods, scheduledAt);
+  if (!line || line.selected === 0) return null;
+  const { stops, selected } = line;
+  const slots = slotsWithClocks(boarding, periods, line, scheduledAt, usual);
+  const index = slots.findIndex((slot) => slot.at === scheduledAt);
+  const slot = slots[index];
+  if (!slot) return null;
+  const { earliestFrom, ...bounds } = earlyBounds(slots, index, selected);
+  if (!Number.isFinite(bounds.earliestMiddle)) return null;
+  const ms = (minutes: number) => Math.round(minutes * MINUTE_MS);
+  // A stop the line passes twice counts where it is passed first, see stopOnLine.
+  const numbers = stops.map((stop, number) => ({ ...stop, number })).filter(({ id }, number) => stops.findIndex((stop) => stop.id === id) === number);
+  return {
+    ...bounds,
+    earliestFrom: Math.max(0, earliestFrom),
+    expected: slot.expected,
+    /** The departure after it, or null when this is the last one. */
+    following: slots[index + 1]?.expected ?? null,
+    /** For a bus that drives to a stop after the rider's: the least and the most time since it was there, and the same by the departures around. */
+    since: numbers.flatMap(({ id, number }) => {
+      const drive = number > selected ? drivenSince(slot, selected, number) : null;
+      if (!drive || ms(drive.most) - ms(drive.least) > MAX_RANGE_MS) return [];
+      const others = [slots[index - 1], slots[index + 1]].flatMap((other) => {
+        const its = other && drivenSince(other, selected, number);
+        return its ? [{ expected: other.expected, driven: ms((its.least + its.most) / 2) }] : [];
+      });
+      return [{ id, nth: number - selected, least: ms(drive.least), most: ms(drive.most), others }];
+    }),
+    /** For a bus that drives to a stop up to the rider's: the time until it is there, or null when nobody knows. */
+    until: numbers.filter(({ number }) => number > 0 && number <= selected).map(({ id, number }) => {
+      const drive = stillToDrive(slot, selected, number);
+      return { id, drive: drive == null ? null : ms(drive) };
+    }),
+  };
+}
+
 /**
  * The departures whose buses have gone before the timetable said, read from
  * where TTC shows the buses now, so somebody who opens the app after the bus has
@@ -153,40 +232,36 @@ export function passedEarly(
     .filter(({ next }) => next >= 0);
   const left = buses.filter(({ position, next }) => hasLeftStop(boarding, selected, next, position));
   if (!left.length) return [];
-  const slots = expectedSlots(boarding, periods, observedAt - SLOTS_AROUND_MS, observedAt + SLOTS_AROUND_MS, usual)
-    .map((slot) => ({ ...slot, clock: tripClock(boarding, line, slot.at) }));
+  const slots = slotsWithClocks(boarding, periods, line, observedAt, usual);
 
   const found = new Map<string, PassedEarly & { off: number }>();
   for (const { position: { vehicleId }, next } of left) {
     // The departure this bus came closest to.
     const [reading] = slots
       .flatMap((slot, index) => {
-        const drive = slot.clock && driveRange(slot.clock, [selected, next - 1], [selected, next]);
-        if (!drive || drive.least > MAX_DRIVEN_MIN) return [];
+        const drive = drivenSince(slot, selected, next);
+        if (!drive) return [];
         const from = observedAt - drive.most * MINUTE_MS;
         const to = observedAt - drive.least * MINUTE_MS;
-        return [{ slot, index, clock: slot.clock!, from, to, off: (from + to) / 2 - slot.expected }];
+        return [{ slot, index, from, to, off: (from + to) / 2 - slot.expected }];
       })
       .sort((a, b) => Math.abs(a.off) - Math.abs(b.off));
     if (!reading) continue;
-    const { slot, index, clock, from, to, off } = reading;
-    const early = slot.at - (from + to) / 2;
-    if (to - from > MAX_RANGE_MS || early < MIN_EARLY_MS || slot.at - to < SURE_EARLY_MS) continue;
-
-    const planned = ((clock.planned(selected) ?? 0) - (clock.planned(0) ?? Infinity)) / MINUTE_MS;
-    if (!(early <= (START_EARLY_MIN + GAINED_SHARE * planned) * MINUTE_MS)) continue;
-    const previous = slots[index - 1]?.expected ?? -Infinity;
-    if (-off > Math.min(MAX_EARLY_MS, (slot.expected - previous) * MAX_EARLY_SHARE)) continue;
-    if (from - previous < PREVIOUS_GAP_MS) continue;
+    const { slot, index, from, to, off } = reading;
+    const middle = (from + to) / 2;
+    const bounds = earlyBounds(slots, index, selected);
+    if (to - from > MAX_RANGE_MS || from < bounds.earliestFrom || to > bounds.latestTo) continue;
+    if (middle < bounds.earliestMiddle || middle > bounds.latestMiddle) continue;
     if ((lastLive[slot.key] ?? -Infinity) - to > LIVE_DOUBT_MS) continue;
 
-    // Another bus still on its way that comes nearer to this departure than to the following one may be the one.
+    // Another bus still on its way or at the stop that comes nearer to this departure than to the following one may be the one.
     const following = slots[index + 1]?.expected ?? Infinity;
     const rival = buses.some((bus) => {
-      if (bus.next > selected || bus.next === 0) return false;
-      const drive = driveRange(clock, [bus.next, selected], [bus.next - 1, selected]);
-      if (!drive) return true;
-      const comes = observedAt + ((drive.least + drive.most) / 2) * MINUTE_MS;
+      if (bus.next === 0 || hasLeftStop(boarding, selected, bus.next, bus.position)) return false;
+      // One that stands at the stop with its doors open is as good as coming now.
+      const drive = bus.next > selected ? 0 : stillToDrive(slot, selected, bus.next);
+      if (drive == null) return true;
+      const comes = observedAt + drive * MINUTE_MS;
       return comes - slot.expected < following - comes;
     });
     if (rival) continue;
@@ -197,7 +272,7 @@ export function passedEarly(
     if (known && Math.abs(known.off) <= Math.abs(off)) continue;
     found.set(slot.key, {
       key: slot.key, boarding, vehicleId, scheduledAt: slot.at, passedFrom: from, passedTo: to,
-      minutesEarly: Math.round(early / MINUTE_MS), unexpected,
+      minutesEarly: Math.round((slot.at - middle) / MINUTE_MS), unexpected,
       hideAt: slot.at + (unexpected ? KEEP_AFTER_MS : 0), off,
     });
   }

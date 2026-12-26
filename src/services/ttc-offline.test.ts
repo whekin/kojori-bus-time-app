@@ -243,6 +243,8 @@ describe('ttc offline sync progress', () => {
     };
     await transit.hydrateTransitCache(client);
     expect(client.getQueryData(transit.scheduleQuery(boarding).queryKey).length).toBeGreaterThan(0);
+    // The stops that come with the app start where the bus waits as well.
+    expect(transit.stopsQuery(boarding, 'en').initialData.slice(0, 2).map(stop => stop.id)).toEqual(['1:2994', '1:3932']);
 
     await offline.refreshTtcOfflineDataset(client, 'schedules', { force: true });
     expect(client.getQueryData(transit.scheduleQuery(boarding).queryKey)).toEqual([]);

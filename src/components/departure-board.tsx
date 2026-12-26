@@ -2,6 +2,7 @@ import React, { useRef } from 'react';
 import { StyleSheet, Text, View } from 'react-native';
 
 import { DepartureRows } from '@/components/departure-rows';
+import { FollowedStrip, FollowRefusedNote } from '@/components/followed-strip';
 import { NextBusCard } from '@/components/next-bus-card';
 import { OverdueNotice } from '@/components/overdue-notice';
 import { RetryButton } from '@/components/retry-button';
@@ -15,7 +16,7 @@ import { tripStopId, type Favorite } from '@/transit/model';
 import { createThemedStyles } from '@/utils/themed-styles';
 
 /** The next bus in large type and the ones after it. */
-export function DepartureBoard({ board, trip, passing = false, timeFirst = passing, onTimeHeight }: {
+export function DepartureBoard({ board, trip, passing = false, timeFirst = passing, onTimeHeight, onOpenRow }: {
   board: Board;
   trip: Favorite;
   /** The stop is only looked at: its next bus comes before the doubts about an earlier one. */
@@ -24,6 +25,8 @@ export function DepartureBoard({ board, trip, passing = false, timeFirst = passi
   timeFirst?: boolean;
   /** How far down both times of the next bus end. */
   onTimeHeight?: (height: number) => void;
+  /** A later bus was tapped to say more, which takes room below its row. */
+  onOpenRow?: () => void;
 }) {
   const styles = getStyles(useAppColors());
   const { t } = useI18n();
@@ -41,10 +44,11 @@ export function DepartureBoard({ board, trip, passing = false, timeFirst = passi
     <>
       {/* Its height tells where the card starts: on the web a move alone is not reported. */}
       <View
-        style={[styles.now, (board.stopsChanged || doubts) && styles.before]}
+        style={styles.above}
         onLayout={({ nativeEvent }) => measured({ top: nativeEvent.layout.height })}>
-        {board.stopsChanged ? <Banner message={copy('stopsChanged')} /> : null}
-        {doubts ? <OverdueNotice deps={board.overdue} /> : null}
+        {board.stopsChanged ? <View style={styles.before}><Banner message={copy('stopsChanged')} /></View> : null}
+        {doubts ? <View style={styles.before}><OverdueNotice deps={board.overdue} /></View> : null}
+        <FollowedStrip board={board} style={styles.before} />
       </View>
       <View style={styles.now}>
         <NextBusCard
@@ -60,6 +64,7 @@ export function DepartureBoard({ board, trip, passing = false, timeFirst = passi
           onRetry={board.unknown ? refreshTtcStatus : undefined}
           onAnswer={answer => measured({ answer })}
         />
+        <FollowRefusedNote />
         {timeFirst ? <OverdueNotice deps={board.overdue} /> : null}
         {missing ? (
           <Banner message={t(missing === 'all' ? 'homeScheduleLoadFailed' : 'timetableRoutesFailed')}>
@@ -69,8 +74,8 @@ export function DepartureBoard({ board, trip, passing = false, timeFirst = passi
       </View>
       {laterToday.length || nextDay.length ? (
         <View style={styles.later}>
-          {laterToday.length ? <DepartureRows label={t('homeUpcoming')} departures={laterToday} trip={trip} /> : null}
-          {nextDay.length ? <DepartureRows label={board.nextDayLabel} departures={nextDay} trip={trip} anotherDay /> : null}
+          {laterToday.length ? <DepartureRows label={t('homeUpcoming')} departures={laterToday} trip={trip} onOpen={onOpenRow} /> : null}
+          {nextDay.length ? <DepartureRows label={board.nextDayLabel} departures={nextDay} trip={trip} anotherDay onOpen={onOpenRow} /> : null}
         </View>
       ) : null}
     </>
@@ -91,6 +96,7 @@ const SIDE = 16;
 
 const getStyles = createThemedStyles((C: AppColors) => StyleSheet.create({
   now: { paddingHorizontal: SIDE, gap: 12 },
+  above: { paddingHorizontal: SIDE },
   before: { paddingBottom: 12 },
   later: { paddingHorizontal: SIDE + 6 },
   banner: {

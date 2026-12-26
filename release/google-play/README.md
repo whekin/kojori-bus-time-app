@@ -6,6 +6,7 @@ This folder collects the files needed to prepare, build, and submit the Android 
 
 - `store-listing.md` — title, short description, long description, and store copy
 - `data-safety.md` — Play Console Data Safety answers
+- `foreground-service.md` — the declaration of the foreground service that follows a bus
 - `content-rating.md` — questionnaire notes for the age rating form
 - `app-access.md` — reviewer access notes
 - `privacy-policy.md` — publishable privacy policy text

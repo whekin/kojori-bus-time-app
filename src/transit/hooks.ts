@@ -3,7 +3,7 @@ import {watchDeadline,displayNow} from './deadline';
 import {withOurTimes,withRecentSlots} from './our-times';
 import {emptySlotMemory,rememberSlots,settleRows,withLastLive,withoutPassed,type SlotMemory} from './slot-memory';
 import {passageMatters,passedDepartures} from './passed-stop';
-import {bakedTypical,fetchTypical,typicalBoardingEnabled} from './typical';
+import {bakedTypical,fetchTypical,typicalBoardingEnabled,usualAt} from './typical';
 import { useQueries } from "@tanstack/react-query";
 import { useEffect, useState } from "react";
 import { AppState } from "react-native";
@@ -242,7 +242,7 @@ export function useFavoriteDepartures(
     const candidates = [...openRecent.filter((row) => !keys.has(row.key)), ...open];
     const rows = arrivalSource === 'gzaap'
       ? backendRows(backend[index]?.data, backend[index]?.isError ?? false, open, now)
-      : mergeTransitArrivals(boarding, candidates, arrival?.data ?? [], now, arrival?.dataUpdatedAt ?? 0, vehicleCount);
+      : mergeTransitArrivals(boarding, candidates, arrival?.data ?? [], now, arrival?.dataUpdatedAt ?? 0, vehicleCount, usualAt(typicalModels.get(boardingKey(boarding))));
     return withRecentSlots(rows, openRecent, now);
   }));
   const matched = withOurTimes(

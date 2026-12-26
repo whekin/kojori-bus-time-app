@@ -4,7 +4,8 @@ import type {
   StopInfo,
   VehiclePosition,
 } from "@/services/ttc";
-import { mergeArrivalsIntoSchedule } from "@/services/ttc";
+import { maxEarlyLiveMinutes, mergeArrivalsIntoSchedule } from "@/services/ttc";
+import type { UsualAt } from "./typical";
 
 export type TransitRoute = {
   id: string;
@@ -272,8 +273,9 @@ const WAITING_RADIUS_M = 150;
 /**
  * A bus standing at the first stop of its pattern, ready to start: TTC places
  * it on this pattern, still before or at its second stop, and it sits within a
- * short walk of the boarding stop. TTC often shows the bus only in the last
- * minutes, so its absence says nothing.
+ * short walk of the boarding stop. While it stands TTC mostly names no next
+ * stop at all. It often shows the bus only in the last minutes, so its absence
+ * says nothing.
  */
 export function vehicleWaitingAtStart(
   boarding: Boarding,
@@ -288,7 +290,7 @@ export function vehicleWaitingAtStart(
   const waiting = positions.find(
     (position) =>
       Boolean(position.vehicleId) &&
-      early.has(position.nextStopId) &&
+      (!position.nextStopId || early.has(position.nextStopId)) &&
       distanceMeters(lat, lon, position.lat, position.lon) <= WAITING_RADIUS_M,
   );
   return waiting?.vehicleId ?? null;
@@ -698,6 +700,17 @@ export function scheduledDepartures(
   return departures.sort((a, b) => a.epochMs - b.epochMs);
 }
 
+const busLine = (boarding: Pick<Boarding, "route">) => (boarding.route.id === "1:R97505" ? "380" : "316");
+
+/** When the bus of a 380 or 316 departure is to be expected, and the soonest live time that can still be its own. */
+export function liveBounds(boarding: Boarding, scheduledAt: number, usual?: UsualAt) {
+  const known = usual?.(scheduledAt) ?? null;
+  const early = maxEarlyLiveMinutes(
+    busLine(boarding), boarding.stop.id, boarding.pattern.patternSuffix, known && known.leadMs / 60_000,
+  );
+  return { expected: scheduledAt + (known?.offsetMs ?? 0), earliest: scheduledAt - early * 60_000 };
+}
+
 export function mergeTransitArrivals(
   boarding: Boarding,
   scheduled: TransitDeparture[],
@@ -705,6 +718,8 @@ export function mergeTransitArrivals(
   nowMs: number,
   updatedAt: number,
   vehicleCount?: number,
+  /** When buses usually come here, see usualAt: what a live time of 380 and 316 is measured by. */
+  usual?: UsualAt,
 ): TransitDeparture[] {
   const result = scheduled.map((departure) => ({ ...departure }));
   if (!updatedAt || nowMs - updatedAt > 90_000)
@@ -721,21 +736,27 @@ export function mergeTransitArrivals(
   // Preserve the measured first-stop safeguards for Kojori without applying
   // those route-specific tolerances to unrelated TTC routes.
   if (requiresVehicleEvidence(boarding)) {
-    const bus = boarding.route.id === "1:R97505" ? "380" : "316";
+    const bus = busLine(boarding);
     const merged = mergeArrivalsIntoSchedule(
-      scheduled.map((dep) => ({
-        key: dep.key,
-        bus,
-        time: transitTime(dep.epochMs),
-        minsUntil: (dep.epochMs - nowMs) / 60_000,
-        scheduledTime: transitTime(dep.scheduledEpochMs),
-        status: "scheduled",
-      })),
+      scheduled.map((dep) => {
+        const { expected, earliest } = liveBounds(boarding, dep.epochMs, usual);
+        return {
+          key: dep.key,
+          bus,
+          time: transitTime(dep.epochMs),
+          minsUntil: (dep.epochMs - nowMs) / 60_000,
+          usualMinsUntil: (expected - nowMs) / 60_000,
+          earliestLiveMinutes: (earliest - nowMs) / 60_000,
+          scheduledTime: transitTime(dep.scheduledEpochMs),
+          status: "scheduled",
+        };
+      }),
       live,
       new Date(nowMs),
       updatedAt,
       {
         stopId: boarding.stop.id,
+        pattern: boarding.pattern.patternSuffix,
         liveVehicleCounts: { [bus]: vehicleCount ?? 0 },
         exactElapsed: true,
       },

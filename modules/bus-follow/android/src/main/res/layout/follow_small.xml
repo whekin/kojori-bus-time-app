@@ -1,0 +1,39 @@
+<?xml version="1.0" encoding="utf-8"?>
+<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
+  android:layout_width="match_parent"
+  android:layout_height="match_parent"
+  android:gravity="center_vertical"
+  android:orientation="horizontal">
+
+  <LinearLayout
+    android:layout_width="0dp"
+    android:layout_height="wrap_content"
+    android:layout_weight="1"
+    android:orientation="vertical">
+
+    <TextView
+      android:id="@+id/follow_title"
+      style="@style/TextAppearance.Compat.Notification.Title"
+      android:layout_width="match_parent"
+      android:layout_height="wrap_content"
+      android:ellipsize="end"
+      android:maxLines="1"
+      android:textStyle="bold" />
+
+    <TextView
+      android:id="@+id/follow_text"
+      style="@style/TextAppearance.Compat.Notification"
+      android:layout_width="match_parent"
+      android:layout_height="wrap_content"
+      android:ellipsize="end"
+      android:maxLines="1" />
+  </LinearLayout>
+
+  <ImageView
+    android:id="@+id/follow_road"
+    android:layout_width="92dp"
+    android:layout_height="38dp"
+    android:layout_marginStart="8dp"
+    android:importantForAccessibility="no"
+    android:scaleType="fitCenter" />
+</LinearLayout>

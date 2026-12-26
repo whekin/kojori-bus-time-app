@@ -25,6 +25,7 @@ import { useMapFocus } from "@/hooks/use-map-focus";
 import { useStopBoard } from "@/hooks/use-stop-board";
 import { useTransitCopy } from "@/transit/copy";
 import { useFavorites } from "@/transit/favorites";
+import { useFollow } from "@/transit/follow-context";
 import { useTransitNow } from "@/transit/hooks";
 import { tripStopId, tripStops, type Favorite } from "@/transit/model";
 import { useTripUi } from "@/transit/trip-ui";
@@ -150,7 +151,8 @@ export default function HomeScreen({
   const mapBeside = useMapBeside();
   const { state, selected, select, setStop } = useFavorites();
   const fromStart = useTripStart();
-  const { focus, clearFocus } = useMapFocus();
+  const { focus, clearFocus, lookAt } = useMapFocus();
+  const { followed } = useFollow();
   const { widgetFavoriteId, widgetMode, widgetStopId } = useGlobalSearchParams<{
     widgetFavoriteId?: string;
     widgetMode?: string;
@@ -183,6 +185,9 @@ export default function HomeScreen({
       clearFocus();
       // At the stop the widget shows, see WidgetSync.
       setStop(trip.id, params.stopId ?? tripStopId(fromStart(trip)));
+      // A followed bus may be from a stop that is not saved with the trip.
+      if (followed?.tripId === trip.id && followed.stop.id === params.stopId && !tripStops(trip).some(({ id: stopId }) => stopId === params.stopId))
+        lookAt(trip.id, followed.stop, tripStopId(trip));
     },
   );
 

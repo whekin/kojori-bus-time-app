@@ -317,6 +317,8 @@ describe("TTC calendars and live data", () => {
     expect(startsAtBoarding(start, [period], now)).toBe(true);
     expect(startsAtBoarding(middle, [period], now)).toBe(false);
     expect(vehicleWaitingAtStart(start, [period], [atStart], now)).toBe("bus");
+    // TTC mostly names no next stop for a bus that stands.
+    expect(vehicleWaitingAtStart(start, [period], [{ ...atStart, nextStopId: null as unknown as string }], now)).toBe("bus");
     // Far from the stop, or already past the second stop, it is on its way.
     expect(vehicleWaitingAtStart(start, [period], [{ ...atStart, lat: 41.71 }], now)).toBeNull();
     expect(vehicleWaitingAtStart(start, [period], [{ ...atStart, nextStopId: "1:2" }], now)).toBeNull();

@@ -97,6 +97,16 @@ export function usualLead(slot: TypicalSlot | null | undefined) {
   return slot ? Math.min(0, slot.offsetFromMs) : 0;
 }
 
+/** When the bus of a departure usually comes and how much sooner than the timetable to be there, both from the timetable. */
+export type UsualAt = (scheduledEpochMs: number) => { offsetMs: number; leadMs: number } | null;
+
+export function usualAt(model: TypicalModel | null | undefined): UsualAt {
+  return (scheduledEpochMs) => {
+    const slot = model && typicalSlotFor(model, scheduledEpochMs);
+    return slot ? { offsetMs: slot.offsetMs, leadMs: usualLead(slot) } : null;
+  };
+}
+
 /** How long after the timetable the bus is still worth waiting for: the usual window's end, never before the timetable. */
 export function usualEnd(slot: TypicalSlot | null | undefined) {
   return slot ? Math.max(0, slot.offsetToMs) : 0;
