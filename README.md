@@ -6,7 +6,7 @@ A focused TTC transit app built around the routes you actually use. Save a route
 - Group interchangeable routes into a single departures feed.
 - Keep timetables offline, with live predictions and a map when connected.
 - See the whole day's timetable at a glance, with weekdays and weekends apart only where they differ; reorder, edit and add return trips in Settings.
-- Show saved trips in Android and iPhone Home Screen widgets.
+- Show saved trips in Android Home Screen widgets.
 - Use English, Georgian or Russian with light/dark themes and app palettes.
 
 The existing Kojori–Tbilisi 380/316 setup is preserved as a starter collection. Existing active and widget stops migrate automatically; other saved stops stay available as quick choices in the editor.
@@ -140,43 +140,6 @@ close and reopen in airplane mode, navigate to Timetable and Settings, then
 reconnect. Verify an update preserves trips and preferences. A desktop browser
 check does not replace this device check.
 
-## Install the native app on iPhone
-
-Requires **iOS 16.4+**. The IPA is unsigned; opening it directly in Files does not
-install it. SideStore signs and installs it with your Apple Account. A paid Apple
-Developer membership is not required.
-
-1. Set up SideStore using its [official guide](https://docs.sidestore.io/docs/installation/install), starting with the linked prerequisites. Complete the first SideStore refresh before importing apps.
-2. On your iPhone, open [Gzaap releases](https://github.com/whekin/kojori-bus-time-app/releases/latest). Under **Assets**, download `gzaap-vYYYY.M.D-sidestore.ipa` to Files. If only the APK is listed, the [iOS build](https://github.com/whekin/kojori-bus-time-app/actions/workflows/ios-sidestore.yml) may still be running; failed checks prevent IPA publication.
-3. Connect the VPN required by your SideStore setup. In SideStore, open **My Apps**, tap **+**, and choose the downloaded IPA. **Keep app extensions** when asked, so the Home Screen widget is installed.
-4. If iOS requests developer trust, follow the prompt under **Settings → General → VPN & Device Management**. If launch requires Developer Mode, enable it under **Settings → Privacy & Security → Developer Mode**, restart, and confirm on the phone.
-5. Open Gzaap once. On iOS 17+, add it from the Home Screen widget gallery; long-press the widget and choose **Edit Widget** to select its stop and routes.
-
-With a free Apple Account, refresh Gzaap and SideStore before their
-seven-day signing period expires. Check the expiry counters in SideStore rather
-than relying solely on background refresh. See the [SideStore FAQ](https://docs.sidestore.io/docs/faq)
-for signing limits and troubleshooting. A widget extension uses an additional App ID.
-
-To update, download the newer IPA and import it into SideStore over the existing
-app using the same Apple Account. Keep the installed app to preserve its settings.
-These IPAs use embedded JavaScript with Expo OTA updates disabled, so app changes
-and new offline timetable data require a newer IPA. Refreshing a signature only
-renews installation validity; it does not download a new app version.
-
-The widget uses its bundled offline timetable, Tbilisi time, and the device
-language (English, Georgian, or Russian). Its stop/route settings are independent
-of the app's Android widget preferences. Available sizes are small, medium,
-large, and full-page portrait on iOS 27+. iOS does not offer a tall half-width
-Home Screen widget size. Liquid Glass navigation uses the system appearance on
-iOS 26+; older supported versions use the standard tab bar.
-
-Each release includes an adjacent `.ipa.sha256` file. On a Mac, download both
-files into the same folder and verify the IPA with:
-
-```bash
-shasum -a 256 -c gzaap-vYYYY.M.D-sidestore.ipa.sha256
-```
-
 ## Publishing releases
 
 `bun run release` creates today's date-based release (or use
@@ -185,51 +148,17 @@ shasum -a 256 -c gzaap-vYYYY.M.D-sidestore.ipa.sha256
 
 The existing Android pipeline bakes and checks TTC data, stamps both platforms'
 versions, builds the APK, pushes the release commit/tag, and publishes the GitHub
-release. It then dispatches **iOS IPA (SideStore)** on that exact tag and publishes
-the Android production EAS update. iOS builds run asynchronously on GitHub's macOS
-runner; the local script finishing means the iOS build was queued, not that its
-IPA has passed validation.
+release and the Android production EAS update.
 
-The iOS workflow builds unsigned arm64 Release apps for device and simulator,
-checks lint, TypeScript, Bun tests and the native offline schedule, then runs the
-Maestro interface flow. Only after both jobs succeed does it upload
-`gzaap-vYYYY.M.D-sidestore.ipa` and `.ipa.sha256` to that existing release.
-The IPA includes its JavaScript bundle and WidgetKit extension. A guard rejects
-publication if a re-release moved the tag while the build was running. No Apple
-signing certificates, Apple Account credentials, Expo login, or added repository
-secrets are needed by iOS CI; release uploads use the job's GitHub token.
-
-**One-time setup:** merge this workflow and the release script into the default
-branch before using `bun release`. GitHub requires a dispatchable workflow on the
-default branch; release preflight checks that it exists. Your local `gh` login
-must have repository write/Actions access, alongside the existing Android release
-and EAS setup. If preflight or a later phase fails, resume the same release with
+Your local `gh` login must have write access to the repository, alongside the
+existing Android release and EAS setup. If a phase fails, resume the same release with
 `bun run release YYYY.M.D --continue`.
 
 If today's tag already exists, the script performs a re-release: it increments
-the build suffix, replaces the tag/APK/notes, and queues iOS again. The existing
-IPA is replaced only after the new build passes, so until then it remains the
-previous build of that date. Prefer a new date version for ordinary releases.
+the build suffix and replaces the tag, APK and notes. Prefer a new date version for
+ordinary releases.
 
-For a failed iOS run, use **Re-run failed jobs** in GitHub Actions. To rebuild and
-attach an IPA independently of Android, dispatch on the matching existing tag:
-
-```bash
-gh workflow run ios-sidestore.yml --ref v2026.10.27 -f release_tag=v2026.10.27
-gh run list --workflow ios-sidestore.yml --event workflow_dispatch
-```
-
-A nonempty `release_tag` must match both the selected Git tag and stamped app
-version. The release must already exist. Leaving the input empty creates preview
-artifacts without uploading anything to Releases. Pushes to `main` and the
-experimental iOS branch also run preview checks. Those temporary artifacts expire
-after seven days; release assets remain attached to the release.
-
-CI uploads `sidestore-ipa`, `ios-simulator` (an arm64 `.app` ZIP for Apple Silicon),
-`ios-ui-checks` (screenshots and results), and build logs. Extract the simulator ZIP
-and install with `xcrun simctl install booted <path-to-app>`. The workflow uses
-Xcode 27.1 and generates the ignored native project from Expo config. A real-device
-installation check is still useful before announcing a release.
+The native iPhone app is not released for now; see [iPhone build](docs/ios-build.md).
 
 The interface checks (`.maestro/ios-smoke.yml`) run on a machine of their own. To
 repeat them on an app that is already built, name its run and nothing is built again:

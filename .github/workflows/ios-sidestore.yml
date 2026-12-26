@@ -13,10 +13,7 @@ on:
         type: string
         required: false
         default: ''
-  push:
-    branches:
-      - codex/experiment-sidestore-ipa
-      - main
+# Not on push: the iPhone app is not released for now (docs/ios-build.md).
 
 permissions:
   contents: read

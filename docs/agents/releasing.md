@@ -4,7 +4,7 @@ Linked from AGENTS.md. Read before running or changing `bun release`, the bake s
 
 Full pipeline: `bun release` (or `bun release 2026.5.1` for explicit version).
 
-Steps: experiment-flag guard → preflight → changelog check → bake TTC data + freshness check → stamp version → prebuild → build APK (fresh JS bundle) → commit → tag → push → GitHub release with APK → iOS CI → EAS update.
+Steps: experiment-flag guard → preflight → changelog check → bake TTC data + freshness check → stamp version → prebuild → build APK (fresh JS bundle) → commit → tag → push → GitHub release with APK → EAS update. The iPhone app is not part of it for now: [../ios-build.md](../ios-build.md).
 
 **Experiment flags**: `scripts/release-experiment-flags.ts` stops `bun release`, `update:production` and the production `release:android:build*` scripts when any `EXPO_PUBLIC_GZAAP_*` experiment switch (observations, arrivals, typical, passed-early, ETA preview, demos) is on in the environment or an Expo `.env` file. The privacy policy and Play Data Safety answers assume they are off. `GZAAP_ALLOW_EXPERIMENTS=1` overrides for a deliberate experiment build; never ship that to the store. Gradle does not track `EXPO_PUBLIC_*` as bundle inputs, so the release deletes `android/app/build/generated/assets/react/release` before `assembleRelease` (the observations preview build leaves a flagged bundle there).
 

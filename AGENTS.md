@@ -60,7 +60,7 @@ Native module at `modules/kojori-widget/`. Three sizes (2x2, 2x3, 3x3). Schedule
 
 ## Releasing and CHANGELOG
 
-`bun release` — date-based versioning `YYYY.M.D`. Details (bake freshness, runtime guard, versioning): [docs/agents/releasing.md](docs/agents/releasing.md).
+Android and web only; the iPhone app is not released for now ([docs/ios-build.md](docs/ios-build.md)). `bun release` — date-based versioning `YYYY.M.D`. Details (bake freshness, runtime guard, versioning): [docs/agents/releasing.md](docs/agents/releasing.md).
 
 Keep `CHANGELOG.md` current during normal development: before creating a commit, add user-facing notes under the literal top `## [UNRELEASED]` heading (the release script renames it to `## vX.Y.Z`), grouped under `### New`, `### Improved`, `### Fixed`, `### Infra`.
 
