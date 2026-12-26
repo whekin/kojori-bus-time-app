@@ -146,6 +146,8 @@ export type SceneMapHandle = {
   fit: (points: ScenePoint[], padding: Padding) => void;
   /** Moves no more than it takes for the place to have this much room around it. */
   giveRoom: (place: ScenePoint, room: Padding) => void;
+  /** What the map looks at right now, and the size of its view. */
+  camera: () => Camera & { width: number; height: number };
 };
 
 type SceneMapProps = {
@@ -406,6 +408,7 @@ export function SceneMap({
     giveRoom(place, room) {
       scheduleOnUI(giveRoom, { x: place.x, y: place.y }, room);
     },
+    camera: () => ({ ...camera(), width: width.get(), height: height.get() }),
   }));
 
   const ready = useEffectEvent(() => onReady?.());

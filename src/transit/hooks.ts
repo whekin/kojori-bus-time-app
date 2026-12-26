@@ -11,6 +11,7 @@ import { AppState } from "react-native";
 import { earlyToShow, passedEarly, rememberEarly, type PassedEarly } from "./passed-early";
 import { arrivalSource, backendRows, fetchBackendDepartures } from "./backend";
 import { useI18n } from "@/hooks/use-i18n";
+import { useOneRowPerBus } from "./use-one-row-per-bus";
 import {
   arrivalsQuery,
   geometryQuery,
@@ -279,8 +280,10 @@ export function useFavoriteDepartures(
   const departedKeys = [...settled.catchable, ...settled.overdue]
     .filter((row) => !row.live && gone.has(row.key))
     .map((row) => row.key);
-  const rows = settled.catchable.filter((row) => !departedKeys.includes(row.key));
-  const overdue = settled.overdue.filter((row) => !departedKeys.includes(row.key));
+  const catchable = settled.catchable.filter((row) => !departedKeys.includes(row.key));
+  const told = useOneRowPerBus([...catchable, ...settled.overdue.filter((row) => !departedKeys.includes(row.key))], active);
+  const rows = told.rows.filter((row) => catchable.includes(row));
+  const overdue = told.rows.filter((row) => !catchable.includes(row));
   const nextMemory = departedKeys.length ? rememberSlots(memory, departedKeys, cardNow) : memory;
   if (nextMemory !== storedMemory) setMemory(nextMemory);
   const missingStops = boardings.filter((boarding) => {
@@ -318,6 +321,8 @@ export function useFavoriteDepartures(
   }
   return {
     rows,
+    /** Departures a live bus of `rows` most likely serves: the timetable still has them. */
+    doubled: told.doubled.filter((row) => catchable.includes(row)),
     overdue,
     approaches,
     starts,

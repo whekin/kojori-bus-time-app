@@ -483,7 +483,7 @@ if (!isDone(state, 'build')) {
 step('7/9  Commit & push');
 
 if (!isDone(state, 'commit_push')) {
-  run('git add app.json package.json CHANGELOG.md assets/ttc-baked.ts');
+  run('git add app.json package.json CHANGELOG.md assets/ttc-baked.ts assets/ttc-routes.json assets/ttc-network.json');
 
   const diff = String(
     run('git diff --cached --quiet || echo changed', { stdio: 'pipe' }) ?? ''

@@ -21,6 +21,7 @@ import { BAKED_POLYLINES, BAKED_SCHEDULES, BAKED_STOPS } from '../assets/ttc-bak
 import { THEME_IDS, THEMES } from '../src/constants/palettes';
 import { HILLS_HEIGHT, landscapeColors, SKY_HEIGHT, startLandscape, startStars } from '../src/constants/start-landscape';
 import { decodeGooglePolyline } from '../src/services/ttc';
+import { readyKojoriTrips } from '../src/transit/legacy';
 import { chromium, type Page } from './miniature/node_modules/playwright-core';
 import sharp from './miniature/node_modules/sharp';
 
@@ -153,11 +154,15 @@ async function openApp({ lang, theme, mode, width, height, scale }: {
     viewport: { width, height }, deviceScaleFactor: scale, locale: LANGUAGES[lang], timezoneId: 'Asia/Tbilisi', colorScheme: mode,
     isMobile: width < 600, hasTouch: true,
   });
-  // Without snow: the pictures stay for the whole year.
-  await context.addInitScript(settings => {
-    localStorage.setItem('@kojori_settings_v2', settings);
-    localStorage.setItem('pwa-install-tip-dismissed', '1');
-  }, JSON.stringify({ colorSource: theme, themeMode: mode, winterMap: 'off' }));
+  // Without snow: the pictures stay for the whole year. A rider with the Kojori trips who has been told everything.
+  const { toKojori, toTbilisi } = readyKojoriTrips();
+  await context.addInitScript(stored => {
+    for (const [key, value] of Object.entries(stored)) if (localStorage.getItem(key) == null) localStorage.setItem(key, JSON.stringify(value));
+  }, {
+    '@kojori_settings_v2': { colorSource: theme, themeMode: mode, winterMap: 'off' },
+    '@kojori_favorites_v1': { version: 2, favorites: [toKojori, toTbilisi], selectedId: toKojori.id },
+    '@gzaap_hints_v1': { told: ['back', 'stop', 'usual', 'widget', 'follow', 'news', 'install'], days: [] },
+  });
   const page = await context.newPage();
   page.on('pageerror', error => console.warn(`${lang} ${theme}: ${error.message}`));
   const start = Date.parse(`${date}T${MOMENTS[mode]}:20+04:00`);

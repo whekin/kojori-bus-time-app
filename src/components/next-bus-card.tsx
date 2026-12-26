@@ -13,12 +13,14 @@ import { Unfold, useUnfold } from '@/components/unfold';
 import { TripFonts, type AppColors } from '@/constants/theme';
 import { useAppColors } from '@/hooks/use-app-colors';
 import { useCountdown } from '@/hooks/use-countdown';
+import { markTold } from '@/hooks/use-hints';
 import { useI18n } from '@/hooks/use-i18n';
 import { capitalize } from '@/i18n/capitalize';
 import { KOJORI_TIMETABLE_START, tripStopId, type ApproachingVehicle, type Favorite } from '@/transit/model';
 import type { PassedEarly } from '@/transit/passed-early';
 import { canCompare, clockLabel, isApproximate, nextBusStatus, waitUntil, type RiderDeparture, type TimeSources } from '@/transit/rider-departure';
-import { RetryButton } from '@/components/retry-button';
+import { UsualTimeHint } from '@/components/usual-time-hint';
+import { WaitingForTimes } from '@/components/waiting-for-times';
 import { RouteTag } from '@/transit/ui';
 import { createThemedStyles } from '@/utils/themed-styles';
 
@@ -47,6 +49,10 @@ export type NextBusCardProps = {
   onRetry?: () => Promise<unknown>;
   /** How far down the card both of its times end. */
   onAnswer?: (bottom: number) => void;
+  /** Whether there is room below to tell what a usual time is. */
+  hints?: boolean;
+  /** The stop is not the trip's, only looked at. */
+  passing?: boolean;
 };
 
 /**
@@ -54,7 +60,7 @@ export type NextBusCardProps = {
  * it; one that is only planned shows the clock in large type, with the time left beside it.
  * Once a usual time has begun, the card says until when to wait instead.
  */
-export function NextBusCard({ dep, trip, isLoading, news, approach, passed, start, unseen, onRetry, onAnswer }: NextBusCardProps) {
+export function NextBusCard({ dep, trip, isLoading, news, approach, passed, start, unseen, onRetry, onAnswer, hints = false, passing = false }: NextBusCardProps) {
   const colors = useAppColors();
   const styles = getStyles(colors);
   const { t, formatCount, localizedStopName } = useI18n();
@@ -69,13 +75,14 @@ export function NextBusCard({ dep, trip, isLoading, news, approach, passed, star
   // The slot the timetable promised is gone; say so before anything else.
   const gone = passed.map(card => <PassedEarlyNotice key={card.key} card={card} />);
   if (!dep) {
+    // A trip that has just been saved may have no times yet; that is said on the card, not in place of it.
+    const waits = onRetry && !isLoading;
     return (
       <View style={styles.card} onLayout={({ nativeEvent }) => onAnswer?.(nativeEvent.layout.height)}>
         {gone}
-        {isLoading ? <ActivityIndicator color={colors.textDim} style={styles.waiting} /> : (
+        {waits ? <WaitingForTimes trip={trip} saved={!passing} onRetry={onRetry} /> : isLoading ? <ActivityIndicator color={colors.textDim} style={styles.waiting} /> : (
           <View style={styles.emptyBlock}>
-            <Text style={styles.empty}>{t(onRetry ? 'homeTimesUnknown' : 'homeNoDepartures')}</Text>
-            {onRetry ? <RetryButton onRetry={onRetry} /> : null}
+            <Text style={styles.empty}>{t('homeNoDepartures')}</Text>
           </View>
         )}
       </View>
@@ -111,7 +118,7 @@ export function NextBusCard({ dep, trip, isLoading, news, approach, passed, star
         ? t('homeApproxIn', { countdown: left })
         : capitalize(dep.basis === 'typical' && dep.minsUntil >= 1 && dep.minsUntil < 60 ? t('timePlusMinutes', { minutes: dep.minsUntil }) : left);
   const planned = dep.driftMinutes ? dep.scheduledTime : null;
-  const offTimetable = dep.basis === 'timetable' || until
+  const offTimetable = dep.basis === 'timetable' || until || dep.farOff
     ? null
     : !dep.scheduledTime
       ? t('homeSourceNotListed')
@@ -157,7 +164,7 @@ export function NextBusCard({ dep, trip, isLoading, news, approach, passed, star
               <Text style={[styles.status, seen && { color: colors.live }]} numberOfLines={2}>{statusText}</Text>
             </View>
           </View>
-          <FollowBell key={dep.key} dep={dep} trip={trip} />
+          <FollowBell key={dep.key} dep={dep} trip={trip} offered={!passing} />
         </View>
 
         <View style={[styles.answer, stacked && styles.stacked]}>
@@ -182,7 +189,10 @@ export function NextBusCard({ dep, trip, isLoading, news, approach, passed, star
               accessibilityLabel={`${spokenProof}. ${t('homeCompareTimes')}`}
               accessibilityState={{ expanded: compareOpen }}
               hitSlop={10}
-              onPress={() => setCompared(compareOpen ? null : dep.key)}
+              onPress={() => {
+                markTold('usual');
+                setCompared(compareOpen ? null : dep.key);
+              }}
               testID="compare-times"
               style={({ pressed }) => [styles.beside, stacked && styles.wholeRow, pressed && { opacity: 0.6 }]}>
               {beside}
@@ -193,6 +203,7 @@ export function NextBusCard({ dep, trip, isLoading, news, approach, passed, star
         </View>
       </View>
 
+      <UsualTimeHint wanted={!gone.length && comparable && dep.basis === 'typical' && !compareOpen} calm={hints} card={card} gap={GAP} />
       {vehicle ? (
         <View style={stacked ? null : styles.road}>
           {/* Another bus appears where it is instead of this one backing up. */}

@@ -1,4 +1,3 @@
-import { PwaInstallCard } from '@/components/pwa-support';
 import MaterialCommunityIcons from '@expo/vector-icons/MaterialCommunityIcons';
 import React, { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import {
@@ -565,17 +564,13 @@ export function StartScreen({ onDone }: { onDone: () => void }) {
           <TtcStatusButton />
         </View>
 
-        <PwaInstallCard />
         <View style={styles.header}>
           <View style={styles.heading}>
             <Text style={[styles.title, resolvedLanguage === 'ka' && styles.georgian]}>
-              {state.favorites.length ? t('startTitle') : copy('tripsEmpty')}
+              {t('startTitle')}
             </Text>
             {list ? <Text style={styles.localTime}>{transitTime(now)} · {t('cityTbilisi')}</Text> : null}
           </View>
-          {state.favorites.length ? null : (
-            <Text style={styles.headerNote}>{copy('tripsEmptyNote')}</Text>
-          )}
         </View>
 
         <View style={list ? styles.list : styles.cards}>
@@ -595,7 +590,6 @@ export function StartScreen({ onDone }: { onDone: () => void }) {
           onPress={() => openEditor()}
           style={({ pressed }) => [
             styles.addCard,
-            !state.favorites.length && styles.addCardProminent,
             { opacity: pressed ? 0.65 : 1 },
           ]}>
           <View style={[styles.addIcon, { backgroundColor: alpha(colors.primary, '22') }]}>
@@ -640,7 +634,6 @@ function createStyles(C: AppColors) {
     editLabel: { color: C.primary, fontSize: 15, fontWeight: '700' },
     localTime: { color: C.textDim, fontSize: 13, fontWeight: '700', fontVariant: ['tabular-nums'] },
     title: { flexShrink: 1, color: C.text, fontFamily: TripFonts.heading, fontSize: 29, lineHeight: 38, letterSpacing: -0.6 },
-    headerNote: { color: C.textDim, fontSize: 15, lineHeight: 21, marginTop: 8 },
     cards: { gap: 14 },
     list: { backgroundColor: C.surface, borderColor: C.border, borderWidth: 1, borderRadius: 20, overflow: 'hidden', paddingHorizontal: 11 },
     row: { paddingVertical: 12, gap: 6 },
@@ -673,7 +666,6 @@ function createStyles(C: AppColors) {
       justifyContent: 'center',
       gap: 10,
     },
-    addCardProminent: { minHeight: 96, alignSelf: 'stretch' },
     addIcon: {
       width: 28,
       height: 28,

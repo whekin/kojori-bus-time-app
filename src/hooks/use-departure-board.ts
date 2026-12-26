@@ -62,7 +62,8 @@ export function useDepartureBoard(trip: Favorite | null, isActive: boolean, now:
     approach,
     start: next ? data.starts[next.boardingKey] ?? null : null,
     unseen,
-    news: opensNextDay ? firstBus(firstCarryOver.epochMs) : today.length === 1 && complete ? t('homeLastDeparture') : null,
+    // A bus that stands for a departure TTC does not tie it to leaves its own to another bus, which may be the last one.
+    news: opensNextDay ? firstBus(firstCarryOver.epochMs) : today.length === 1 && complete && !data.doubled.length ? t('homeLastDeparture') : null,
     /** The day of the next bus when it is not today. */
     nextBusDay: opensNextDay && calendarDaysAhead(firstCarryOver.epochMs, now) > 0 ? capitalize(serviceDay(firstCarryOver.epochMs)) : null,
     laterToday: later.filter(dep => !carryOverKeys.has(dep.key)),

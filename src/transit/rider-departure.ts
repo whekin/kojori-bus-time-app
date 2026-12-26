@@ -1,5 +1,6 @@
 import {
   boardingKey,
+  requiresVehicleEvidence,
   serviceDayBounds,
   transitTime,
   type ApproachingVehicle,
@@ -16,6 +17,11 @@ import {
 
 /** Windows narrower than this read as a single time. */
 const RANGE_MIN_MS = 2 * 60_000;
+/**
+ * City lines often run far off TTC's timetable: 326 half an hour, all day long. Beyond this many minutes "late" says
+ * nothing about the bus, only about the timetable, so the live time stands alone. 380 and 316 keep to theirs.
+ */
+export const FAR_OFF_MINUTES = 15;
 /** A bus standing at the first stop this long before departure is likely the next one's. */
 export const START_WAIT_MINUTES = 20;
 
@@ -49,6 +55,8 @@ export type RiderDeparture = {
   live: boolean;
   /** Minutes off the timetable; null when no single seen time can be held against it. */
   driftMinutes: number | null;
+  /** Seen, on a city line, and so far off the timetable that it is not worth a word. */
+  farOff: boolean;
   basis: TimeBasis;
   sources: TimeSources;
   /** The departure to follow, when it is one that can be. */
@@ -85,6 +93,9 @@ export function riderDeparture(dep: EstimatedDeparture, now: number): RiderDepar
   const scheduledTime = dep.unscheduled ? undefined : transitTime(dep.scheduledEpochMs);
   // A range, or a sighting that could be either of two buses, is not late; it only differs from the plan.
   const timed = dep.live && !dep.unscheduled && !isRange && dep.altScheduledEpochMs == null;
+  const drift = timed ? minutesOff(dep.window.from - dep.scheduledEpochMs) : null;
+  const farOff = dep.live && !requiresVehicleEvidence(dep.boarding)
+    && (dep.unscheduled === true || (drift != null && Math.abs(drift) > FAR_OFF_MINUTES));
   return {
     key: dep.key,
     boardingKey: boardingKey(dep.boarding),
@@ -99,7 +110,8 @@ export function riderDeparture(dep: EstimatedDeparture, now: number): RiderDepar
       dep.altScheduledEpochMs != null ? transitTime(dep.altScheduledEpochMs) : undefined,
     scheduledTime,
     live: dep.live,
-    driftMinutes: timed ? minutesOff(dep.window.from - dep.scheduledEpochMs) : null,
+    driftMinutes: farOff ? null : drift,
+    farOff,
     basis: dep.basis,
     sources: {
       timetable: dep.unscheduled ? null : dep.scheduledEpochMs,

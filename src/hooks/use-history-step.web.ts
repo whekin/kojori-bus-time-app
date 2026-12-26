@@ -38,3 +38,22 @@ export function useHistoryStep(open: boolean, onBack: () => void) {
     };
   }, [open]);
 }
+
+const STEPS_MS = 600;
+
+/**
+ * Runs once everything over the tabs that has just been closed has left the browser's history. Going to another tab
+ * before that would be undone by it.
+ */
+export function afterHistorySteps(run: () => void) {
+  const finish = () => {
+    window.removeEventListener('popstate', check);
+    clearTimeout(timer);
+    setTimeout(run, 0);
+  };
+  const check = () => {
+    if (!depthNow()) finish();
+  };
+  const timer = setTimeout(finish, STEPS_MS);
+  window.addEventListener('popstate', check);
+}

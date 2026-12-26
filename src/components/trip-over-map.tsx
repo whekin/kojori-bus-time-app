@@ -266,6 +266,7 @@ function MapAndSheet({ trip, isActive, suspendMap, now, size: { width, height } 
                     timeFirst={looking != null || low}
                     onTimeHeight={setTimeHeight}
                     onOpenRow={() => moveTo(RAISED)}
+                    hints={stand !== RAISED}
                   />
                 </ScrollAlong>
               </BottomSheetScrollView>

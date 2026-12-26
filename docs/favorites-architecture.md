@@ -11,6 +11,7 @@ The screens are the original Kojori screens, driven by the selected trip instead
 - **Turning a trip around** (map header, start card, `TripSwitch`): the way back is boarded at its far end. `tripFromStart` in `src/transit/trip-stops.ts` leaves out the saved stops by a trip's own end; the only saved stop always stays. What picks a trip by the rider's place (start card, "Open the nearest trip") and the widgets (`WidgetSync`) count the same stops, through `useTripStart`; a tap on a widget opens the trip at the stop it shows.
 - **Map / Timetable**: the selected trip's routes, stops and vehicles; the timetable adds Today/Tomorrow/any date and takes its next departure from the same rows as Buses (`useFavoriteDepartures`).
 - **Buses that have gone**: `src/transit/passed-stop.ts` closes a departure when a vehicle is seen beyond the stop. It says nothing when in doubt, since a wrong guess would hide a bus still coming. One that left before its timetable time is also told to the rider, on stricter evidence: `src/transit/passed-early.ts`, [passed-early.md](passed-early.md).
+- **One bus, one row**: TTC often ties a city bus to a trip half an hour away, and the departure it really comes for stays in the list by the timetable alone. `src/transit/one-row-per-bus.ts` hides that departure when a live bus of the same line, way and stop comes within 5 minutes of it, one departure per bus and the nearest one; a bus nearest to its own departure hides nothing. What is hidden comes back only beyond 8 minutes and is shared by all screens (`use-one-row-per-bus.ts`), so that rows neither blink nor differ between Buses, the start screen and the near-you board. 380 and 316, the followed departure and the Timetable grid are left alone.
 - **Trip editor** (`src/components/trip-editor.tsx`): route → direction → boarding stop → summary. The summary names the trip, lists routes and stops, and suggests other routes TTC lists at the active stop (`/v2/stops/{id}/routes`) that continue to the same headsign or one of the trip's last stops. A new trip without a reverse offers to add the way back, which preselects the other pattern of each route.
 - **Settings**: trip list with edit, reorder, delete with Undo and "add return trip".
 
@@ -37,6 +38,8 @@ The current catalog asset includes all TTC routes reported by the provider (282 
 ```sh
 bun scripts/bake-ttc-catalog.ts
 ```
+
+It also writes `assets/ttc-network.json`, every stop and line, for the first launch and the search ([onboarding.md](onboarding.md)).
 
 The existing baked 380/316 schedules remain the initial offline dataset. Other routes download their own data on first addition. Each service day is evaluated in Tbilisi time, including previous-day `24:xx` trips and weekday changes. Kojori's bridge-stop lookup and first-stop live tolerances stay scoped to those routes.
 

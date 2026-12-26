@@ -15,7 +15,7 @@ If you allow location access, the App uses your location on your device only, to
 - show your position on the map
 - suggest the nearest stop or saved trip
 
-Your location is not sent to our servers. Section 4 explains what the map pictures you look at can tell.
+Your location is not sent to our servers, to TTC or to anyone else. To say when the buses around you come, the App asks TTC about the stops nearest to you (in the web app through our server, see section 4), so these requests can hint at the area you are in. Section 4 explains what the map pictures you look at can tell.
 
 ## 3. Local storage
 

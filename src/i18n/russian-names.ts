@@ -4,6 +4,8 @@
  * stays as TTC wrote it: "Чурч" would help no one.
  */
 
+import { metroIn } from './tidy-names';
+
 /** What a name can end with, and what Russian starts it with. */
 const KINDS: Record<string, string> = {
   street: 'улица', st: 'улица', str: 'улица', avenue: 'проспект', ave: 'проспект', square: 'площадь', sq: 'площадь',
@@ -93,6 +95,14 @@ function place(text: string): string | null {
   const known = NAMES[name.toLowerCase()];
   if (known) return known;
 
+  const station = metroIn(name);
+  if (station && !station.before) {
+    const named = place(station.station);
+    const exit = station.after.match(/^ ?\((lower|upper)(?: exit)?\)$/i);
+    if (station.after && !exit) return null;
+    return named && `метро «${capital(named)}»${exit ? `, ${exit[1].toLowerCase() === 'lower' ? 'нижний' : 'верхний'} выход` : ''}`;
+  }
+
   const numbered = name.match(/^(.+?),? #\s?(\d+)\s?([a-z]?)$/i);
   if (numbered) {
     const [, before, number, letter] = numbered;
@@ -111,7 +121,7 @@ function place(text: string): string | null {
   }
   const block = name.match(/^(?:Block|BL)[- ](\d+)$/i);
   if (block) return `корпус ${block[1]}`;
-  const metro = name.match(/^M\/S (.+)$/i) ?? name.match(/^(.+) metro(?: station)?$/i);
+  const metro = name.match(/^(.+) metro(?: station)?$/i);
   if (metro) {
     const named = place(metro[1]);
     return named && `метро «${capital(named)}»`;
@@ -137,7 +147,7 @@ function place(text: string): string | null {
 
 /** The name in Russian, or null when it is better left alone. */
 export function russianName(label: string) {
-  const ways = label.split(/\s+-\s+/).map(way => {
+  const ways = label.replace(/\s*✈/, '').split(/\s+-\s+/).map(way => {
     const parts = way.split(/,\s+(?!#)/).map(place);
     return parts.includes(null) ? null : capital(parts.join(', '));
   });

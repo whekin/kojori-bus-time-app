@@ -16,7 +16,7 @@ import { tripStopId, type Favorite } from '@/transit/model';
 import { createThemedStyles } from '@/utils/themed-styles';
 
 /** The next bus in large type and the ones after it. */
-export function DepartureBoard({ board, trip, passing = false, timeFirst = passing, onTimeHeight, onOpenRow }: {
+export function DepartureBoard({ board, trip, passing = false, timeFirst = passing, onTimeHeight, onOpenRow, hints = true }: {
   board: Board;
   trip: Favorite;
   /** The stop is only looked at: its next bus comes before the doubts about an earlier one. */
@@ -27,6 +27,8 @@ export function DepartureBoard({ board, trip, passing = false, timeFirst = passi
   onTimeHeight?: (height: number) => void;
   /** A later bus was tapped to say more, which takes room below its row. */
   onOpenRow?: () => void;
+  /** Whether a hint may come up on the next bus's card now. */
+  hints?: boolean;
 }) {
   const styles = getStyles(useAppColors());
   const { t } = useI18n();
@@ -72,6 +74,9 @@ export function DepartureBoard({ board, trip, passing = false, timeFirst = passi
           unseen={board.unseen}
           onRetry={board.unknown ? refreshTtcStatus : undefined}
           onAnswer={answer => measured({ answer })}
+          // A hint makes the card longer: not while the rider reads what stands below.
+          hints={hints && !doubts && !board.stopsChanged && opened == null}
+          passing={passing}
         />
         <FollowRefusedNote gap={GAP} />
         {timeFirst ? <OverdueNotice deps={board.overdue} /> : null}

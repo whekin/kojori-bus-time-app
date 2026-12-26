@@ -52,6 +52,14 @@ it("names stops as the rider does", () => {
   expect(label({ "1:1": "Дом" }).iosSchedule.stops[0].names.en).toBe("Дом");
 });
 
+it("says what to do when there is no trip", () => {
+  const widget = buildFavoritesWidget([], new Map(), "en", palette);
+  expect(widget.favoriteOrder).toEqual([]);
+  // The native side asks for the trip called "" when the order is empty.
+  expect(widget.directions[""]).toMatchObject({ title: "Gzaap", status: "empty", items: [], message: "Add a trip" });
+  expect(JSON.stringify(widget)).not.toContain("undefined");
+});
+
 describe("widget times", () => {
   const center: Boarding = {
     route: { id: "1:R98445", shortName: "316", longName: "", mode: "BUS" },

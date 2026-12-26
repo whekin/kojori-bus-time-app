@@ -9,7 +9,7 @@ A focused TTC transit app built around the routes you actually use. Save a route
 - Show saved trips in Android Home Screen widgets.
 - Use English, Georgian or Russian with light/dark themes and app palettes.
 
-The existing Kojori–Tbilisi 380/316 setup is preserved as a starter collection. Existing active and widget stops migrate automatically; other saved stops stay available as quick choices in the editor.
+The first screen finds the next buses near you, any line, stop or place, and has the Kojori–Tbilisi trip (380/316) ready. Trips of earlier versions stay: existing active and widget stops migrate automatically; other saved stops stay available as quick choices in the editor.
 
 ## Screens
 

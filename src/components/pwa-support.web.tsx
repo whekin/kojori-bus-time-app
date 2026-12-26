@@ -1,9 +1,16 @@
 import MaterialCommunityIcons from '@expo/vector-icons/MaterialCommunityIcons';
-import { useEffect, useState } from 'react';
+import { useEffect, useState, useSyncExternalStore } from 'react';
 import { Pressable, StyleSheet, Text, View, type StyleProp, type ViewStyle } from 'react-native';
+import { InstallSheet } from '@/components/install-sheet';
+import type { InstallOffer } from '@/components/pwa-support';
 import { Spacing } from '@/constants/theme';
 import { useAppColors } from '@/hooks/use-app-colors';
 import { useI18n } from '@/hooks/use-i18n';
+import { useLayoutClass } from '@/hooks/use-layout';
+import { carryInAddress, runsAsIcon } from '@/services/carried-trip.web';
+import { useFavorites } from '@/transit/favorites';
+import { reverseTrip, type Favorite } from '@/transit/model';
+import { writeTrips } from '@/transit/trip-address';
 import { webPath } from '@/utils/web-base';
 
 const DISMISSED_KEY = 'pwa-install-tip-dismissed';
@@ -24,6 +31,45 @@ if (typeof window !== 'undefined') {
     deferredPrompt = null;
     promptListeners.forEach(listener => listener());
   });
+}
+
+/** On an iPhone or an iPad every browser is Safari, and only the rider can put the icon up. */
+const onApple = typeof navigator !== 'undefined' && (/iPhone|iPad|iPod/.test(navigator.userAgent)
+  || (navigator.userAgent.includes('Macintosh') && navigator.maxTouchPoints > 1));
+
+/** The trip the steps are shown for, while they are. */
+let explained: Favorite | null = null;
+const explainListeners = new Set<() => void>();
+function explain(trip: Favorite | null) {
+  explained = trip;
+  explainListeners.forEach(listener => listener());
+}
+
+async function askToInstall() {
+  const prompt = deferredPrompt;
+  if (!prompt) return;
+  await prompt.prompt().catch(() => {});
+  deferredPrompt = null;
+  promptListeners.forEach(listener => listener());
+}
+
+const usePrompt = () => useSyncExternalStore(listener => {
+  promptListeners.add(listener);
+  return () => { promptListeners.delete(listener); };
+}, () => deferredPrompt != null, () => false);
+
+export function useInstallOffer(): InstallOffer {
+  const asks = usePrompt();
+  const phone = useLayoutClass() !== 'expanded';
+  const [standalone] = useState(() => typeof window === 'undefined' || runsAsIcon());
+  return {
+    offered: !standalone && (onApple || (asks && phone)),
+    asks,
+    start: trip => {
+      if (asks) void askToInstall();
+      else explain(trip);
+    },
+  };
 }
 
 function readDismissed() {
@@ -47,37 +93,43 @@ export function PwaSupport() {
     document.addEventListener('visibilitychange', check);
     return () => document.removeEventListener('visibilitychange', check);
   }, []);
-  return null;
+  const { state } = useFavorites();
+  const trip = useSyncExternalStore(listener => {
+    explainListeners.add(listener);
+    return () => { explainListeners.delete(listener); };
+  }, () => explained, () => null);
+  const back = trip && reverseTrip(trip, state.favorites);
+  const code = trip && writeTrips(back ? [trip, back] : [trip]);
+  // The icon keeps a storage of its own, so the trip goes along in the address it starts with.
+  useEffect(() => {
+    if (code) carryInAddress(code);
+  }, [code]);
+  return trip ? <InstallSheet onClose={() => explain(null)} /> : null;
 }
 
 /**
- * Install tip on the start screen: one slim row that stays out of the way.
- * Where the browser offers its own prompt the row carries an Install button;
- * elsewhere (Safari) tapping it unfolds the Add to Home Screen steps.
- * Hidden once installed or dismissed.
+ * Install tip in Settings: one slim row that stays out of the way. Where the browser offers its own prompt the row
+ * carries an Install button, on an iPhone it opens the steps, elsewhere it unfolds a word on how. Hidden once
+ * installed or dismissed.
  */
 export function PwaInstallCard({ style }: { style?: StyleProp<ViewStyle> }) {
   const colors = useAppColors();
   const { t } = useI18n();
   const [standalone, setStandalone] = useState(true);
   const [dismissed, setDismissed] = useState(true);
-  const [canPrompt, setCanPrompt] = useState(false);
+  const canPrompt = usePrompt();
+  const { selected } = useFavorites();
+  const steps = onApple && selected != null && !canPrompt;
   const [expanded, setExpanded] = useState(false);
 
   useEffect(() => {
     const mode = window.matchMedia('(display-mode: standalone)');
     const update = () => setStandalone(mode.matches ||
       Boolean((navigator as Navigator & { standalone?: boolean }).standalone));
-    const promptChanged = () => setCanPrompt(deferredPrompt != null);
     update();
-    promptChanged();
     setDismissed(readDismissed());
     mode.addEventListener('change', update);
-    promptListeners.add(promptChanged);
-    return () => {
-      mode.removeEventListener('change', update);
-      promptListeners.delete(promptChanged);
-    };
+    return () => mode.removeEventListener('change', update);
   }, []);
 
   if (standalone || dismissed) return null;
@@ -91,21 +143,13 @@ export function PwaInstallCard({ style }: { style?: StyleProp<ViewStyle> }) {
     }
   }
 
-  async function install() {
-    const prompt = deferredPrompt;
-    if (!prompt) return;
-    await prompt.prompt().catch(() => {});
-    deferredPrompt = null;
-    setCanPrompt(false);
-  }
-
   return (
     <View style={[styles.card, { backgroundColor: colors.panel, borderColor: colors.border }, style]}>
       <View style={styles.row}>
         <Pressable
           accessibilityRole="button"
           accessibilityState={canPrompt ? undefined : { expanded }}
-          onPress={canPrompt ? install : () => setExpanded(value => !value)}
+          onPress={canPrompt ? () => void askToInstall() : steps ? () => explain(selected) : () => setExpanded(value => !value)}
           style={styles.main}>
           <MaterialCommunityIcons name="cellphone-arrow-down" size={18} color={colors.primary} />
           <Text style={[styles.title, { color: colors.text }]} numberOfLines={2}>
@@ -117,7 +161,7 @@ export function PwaInstallCard({ style }: { style?: StyleProp<ViewStyle> }) {
             </View>
           ) : (
             <MaterialCommunityIcons
-              name={expanded ? 'chevron-up' : 'chevron-down'}
+              name={steps ? 'chevron-right' : expanded ? 'chevron-up' : 'chevron-down'}
               size={18}
               color={colors.textDim}
             />

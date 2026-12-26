@@ -8,16 +8,20 @@ import { GolosText_700Bold } from '@expo-google-fonts/golos-text/700Bold';
 import { NotoSansGeorgian_800ExtraBold } from '@expo-google-fonts/noto-sans-georgian/800ExtraBold';
 import { NunitoSans_800ExtraBold } from '@expo-google-fonts/nunito-sans/800ExtraBold';
 import { useFonts } from 'expo-font';
-import { useGlobalSearchParams, usePathname } from 'expo-router';
+import * as Linking from 'expo-linking';
+import { useGlobalSearchParams, usePathname, useRouter } from 'expo-router';
 import * as SplashScreen from 'expo-splash-screen';
 import { StatusBar } from 'expo-status-bar';
 import * as SystemUI from 'expo-system-ui';
-import React, { useEffect, useRef, useState } from 'react';
+import React, { useEffect, useEffectEvent, useRef, useState } from 'react';
 import { AppState, BackHandler, Platform, StyleSheet, View } from 'react-native';
 import { GestureHandlerRootView } from 'react-native-gesture-handler';
 
 import { AnimatedSplashOverlay, AppReveal } from '@/components/splash-overlay';
 import AppTabs from '@/components/app-tabs';
+import { FinderHost, useCarriedTrip } from '@/components/first-launch/finder-host';
+import type { FinderPlace } from '@/components/first-launch/finder';
+import { WhatsNewSheet, useWhatsNew } from '@/components/whats-new-sheet';
 import { useAutoRotation } from '@/hooks/use-auto-rotation';
 import { StartScreen } from '@/components/start-screen';
 import { TripEditor } from '@/components/trip-editor';
@@ -26,7 +30,7 @@ import { UsageReporter } from '@/components/usage-reporter';
 import { WidgetSync } from '@/components/widget-sync';
 import { AppColorsProvider, useAppColors, useResolvedAppThemeMode } from '@/hooks/use-app-colors';
 import { useTripStart } from '@/hooks/use-far-end';
-import { useHistoryStep } from '@/hooks/use-history-step';
+import { afterHistorySteps, useHistoryStep } from '@/hooks/use-history-step';
 import { useLocation } from '@/hooks/use-location';
 import { SettingsProvider, useSettings } from '@/hooks/use-settings';
 import { placeForHint, type RiderPlace } from '@/services/rider-place';
@@ -66,12 +70,17 @@ function AppReady() {
   });
   const isLoaded = settingsLoaded && tripsLoaded && (fontsLoaded || Boolean(fontsError));
   const pathname = usePathname();
+  const router = useRouter();
   // A shared or bookmarked web link to a tab goes straight there.
   const [deepLinked] = useState(() => Platform.OS === 'web' && pathname !== '/');
   const [dismissedStart, setDismissedStart] = useState(false);
   /** Opened over Buses to pick another trip, or gone back to from there; `null` while it is not asked for. */
   const [askedStart, setAskedStart] = useState<'over' | 'back' | null>(null);
   const [editor, setEditor] = useState<{ key: number; options: TripEditorOptions } | null>(null);
+  /** Where a first trip was taken that the rider has thought better of. */
+  const [resume, setResume] = useState<FinderPlace>();
+  const noTrips = state.favorites.length === 0;
+  const carried = useCarriedTrip(isLoaded, () => setDismissedStart(true));
   const [waitingForSmart, setWaitingForSmart] = useState(false);
   const [onlyCard, setOnlyCard] = useState<{ place: RiderPlace | null; last: boolean } | null>(null);
   const editorRef = useRef<TripEditorHandle>(null);
@@ -84,6 +93,7 @@ function AppReady() {
 
   const launchedFromWidget =
     Boolean(widgetFavoriteId) || widgetMode === 'kojori' || widgetMode === 'tbilisi';
+  const news = useWhatsNew(isLoaded, !launchedFromWidget && !deepLinked);
 
   useEffect(() => {
     focusManager.setFocused(AppState.currentState === 'active');
@@ -96,8 +106,10 @@ function AppReady() {
   // Start a one-shot grace window the moment data hydrates, so a nearby trip
   // gets a short chance to resolve before we fall back to the trip chooser.
   useEffect(() => {
-    if (!isLoaded || graceInitialized.current) return;
+    if (!isLoaded || !news.known || graceInitialized.current) return;
     graceInitialized.current = true;
+    // The sheet about the new name stands over the trips it speaks of.
+    if (news.due) return;
     const eligible =
       settings.launchBehavior === 'smart' && !launchedFromWidget && state.favorites.length > 0;
     const hasOnlyCard = settings.launchBehavior === 'ask' && !launchedFromWidget && !deepLinked
@@ -115,7 +127,7 @@ function AppReady() {
     setWaitingForSmart(true);
     const timeout = setTimeout(() => setWaitingForSmart(false), SMART_TRIP_GRACE_MS);
     return () => clearTimeout(timeout);
-  }, [deepLinked, isLoaded, launchedFromWidget, settings.launchBehavior, state.favorites]);
+  }, [deepLinked, isLoaded, launchedFromWidget, news.due, news.known, settings.launchBehavior, state.favorites]);
 
   // One trip and its way back: where the rider stands says which of the two, and there is nothing else to choose.
   useEffect(() => {
@@ -148,17 +160,16 @@ function AppReady() {
   }, [fromStart, resolvedLocation, select, setStop, state.favorites, waitingForSmart]);
 
   useEffect(() => {
-    if (isLoaded && !waitingForSmart) {
+    if (isLoaded && news.known && !waitingForSmart && !carried) {
       SplashScreen.hideAsync();
     }
-  }, [isLoaded, waitingForSmart]);
+  }, [carried, isLoaded, news.known, waitingForSmart]);
 
-  // With no trips the chooser is the welcome screen; with one there is
-  // nothing to choose.
+  // With no trips the rider is asked for one; with one there is nothing to choose.
   const opensOnStart =
     state.favorites.length !== 1 && (settings.launchBehavior !== 'remember' || state.favorites.length === 0);
   const showStart =
-    askedStart != null ||
+    askedStart != null || news.due ||
     (!dismissedStart &&
       opensOnStart &&
       !launchedFromWidget &&
@@ -177,14 +188,24 @@ function AppReady() {
     return () => subscription.remove();
   }, [askedStart, editor, isLoaded, showStart, waitingForSmart]);
 
+  // A widget with no trip links to one without a name. Opened by it, the app asks for the first trip; so it does when it
+  // was only put away, on Settings or an empty Buses.
+  const askForFirst = useEffectEvent((url: string) => {
+    if (noTrips && !showStart && Linking.parse(url).queryParams?.widgetFavoriteId === '') openStart('over');
+  });
+  useEffect(() => {
+    const subscription = Linking.addEventListener('url', ({ url }) => askForFirst(url));
+    return () => subscription.remove();
+  }, []);
+
   function handleStartDone() {
     setDismissedStart(true);
     setAskedStart(null);
   }
   useHistoryStep(showStart && askedStart === 'over', handleStartDone);
-  useHistoryStep(editor !== null, () => editorRef.current?.goBack());
+  useHistoryStep(editor !== null, () => editor?.options.id ? editorRef.current?.goBack() : setEditor(null));
 
-  if (!isLoaded) return null;
+  if (!isLoaded || !news.known || carried) return null;
 
   function openStart(asked: 'over' | 'back') {
     setAskedStart(asked);
@@ -193,14 +214,19 @@ function AppReady() {
 
   const tripUi = {
     openPicker: () => openStart('over'),
-    openEditor: (options: TripEditorOptions = {}) =>
-      setEditor(prev => ({ key: (prev?.key ?? 0) + 1, options })),
+    openEditor: (options: TripEditorOptions = {}) => {
+      // The first trip is looked for from the beginning, wherever it was asked for.
+      if (noTrips) openStart('over');
+      else setEditor(prev => ({ key: (prev?.key ?? 0) + 1, options }));
+    },
   };
 
-  function closeEditor(saved: boolean) {
+  function handleTaken() {
+    // The trip that was found opens, also when it was looked for from Settings. A way back is only added there.
+    if (pathname !== '/' && !editor?.options.reverseOf) afterHistorySteps(() => router.navigate('/'));
     setEditor(null);
-    // Open a newly added trip, but return to the list after editing an existing one.
-    if (saved && showStart && !editor?.options.id && state.selectedId) handleStartDone();
+    setResume(undefined);
+    handleStartDone();
   }
 
   return (
@@ -221,20 +247,30 @@ function AppReady() {
       ) : null}
       {!waitingForSmart && showStart ? (
         <View style={styles.startOverlay}>
-          <UnderCover covered={editor !== null}><StartScreen onDone={handleStartDone} /></UnderCover>
+          {noTrips ? (
+            <FinderHost
+              start="first"
+              resume={resume}
+              onTaken={handleTaken}
+              onUndo={place => {
+                setResume(place);
+                setDismissedStart(false);
+              }}
+              onClose={askedStart === 'over' ? handleStartDone : undefined}
+            />
+          ) : <UnderCover covered={editor !== null}><StartScreen onDone={handleStartDone} /></UnderCover>}
         </View>
       ) : null}
       {editor ? (
         <View style={styles.editorOverlay}>
-          <TripEditor
-            ref={editorRef}
-            key={editor.key}
-            options={editor.options}
-            onClose={closeEditor}
-            onRestart={tripUi.openEditor}
-          />
+          {editor.options.id ? (
+            <TripEditor ref={editorRef} key={editor.key} id={editor.options.id} onClose={() => setEditor(null)} />
+          ) : (
+            <FinderHost key={editor.key} start="search" wayBackOf={editor.options.reverseOf} onTaken={handleTaken} onClose={() => setEditor(null)} />
+          )}
         </View>
       ) : null}
+      {news.due ? <WhatsNewSheet onClose={news.close} /> : null}
       <AnimatedSplashOverlay />
     </TripUiContext.Provider>
   );

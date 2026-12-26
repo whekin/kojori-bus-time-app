@@ -2,6 +2,7 @@ import type { SchedulePeriod } from "@/services/ttc";
 import { localizedStopName, type OwnStopNames } from "@/i18n/stop-names";
 import { translate } from "@/i18n/translations";
 import type { ResolvedLanguage } from "@/i18n/languages";
+import { transitCopy } from "./copy-values";
 import { patternLabel } from "./kojori";
 import {
   boardingKey,
@@ -167,6 +168,13 @@ export function buildFavoritesWidget(
   const directions = Object.fromEntries(
     snapshots.map(({ iosStop: _, ...snapshot }) => [snapshot.id, snapshot]),
   );
+  // With no trip to show the widget asks for the one it calls "": it says whose it is and what to do.
+  if (!favorites.length) {
+    directions[""] = {
+      id: "", title: "Gzaap", named: true, routeNumbers: "", stopId: "", stopLabel: "", syncedAtEpochMs: now,
+      status: "empty", message: transitCopy[language].tripAdd, items: [], periodGroups: [],
+    };
+  }
   return {
     schemaVersion: FAVORITES_WIDGET_SCHEMA,
     favoriteOrder: favorites.map((f) => f.id),

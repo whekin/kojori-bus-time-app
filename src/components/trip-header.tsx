@@ -1,9 +1,10 @@
 import MaterialCommunityIcons from '@expo/vector-icons/MaterialCommunityIcons';
-import React, { useId } from 'react';
-import { Pressable, StyleSheet, Text, View } from 'react-native';
-import Svg, { Defs, LinearGradient, Rect, Stop } from 'react-native-svg';
+import React from 'react';
+import { Pressable, StyleSheet, View } from 'react-native';
 
+import { AddWayBack, WayBackHint } from '@/components/add-way-back';
 import { Heading } from '@/components/heading';
+import { MapSky } from '@/components/map-sky';
 import { RoundButton } from '@/components/round-button';
 import { useFarEnd } from '@/hooks/use-far-end';
 import { useI18n } from '@/hooks/use-i18n';
@@ -20,9 +21,10 @@ export const HEADER_HEIGHT = TITLE_ROW + 8;
  * Trips are named by their riders: "Work" can shout, a whole address takes two smaller lines.
  * Lines are 1.3 × the size: on Android anything lower cuts the tails off Georgian letters.
  */
-function titleSize(title: string) {
+export function titleSize(title: string) {
   if (title.length <= 10) return { fontSize: 36, lineHeight: 47, lines: 1 };
-  return title.length <= 18 ? { fontSize: 25, lineHeight: 33, lines: 2 } : { fontSize: 20, lineHeight: 26, lines: 2 };
+  // A word this long, as in Georgian, would break in the middle at the larger size.
+  return title.length <= 18 && !/\S{14}/.test(title) ? { fontSize: 25, lineHeight: 33, lines: 2 } : { fontSize: 20, lineHeight: 26, lines: 2 };
 }
 
 /**
@@ -30,17 +32,17 @@ function titleSize(title: string) {
  * The trip's name opens the list of trips and gets all the room there is; the only button
  * beside it turns the trip around. `children` go on a row below.
  */
-export function TripHeader({ sky, ink, top, actions, children }: {
+export function TripHeader({ sky, ink, top, actions, hints = false, children }: {
   sky: string;
   ink: string;
   /** Where the safe area ends. */
   top: number;
   /** What has to be seen right away, before the button that turns the trip around. */
   actions?: React.ReactNode;
+  /** Whether there is room below to tell about the way back. */
+  hints?: boolean;
   children?: React.ReactNode;
 }) {
-  // An id of its own: both maps stay mounted, and on the web ids are shared by the whole page.
-  const fade = `sky${useId().replace(/\W/g, '')}`;
   const { t } = useI18n();
   const { state, selected, select } = useFavorites();
   const boardAtFarEnd = useFarEnd();
@@ -52,18 +54,7 @@ export function TripHeader({ sky, ink, top, actions, children }: {
   const { fontSize, lineHeight, lines } = titleSize(destination);
   return (
     <View style={styles.header} pointerEvents="box-none">
-      <View style={styles.sky} pointerEvents="none">
-        <Svg width="100%" height="100%">
-          <Defs>
-            <LinearGradient id={fade} x1="0" y1="0" x2="0" y2="1">
-              <Stop offset="0" stopColor={sky} stopOpacity={1} />
-              <Stop offset="0.55" stopColor={sky} stopOpacity={0.82} />
-              <Stop offset="1" stopColor={sky} stopOpacity={0} />
-            </LinearGradient>
-          </Defs>
-          <Rect width="100%" height="100%" fill={`url(#${fade})`} />
-        </Svg>
-      </View>
+      <MapSky color={sky} />
       <View style={[styles.titleRow, { marginTop: top + 8 }]} pointerEvents="box-none">
         <Pressable
           accessibilityRole="button"
@@ -99,17 +90,16 @@ export function TripHeader({ sky, ink, top, actions, children }: {
             testID="boarding-direction-toggle"
             large
           />
-        ) : null}
+        ) : <AddWayBack trip={selected} />}
       </View>
       {children ? <View style={styles.row} pointerEvents="box-none">{children}</View> : null}
+      {reverse || !hints ? null : <WayBackHint trip={selected} top={top + 8 + TITLE_ROW + 10} />}
     </View>
   );
 }
 
 const styles = StyleSheet.create({
   header: { position: 'absolute', left: 0, right: 0, top: 0 },
-  // Reaches below whatever the header holds and fades out there.
-  sky: { position: 'absolute', left: 0, right: 0, top: 0, bottom: -36 },
   titleRow: { minHeight: TITLE_ROW, marginLeft: 22, marginRight: 16, flexDirection: 'row', alignItems: 'center', gap: 10 },
   titlePress: { flex: 1, minWidth: 0, minHeight: TITLE_ROW, justifyContent: 'center' },
   title: { fontWeight: '800', letterSpacing: -0.6 },

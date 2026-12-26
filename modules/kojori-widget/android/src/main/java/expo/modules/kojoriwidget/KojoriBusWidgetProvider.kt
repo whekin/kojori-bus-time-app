@@ -45,16 +45,7 @@ open class KojoriBusWidgetProvider : AppWidgetProvider() {
         val widgetId = intent.getIntExtra(AppWidgetManager.EXTRA_APPWIDGET_ID, -1)
         val direction = intent.getStringExtra(EXTRA_DIRECTION) ?: WidgetPrefs.getDirection(context, widgetId)
         val stopId = intent.getStringExtra(EXTRA_STOP_ID) ?: ""
-        val uri = Uri.Builder().scheme("kojoribs").authority("").apply {
-          if (direction == "kojori" || direction == "tbilisi") {
-            appendQueryParameter("widgetMode", direction); appendQueryParameter("widgetStopId", stopId)
-          } else appendQueryParameter("widgetFavoriteId", direction)
-        }.build()
-        val openIntent = Intent(Intent.ACTION_VIEW, uri).apply {
-          setPackage(context.packageName)
-          flags = Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP
-        }
-        context.startActivity(openIntent)
+        context.startActivity(appIntent(context, direction, stopId))
       }
     }
   }
@@ -106,6 +97,7 @@ open class KojoriBusWidgetProvider : AppWidgetProvider() {
     private const val TICK_INTERVAL_MS = 60_000L
     private const val TICK_REQUEST_CODE = 9999
     private const val CLEAR_REFRESH_REQUEST_CODE = 10000
+    private const val OPEN_APP_REQUEST_CODE = 10001
     private const val REFRESH_ANIMATION_MS = 1800L
 
     private val PROVIDER_CLASSES: Array<Class<out KojoriBusWidgetProvider>> = arrayOf(
@@ -154,15 +146,18 @@ open class KojoriBusWidgetProvider : AppWidgetProvider() {
       views.setRemoteAdapter(R.id.widget_list, listIntent)
       views.setPendingIntentTemplate(R.id.widget_list, widgetCollectionPendingIntent(context, appWidgetId))
 
+      val snapshot = root
+        ?.optJSONObject("directions")
+        ?.optJSONObject(currentDirection)
+      // Without a trip there are no rows to tap: all of the widget opens the app, which asks for the first one.
+      val hasTrip = isSupportedWidgetState(root) && snapshot != null && root?.optJSONArray("favoriteOrder")?.length() != 0
+      views.setOnClickPendingIntent(android.R.id.background, if (hasTrip) null else openAppPendingIntent(context))
+
       if (stateJson.isNullOrBlank() || !isSupportedWidgetState(root)) {
         bindEmptyState(context, views, root)
         appWidgetManager.updateAppWidget(appWidgetId, views)
         return
       }
-
-      val snapshot = root
-        ?.optJSONObject("directions")
-        ?.optJSONObject(currentDirection)
 
       if (snapshot == null) {
         bindEmptyState(context, views, root)
@@ -258,6 +253,9 @@ open class KojoriBusWidgetProvider : AppWidgetProvider() {
         views.setContentDescription(R.id.widget_swap, label)
         views.setOnClickPendingIntent(R.id.widget_swap, pending)
         views.setOnClickPendingIntent(R.id.widget_heading, pending)
+      } else {
+        // The launcher keeps what the last update has set. A heading that did nothing would also take the tap from the rest.
+        views.setOnClickPendingIntent(R.id.widget_heading, if (order?.length() == 0) openAppPendingIntent(context) else null)
       }
       WidgetTheme.dress(
         views, root,
@@ -292,6 +290,25 @@ open class KojoriBusWidgetProvider : AppWidgetProvider() {
         PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_MUTABLE,
       )
     }
+
+    /** The app at a trip and its stop, or without a trip where it asks for the first one: see _layout.tsx. */
+    private fun appIntent(context: Context, direction: String, stopId: String): Intent {
+      val uri = Uri.Builder().scheme("kojoribs").authority("").apply {
+        if (direction == "kojori" || direction == "tbilisi") {
+          appendQueryParameter("widgetMode", direction); appendQueryParameter("widgetStopId", stopId)
+        } else appendQueryParameter("widgetFavoriteId", direction)
+      }.build()
+      return Intent(Intent.ACTION_VIEW, uri).apply {
+        setPackage(context.packageName)
+        flags = Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP
+      }
+    }
+
+    private fun openAppPendingIntent(context: Context): PendingIntent =
+      PendingIntent.getActivity(
+        context, OPEN_APP_REQUEST_CODE, appIntent(context, "", ""),
+        PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
+      )
 
     private fun directionPendingIntent(
       context: Context, appWidgetId: Int, direction: String,

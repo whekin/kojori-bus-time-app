@@ -42,16 +42,16 @@ export async function rememberedPlace() {
  * With its precise location switched off, Android puts up a window about it unless told not to.
  * Only what the rider has just asked for may do that, never a screen that opens.
  */
-const locateNow = (asked: boolean) =>
-  Location.getCurrentPositionAsync({ accuracy: Location.Accuracy.Balanced, mayShowUserSettingsDialog: asked });
+const locateNow = (asked: boolean, accuracy = Location.Accuracy.Balanced) =>
+  Location.getCurrentPositionAsync({ accuracy, mayShowUserSettingsDialog: asked });
 
 /**
  * Where the rider is now, or was minutes ago when the phone cannot tell. Needs the permission to be given already.
- * `asked` when the rider has just pressed something to be found.
+ * `asked` when the rider has just pressed something to be found; Android's window then takes part of `waitMs`.
  */
-export async function findPlace(asked: boolean) {
+export async function findPlace(asked: boolean, waitMs = FIND_WAIT_MS, accuracy?: Location.Accuracy) {
   return toPlace(await within(MEMORY_WAIT_MS, Location.getLastKnownPositionAsync(FRESH))
-    ?? await within(FIND_WAIT_MS, locateNow(asked)))
+    ?? await within(waitMs, locateNow(asked, accuracy)))
     ?? rememberedPlace();
 }
 

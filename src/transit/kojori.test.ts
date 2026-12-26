@@ -27,6 +27,6 @@ describe('the name of a direction', () => {
 
 test('the ends of a line are said in Russian, one by one', () => {
   const route = { longName: 'Station Square - Penitentiary Institution' };
-  expect(routeName(route, 'en')).toBe(route.longName);
+  expect(routeName(route, 'en')).toBe('Station Square – Penitentiary Institution');
   expect(routeName(route, 'ru')).toBe('Вокзальная площадь – Penitentiary Institution');
 });

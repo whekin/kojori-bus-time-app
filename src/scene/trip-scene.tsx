@@ -1,5 +1,5 @@
 import React, { useEffect, useImperativeHandle, useMemo, useRef, useState } from 'react';
-import { StyleSheet } from 'react-native';
+import { StyleSheet, useWindowDimensions } from 'react-native';
 import { useAnimatedStyle, useDerivedValue, useSharedValue } from 'react-native-reanimated';
 
 import type { TripMapProps, TripMapStop } from '@/components/trip-map';
@@ -31,6 +31,10 @@ const BUS_TRAIL_M = 40;
  */
 const FRAME_DP = { top: 66, right: 84, bottom: 92, left: 40 };
 
+/** What a note over a sign needs: above, its own height and a second line of the trip's name, and the buttons below. */
+const NOTE_ROOM = { side: 60, above: 135, below: 80 };
+const LARGE_NOTE = 60;
+
 /** The illustrated map, for trips that run inside it. */
 export function TripScene({
   ref, trip, routes, stops, vehicles, focusedStop, userPosition, openVehicleKey, isActive, themeMode, insets, focus, hiddenBottom,
@@ -39,6 +43,7 @@ export function TripScene({
   const look = sceneLookFor(themeMode, useWinterMap());
   const ink = SCENE_INK[look];
   const { width } = useScreenSize();
+  const { fontScale } = useWindowDimensions();
   const scene = useRef<SceneMapHandle>(null);
   const scaleAt = usualScale(width);
 
@@ -66,6 +71,18 @@ export function TripScene({
       scene.current?.fit(places, {
         ...FRAME_DP, top: FRAME_DP.top + open.top, bottom: FRAME_DP.bottom + open.bottom,
       });
+    },
+    signSpot() {
+      const camera = scene.current?.camera();
+      if (!camera?.width) return null;
+      const { x, y, scale, width: across, height: down } = camera;
+      const half = { x: across / 2 / scale, y: down / scale };
+      const seen = signsInView(signs, { level: 0, scale, rect: { left: x - half.x, right: x + half.x, top: y - half.y, bottom: y + half.y } });
+      const spots = seen.filter(({ rank }) => rank > 0)
+        .map(sign => ({ x: across / 2 + (sign.x - x) * scale, y: down * focus + (sign.y - y) * scale }))
+        .filter(spot => spot.x > NOTE_ROOM.side && spot.x < across - NOTE_ROOM.side
+          && spot.y > insets.top + NOTE_ROOM.above + (fontScale > 1.15 ? LARGE_NOTE : 0) && spot.y < down - insets.bottom - NOTE_ROOM.below);
+      return spots.sort((a, b) => Math.abs(a.x - across / 2) - Math.abs(b.x - across / 2))[0] ?? null;
     },
   }));
 
@@ -194,7 +211,8 @@ function useLeaving(shown: NamedPlace[]) {
   return leaving;
 }
 
-function PlaceNames({ camera, view, look, buses, signs, focus, insets }: Pick<TripMapProps, 'focus' | 'insets'> & {
+/** The names of towns, parts of the city and sights. */
+export function PlaceNames({ camera, view, look, buses, signs, focus, insets }: Pick<TripMapProps, 'focus' | 'insets'> & {
   camera: SceneCamera;
   view: SceneView | null;
   look: SceneLook;

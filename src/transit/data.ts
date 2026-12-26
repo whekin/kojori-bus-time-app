@@ -28,6 +28,7 @@ import {
   type Boarding,
   type RouteDetails,
   type TransitRoute,
+  lookupStopId,
 } from "./model";
 
 const BASE = "https://transit.ttc.com.ge/pis-gateway/api";
@@ -425,6 +426,31 @@ export function scheduleQuery(boarding: Boarding) {
         if (key && !signal.aborted && typeof document === "undefined") await takeSiteTimetable(client, queryKey, key, generation);
         throw error;
       }
+    },
+  });
+}
+
+/**
+ * A line's timetable at one stop, for a look at what leaves there. The whole one is 150 KB and a square has fifty lines,
+ * so it is not kept on the phone; a trip that is taken brings its own.
+ */
+export function planQuery(boarding: Boarding, enabled: boolean) {
+  const id = lookupStopId(boarding);
+  return queryOptions({
+    queryKey: ["transit", "plan", patternKey(boarding), id],
+    meta: { source: "ttc" },
+    enabled,
+    staleTime: 12 * 60 * 60_000,
+    retry: 0,
+    queryFn: async ({ signal, client }) => {
+      const known = client.getQueryData<SchedulePeriod[]>(scheduleQuery(boarding).queryKey);
+      const data = known ?? await request<SchedulePeriod[]>(
+        `/v3/routes/${encodeURIComponent(boarding.route.id)}/schedule?patternSuffix=${encodeURIComponent(boarding.pattern.patternSuffix)}&locale=en`,
+        "schedule",
+        signal,
+      );
+      if (!Array.isArray(data)) throw new Error("TTC timetable unavailable");
+      return data.map((period) => ({ ...period, stops: period.stops.filter((stop) => stop.id === id) }));
     },
   });
 }

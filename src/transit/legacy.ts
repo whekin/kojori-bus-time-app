@@ -1,6 +1,7 @@
 import catalog from "@/assets/ttc-routes.json";
 import { BAKED_STOPS } from "@/assets/ttc-baked";
 import type { Settings } from "@/hooks/use-settings";
+import { DEFAULT_KOJORI_FAVORITES, DEFAULT_TBILISI_FAVORITES } from "@/services/ttc";
 import {
   readFavoritesState,
   type Boarding,
@@ -38,11 +39,39 @@ function legacyStop(
     : null;
 }
 
+/** The ready Kojori trips. Widgets link to them by these ids. */
+export const KOJORI_TRIP_IDS = { toKojori: "legacy:toKojori", toTbilisi: "legacy:toTbilisi" } as const;
+
+/** What the settings of someone new say about the Kojori stops; the same as in use-settings, see DEFAULT_STOP_ID. */
+const NEW_RIDER: KojoriStops = {
+  tbilisiFavorites: DEFAULT_TBILISI_FAVORITES,
+  kojoriFavorites: DEFAULT_KOJORI_FAVORITES,
+  activeTbilisiStopId: DEFAULT_STOP_ID.toKojori,
+  activeKojoriStopId: DEFAULT_STOP_ID.toTbilisi,
+  widgetTbilisiStopId: DEFAULT_STOP_ID.toKojori,
+  widgetKojoriStopId: DEFAULT_STOP_ID.toTbilisi,
+};
+
+/** The ready trip between Kojori and Tbilisi, both ways, boarded at `stopId` on the way `direction`. */
+export function readyKojoriTrips(direction: keyof typeof KOJORI_TRIP_IDS = "toKojori", stopId?: string) {
+  const active = direction === "toKojori" ? "activeTbilisiStopId" : "activeKojoriStopId";
+  const { favorites } = migrateLegacyFavorites({
+    ...NEW_RIDER, ...(stopId ? { [active]: stopId } : null), sharedDirection: direction,
+  });
+  return { toKojori: favorites[0]!, toTbilisi: favorites[1]! };
+}
+
+type KojoriStops = Pick<
+  Settings,
+  | "tbilisiFavorites" | "kojoriFavorites" | "activeTbilisiStopId" | "activeKojoriStopId"
+  | "widgetTbilisiStopId" | "widgetKojoriStopId"
+>;
+
 /**
  * One-time migration of the version-2 settings: each direction becomes a trip
  * on 380 + 316 boarded at the rider's saved stops. Kojori defaults stay data.
  */
-export function migrateLegacyFavorites(settings: Settings): FavoritesState {
+export function migrateLegacyFavorites(settings: KojoriStops & Pick<Settings, "sharedDirection">): FavoritesState {
   const favorites = DIRECTIONS.map((direction): Favorite => {
     const toKojori = direction === "toKojori";
     const active = toKojori
@@ -83,9 +112,9 @@ export function migrateLegacyFavorites(settings: Settings): FavoritesState {
     const stopId = boardings.some((b) => b.stop.id === active)
       ? active
       : boardings[0]?.stop.id;
-    return { id: `legacy:${direction}`, title: "", boardings, stopId };
+    return { id: KOJORI_TRIP_IDS[direction], title: "", boardings, stopId };
   }).filter((favorite) => favorite.boardings.length > 0);
-  const preferredId = `legacy:${settings.sharedDirection}`;
+  const preferredId = KOJORI_TRIP_IDS[settings.sharedDirection];
   return {
     version: 2,
     favorites,
@@ -98,7 +127,9 @@ export function migrateLegacyFavorites(settings: Settings): FavoritesState {
 export type StoredFavorites =
   /** `backup` holds the raw value when some stored trips could not be read. */
   | { kind: "saved"; state: FavoritesState; backup: string | null }
-  /** Nothing saved yet: first start after the version-2 settings. */
+  /** The app has never been opened here: no trips, and the first launch asks for one. */
+  | { kind: "new" }
+  /** No trips saved, yet the app was used: the first start after the version-2 settings. */
   | { kind: "migrate" }
   /** Saved but unreadable: keep `backup` and never overwrite it unasked. */
   | { kind: "unreadable"; backup: string | null };
@@ -106,13 +137,15 @@ export type StoredFavorites =
 /**
  * Decides how favorites start from the stored value. Only a missing value
  * migrates the legacy settings; a broken one must not be replaced by them.
+ * `usedBefore` comes from src/services/used-before.ts: only with no trace of
+ * the app at all is this somebody new.
  */
 export function readStoredFavorites(
   raw: string | null,
-  readFailed = false,
+  { usedBefore, readFailed = false }: { usedBefore: boolean; readFailed?: boolean },
 ): StoredFavorites {
   if (readFailed) return { kind: "unreadable", backup: null };
-  if (raw === null) return { kind: "migrate" };
+  if (raw === null) return { kind: usedBefore ? "migrate" : "new" };
   try {
     const parsed: unknown = JSON.parse(raw);
     const state = readFavoritesState(parsed);
@@ -121,6 +154,8 @@ export function readStoredFavorites(
         parsed && typeof parsed === "object" && Array.isArray((parsed as { favorites?: unknown }).favorites)
           ? (parsed as { favorites: unknown[] }).favorites.length
           : 0;
+      // Trips were there and none can be read: not the same as having none.
+      if (storedCount && !state.favorites.length) return { kind: "unreadable", backup: raw };
       return { kind: "saved", state, backup: storedCount > state.favorites.length ? raw : null };
     }
   } catch {

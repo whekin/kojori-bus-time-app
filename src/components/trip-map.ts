@@ -45,6 +45,8 @@ export type TripMapHandle = {
   show: (point: PolylinePoint, what: 'place' | 'vehicle') => boolean;
   /** Brings all the points into view. `open` is what the header and the sheet are about to cover, if not what they cover now. */
   showAll: (points: PolylinePoint[], open?: { top: number; bottom: number }) => void;
+  /** Where on this map a small sign stands with room for a note over it. Null when there is none, or no telling. */
+  signSpot?: () => { x: number; y: number } | null;
 };
 
 export type TripMapProps = {

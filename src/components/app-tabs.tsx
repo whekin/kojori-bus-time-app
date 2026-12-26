@@ -454,7 +454,9 @@ export default function AppTabs({
       </View>
       <View key="timetable" style={styles.page}>
         {mountedIndexes.has(1) ? (
-          <MemoTimetableScreen isActive={activeIndex === 1} />
+          <OnScreenContext value={activeIndex === 1 && !covered}>
+            <MemoTimetableScreen isActive={activeIndex === 1} />
+          </OnScreenContext>
         ) : null}
       </View>
       <View key="settings" style={styles.page}>

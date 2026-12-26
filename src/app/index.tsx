@@ -14,6 +14,7 @@ import { useSafeAreaInsets } from "react-native-safe-area-context";
 
 import { DepartureBoard } from "@/components/departure-board";
 import { StopHeader } from "@/components/stop-header";
+import { TakeAlong } from "@/components/take-along";
 import { TripOverMap } from "@/components/trip-over-map";
 import { TtcStatusButton } from "@/components/ttc-status-button";
 import { ScrollAlong, useScrollAlong } from "@/components/unfold";
@@ -57,9 +58,11 @@ function TripPanel({ trip, isActive, now }: { trip: Favorite; isActive: boolean;
   }
 
   return (
+    <>
     <ScrollView
       ref={list}
       {...along}
+      style={styles.panelList}
       contentContainerStyle={[styles.panel, { paddingBottom: covered + 24 }]}
       showsVerticalScrollIndicator={false}
       refreshControl={
@@ -98,6 +101,8 @@ function TripPanel({ trip, isActive, now }: { trip: Favorite; isActive: boolean;
         <DepartureBoard board={board} trip={boardTrip} passing={stop.looking != null} />
       </ScrollAlong>
     </ScrollView>
+    <TakeAlong trip={trip} />
+    </>
   );
 }
 
@@ -292,6 +297,7 @@ function createStyles(C: AppColors) {
       gap: 8,
     },
     noTripsButtonText: { fontSize: 16, fontWeight: "800" },
+    panelList: { flex: 1 },
     panel: { flexGrow: 1, paddingTop: 12, gap: 12 },
     chips: { flexDirection: "row", flexWrap: "wrap", gap: 8, paddingHorizontal: 16 },
     chip: {

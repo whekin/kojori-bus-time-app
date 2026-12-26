@@ -1,5 +1,5 @@
 import type { ResolvedLanguage } from '@/i18n/languages';
-import { russianName } from '@/i18n/russian-names';
+import { placeName } from '@/i18n/stop-names';
 import { ROUTES } from '@/services/ttc';
 
 import type { Boarding } from './model';
@@ -26,11 +26,10 @@ export function patternLabel(
 ) {
   const direction = kojoriPatternDirection({ route, pattern });
   if (direction) return t(direction === 'toKojori' ? 'cityKojori' : 'cityTbilisi');
-  return (language === 'ru' ? russianName(pattern.headsign) : null) ?? pattern.headsign;
+  return placeName(pattern.headsign, language);
 }
 
 /** The two ends of a line. One that cannot be said in Russian stays as TTC wrote it. */
 export function routeName({ longName }: Pick<Boarding['route'], 'longName'>, language: ResolvedLanguage) {
-  if (language !== 'ru') return longName;
-  return longName.split(/\s+-\s+/).map(end => russianName(end) ?? end).join(' – ');
+  return longName.split(/\s+-\s+/).map(end => placeName(end, language)).join(' – ');
 }

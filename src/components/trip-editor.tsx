@@ -40,19 +40,17 @@ import {
   isPlainBus,
   lookupStopId,
   patternKey,
-  reverseTrip,
   tripPatterns,
   tripRoutes,
   tripStopId,
   tripStops,
-  twinTrip,
   type Boarding,
   type Favorite,
   type TransitPattern,
   type TransitRoute,
 } from '@/transit/model';
 import { patternLabel, routeName } from '@/transit/kojori';
-import type { TripEditorHandle, TripEditorOptions } from '@/transit/trip-ui';
+import type { TripEditorHandle } from '@/transit/trip-ui';
 import { RouteTag, routeColor, transitModeIcon, tripAccent, useFavoriteTitle } from '@/transit/ui';
 import type { StopInfo } from '@/services/ttc';
 import { createThemedStyles } from '@/utils/themed-styles';
@@ -60,12 +58,8 @@ import { createThemedStyles } from '@/utils/themed-styles';
 const NO_ROUTE: TransitRoute = { id: '', shortName: '', longName: '', mode: 'BUS' };
 const MAX_SUGGESTION_ROUTES = 10;
 
-type Step = 'route' | 'direction' | 'stop' | 'trip' | 'done';
+type Step = 'route' | 'direction' | 'stop' | 'trip';
 type RoutePattern = { route: TransitRoute; pattern: TransitPattern };
-
-function newTripId() {
-  return `trip:${Date.now().toString(36)}:${Math.random().toString(36).slice(2, 8)}`;
-}
 
 function distanceMeters(a: { latitude: number; longitude: number }, stop: StopInfo) {
   if (typeof stop.lat !== 'number' || typeof stop.lon !== 'number') return Infinity;
@@ -110,21 +104,14 @@ function withStop(
 }
 
 /**
- * Full-screen flow for adding or editing a trip. A trip is built route by
- * route: choose a route, its direction and the stop you board at; later
- * routes reuse the stops already saved wherever they call.
+ * Full-screen editor of a saved trip: its name, its routes and the stops it is boarded at. A further route
+ * is chosen by number and direction and reuses the stops already saved wherever it calls. New trips are
+ * found in components/first-launch.
  */
-export function TripEditor({
-  ref,
-  options,
-  onClose,
-  onRestart,
-}: {
+export function TripEditor({ ref, id, onClose }: {
   ref?: Ref<TripEditorHandle>;
-  options: TripEditorOptions;
-  /** `saved` when there is a new or changed trip to show, not when the rider only leaves. */
-  onClose: (saved: boolean) => void;
-  onRestart: (options: TripEditorOptions) => void;
+  id: string;
+  onClose: () => void;
 }) {
   const colors = useAppColors();
   const styles = useStyles();
@@ -135,13 +122,10 @@ export function TripEditor({
   const tripTitle = useFavoriteTitle();
   const client = useQueryClient();
   const { state, save, remove, select, saveError } = useFavorites();
-  const existing = state.favorites.find(f => f.id === options.id);
-  const reverseSource = state.favorites.find(f => f.id === options.reverseOf);
+  const existing = state.favorites.find(f => f.id === id);
 
-  const [draft, setDraft] = useState<Favorite>(
-    () => existing ?? { id: newTripId(), title: '', boardings: [] },
-  );
-  const [step, setStep] = useState<Step>(existing ? 'trip' : reverseSource ? 'stop' : 'route');
+  const [draft, setDraft] = useState<Favorite>(() => existing ?? { id, title: '', boardings: [] });
+  const [step, setStep] = useState<Step>('trip');
   const [pending, setPending] = useState<RoutePattern[]>([]);
   const [route, setRoute] = useState<TransitRoute | null>(null);
   const [search, setSearch] = useState('');
@@ -154,41 +138,8 @@ export function TripEditor({
     ...detailsQuery(route ?? NO_ROUTE, ttcLocale),
     enabled: Boolean(route) && step === 'direction',
   });
-  const reverseRoutes = reverseSource ? tripRoutes(reverseSource) : [];
-  const reverseDetails = useQueries({
-    queries: reverseRoutes.map(r => ({
-      ...detailsQuery(r, ttcLocale),
-      enabled: step === 'stop' && draft.boardings.length === 0,
-    })),
-  });
-  // The way back runs the same routes; on each, take the first pattern the
-  // source trip does not use.
-  const reversePending: RoutePattern[] = reverseSource
-    ? reverseDetails.flatMap(q => {
-        const detail = q.data;
-        if (!detail) return [];
-        const used = new Set(tripPatterns(reverseSource).map(patternKey));
-        const route: TransitRoute = {
-          id: detail.id,
-          shortName: detail.shortName,
-          longName: detail.longName,
-          mode: detail.mode,
-        };
-        const pattern = detail.patterns.find(p => !used.has(patternKey({ route, pattern: p })));
-        return pattern ? [{ route, pattern }] : [];
-      })
-    : [];
-  const choosing =
-    pending.length || draft.boardings.length ? pending : reversePending;
-  // "Add the way back" waits on the route details; once they settle without a
-  // direction to offer it stops spinning; only a failed load offers Retry.
-  const choosingReverse = Boolean(reverseSource) && !pending.length && !draft.boardings.length;
-  const reverseLoading = choosingReverse && reverseDetails.some(q => q.isLoading);
-  const reverseFailed =
-    choosingReverse && !reverseLoading && !reversePending.length && reverseDetails.some(q => q.isError);
-
   const draftPatterns: RoutePattern[] = tripPatterns(draft);
-  const patternsForStops = [...choosing, ...draftPatterns].filter(
+  const patternsForStops = [...pending, ...draftPatterns].filter(
     (p, i, all) => all.findIndex(o => patternKey(o) === patternKey(p)) === i,
   );
   const patternStops = useQueries({
@@ -238,12 +189,9 @@ export function TripEditor({
   function goBack() {
     setSearch('');
     setConfirmDelete(false);
-    if (step === 'done') return onClose(true);
-    if (step === 'trip' || (step === 'stop' && reverseSource && !draft.boardings.length)) return onClose(false);
+    if (step === 'trip') return onClose();
     if (step === 'stop') return setStep(route ? 'direction' : 'trip');
-    if (step === 'direction') return setStep('route');
-    if (draft.boardings.length) return setStep('trip');
-    onClose(false);
+    setStep(step === 'direction' ? 'route' : 'trip');
   }
   useImperativeHandle(ref, () => ({ goBack }));
   const handleBack = useEffectEvent(() => {
@@ -265,7 +213,6 @@ export function TripEditor({
     if (!route) return;
     const picked = { route, pattern };
     setPending([picked]);
-    if (!draft.boardings.length) return setStep('stop');
     // A further route joins the trip at every saved stop it calls at.
     const stops = await client.fetchQuery(stopsQuery(picked, ttcLocale)).catch(() => []);
     const next = tripStops(draft).reduce(
@@ -280,7 +227,7 @@ export function TripEditor({
   }
 
   function pickStop(stop: StopInfo) {
-    const patterns = choosing.length ? choosing : draftPatterns;
+    const patterns = pending.length ? pending : draftPatterns;
     const boardings = withStop(draft.boardings, patterns, stopsOf, stop);
     setDraft({ ...draft, boardings, stopId: draft.boardings.length ? draft.stopId : stop.id });
     setPending([]);
@@ -309,42 +256,20 @@ export function TripEditor({
   }
 
   function commit() {
-    const title = draft.title.trim();
-    // The same trip twice in the list would be a puzzle: the one that is there comes up, boarded and called as asked here.
-    const twin = existing ? undefined : twinTrip(draft, state.favorites);
-    const trip = twin ? { ...twin, title: title || twin.title, stopId: tripStopId(draft) } : { ...draft, title };
+    const trip = { ...draft, title: draft.title.trim() };
     save(trip);
     select(trip.id);
     for (const boarding of tripPatterns(trip)) {
       void client.prefetchQuery(scheduleQuery(boarding));
       void client.prefetchQuery(geometryQuery(boarding));
     }
-    const hasReverse = Boolean(reverseTrip(trip, state.favorites));
-    if (existing || twin || options.reverseOf || hasReverse) onClose(true);
-    else setStep('done');
+    onClose();
   }
 
   function deleteTrip() {
-    if (!existing) return onClose(false);
     if (!confirmDelete) return setConfirmDelete(true);
-    remove(existing.id);
-    onClose(false);
-  }
-
-  /** The way to trips that have these buses already: a second stop fits in there. */
-  function alreadyIn(these: (boarding: Boarding) => boolean) {
-    if (draft.boardings.length) return null;
-    return state.favorites.filter(trip => trip.boardings.some(these)).map(trip => (
-      <Pressable
-        key={trip.id}
-        accessibilityRole="button"
-        onPress={() => onRestart({ id: trip.id })}
-        testID={`open-trip-${trip.id}`}
-        style={({ pressed }) => [styles.existing, pressed && styles.pressed]}>
-        <Text style={styles.existingText}>{copy('tripExisting', { trip: tripTitle(trip) })}</Text>
-        <MaterialCommunityIcons name="chevron-right" size={20} color={colors.textDim} />
-      </Pressable>
-    ));
+    remove(id);
+    onClose();
   }
 
   // ── Rendering ─────────────────────────────────────────────────────────────
@@ -356,11 +281,7 @@ export function TripEditor({
         ? copy('tripWhichWay')
         : step === 'stop'
           ? copy('tripWhereBoard')
-          : step === 'done'
-            ? copy('tripSaved')
-            : existing
-              ? copy('tripEdit')
-              : copy('tripNew');
+          : copy('tripEdit');
 
   return (
     <KeyboardAvoidingView
@@ -375,12 +296,12 @@ export function TripEditor({
             hitSlop={8}
             style={({ pressed }) => [styles.iconButton, pressed && styles.pressed]}>
             <MaterialCommunityIcons
-              name={step === 'trip' || step === 'done' ? 'close' : 'arrow-left'}
+              name={step === 'trip' ? 'close' : 'arrow-left'}
               size={22}
               color={colors.text}
             />
           </Pressable>
-          {step !== 'trip' && step !== 'done' ? (
+          {step !== 'trip' ? (
             <StepDots step={step} accent={accent} />
           ) : null}
         </View>
@@ -418,38 +339,28 @@ export function TripEditor({
             <ErrorRow message={copy('unavailable')} onRetry={() => details.refetch()} />
           ) : (
             details.data.patterns.map(pattern => (
-              <View key={pattern.patternSuffix} style={styles.direction}>
-                <DirectionCard
-                  trip={withPreview(draft, [{ route, pattern }])}
-                  route={route}
-                  pattern={pattern}
-                  taken={draft.boardings.some(
-                    b => patternKey(b) === patternKey({ route, pattern }),
-                  )}
-                  onPress={() => void pickPattern(pattern)}
-                />
-                {alreadyIn(b => patternKey(b) === patternKey({ route, pattern }))}
-              </View>
+              <DirectionCard
+                key={pattern.patternSuffix}
+                trip={withPreview(draft, [{ route, pattern }])}
+                route={route}
+                pattern={pattern}
+                taken={draft.boardings.some(
+                  b => patternKey(b) === patternKey({ route, pattern }),
+                )}
+                onPress={() => void pickPattern(pattern)}
+              />
             ))
           )}
-          {alreadyIn(b => b.route.id === route.id
-            && !details.data?.patterns.some(pattern => patternKey({ route, pattern }) === patternKey(b)))}
         </ScrollView>
       ) : null}
 
       {step === 'stop' ? (
         <StopStep
-          patterns={choosing.length ? choosing : draftPatterns}
+          patterns={pending.length ? pending : draftPatterns}
           stopsOf={stopsOf}
-          loading={reverseLoading || patternStops.some(q => q.isLoading)}
-          failed={
-            reverseFailed ||
-            (patternStops.length > 0 && patternStops.every(q => q.isError))
-          }
-          onRetry={() => {
-            reverseDetails.forEach(q => void q.refetch());
-            patternStops.forEach(q => void q.refetch());
-          }}
+          loading={patternStops.some(q => q.isLoading)}
+          failed={patternStops.length > 0 && patternStops.every(q => q.isError)}
+          onRetry={() => patternStops.forEach(q => void q.refetch())}
           saved={new Set(tripStops(draft).map(s => s.id))}
           search={search}
           onSearch={setSearch}
@@ -457,7 +368,7 @@ export function TripEditor({
           trip={draft}
           bottomInset={insets.bottom}
           note={
-            pending.length && draft.boardings.length
+            pending.length
               ? copy('tripNotServed', { route: pending[0].route.shortName })
               : undefined
           }
@@ -589,17 +500,15 @@ export function TripEditor({
               />
             </View>
 
-            {existing ? (
-              <Pressable
-                accessibilityRole="button"
-                onPress={deleteTrip}
-                style={({ pressed }) => [styles.deleteButton, pressed && styles.pressed]}>
-                <MaterialCommunityIcons name="trash-can-outline" size={18} color={colors.error} />
-                <Text style={[styles.deleteText, { color: colors.error }]}>
-                  {confirmDelete ? copy('tripDeleteConfirm') : copy('tripDelete')}
-                </Text>
-              </Pressable>
-            ) : null}
+            <Pressable
+              accessibilityRole="button"
+              onPress={deleteTrip}
+              style={({ pressed }) => [styles.deleteButton, pressed && styles.pressed]}>
+              <MaterialCommunityIcons name="trash-can-outline" size={18} color={colors.error} />
+              <Text style={[styles.deleteText, { color: colors.error }]}>
+                {confirmDelete ? copy('tripDeleteConfirm') : copy('tripDelete')}
+              </Text>
+            </Pressable>
           </ScrollView>
           <View style={[styles.footer, { paddingBottom: insets.bottom + 14 }]}>
             <PrimaryButton
@@ -612,29 +521,6 @@ export function TripEditor({
         </>
       ) : null}
 
-      {step === 'done' ? (
-        <View style={[styles.done, { paddingBottom: insets.bottom + 24 }]}>
-          <View style={[styles.doneIcon, { backgroundColor: alpha(accent, '22') }]}>
-            <MaterialCommunityIcons name="check" size={36} color={accent} />
-          </View>
-          <Heading style={styles.doneTitle}>{copy('tripReturnPrompt')}</Heading>
-          <Text style={styles.doneNote}>{copy('tripReturnNote')}</Text>
-          <View style={styles.doneActions}>
-            <PrimaryButton
-              label={copy('tripReturnAdd')}
-              icon="swap-horizontal"
-              accent={accent}
-              onPress={() => onRestart({ reverseOf: draft.id })}
-            />
-            <Pressable
-              accessibilityRole="button"
-              onPress={() => onClose(true)}
-              style={({ pressed }) => [styles.secondaryButton, pressed && styles.pressed]}>
-              <Text style={styles.secondaryText}>{copy('tripNotNow')}</Text>
-            </Pressable>
-          </View>
-        </View>
-      ) : null}
     </KeyboardAvoidingView>
   );
 }
@@ -1125,13 +1011,11 @@ function PrimaryButton({
   accent,
   onPress,
   disabled,
-  icon,
 }: {
   label: string;
   accent: string;
   onPress: () => void;
   disabled?: boolean;
-  icon?: React.ComponentProps<typeof MaterialCommunityIcons>['name'];
 }) {
   const styles = useStyles();
   const colors = useAppColors();
@@ -1144,7 +1028,6 @@ function PrimaryButton({
         styles.primary,
         { backgroundColor: accent, opacity: disabled ? 0.4 : pressed ? 0.86 : 1 },
       ]}>
-      {icon ? <MaterialCommunityIcons name={icon} size={20} color={colors.bg} /> : null}
       <Text style={[styles.primaryText, { color: colors.bg }]}>{label}</Text>
     </Pressable>
   );
@@ -1303,7 +1186,6 @@ function createStyles(C: AppColors) {
     rowSub: { color: C.textDim, fontSize: 13, lineHeight: 18, flexShrink: 1 },
     nums: { fontVariant: ['tabular-nums'] },
     routeLine: { flexDirection: 'row', alignItems: 'center', gap: 10, marginBottom: 4 },
-    direction: { gap: 8 },
     directionCard: {
       minHeight: 116,
       borderRadius: 24,
@@ -1403,11 +1285,6 @@ function createStyles(C: AppColors) {
       justifyContent: 'center',
     },
     radioDot: { width: 10, height: 10, borderRadius: 5 },
-    existing: {
-      minHeight: 48, borderRadius: 18, paddingHorizontal: 16, paddingVertical: 12,
-      flexDirection: 'row', alignItems: 'center', gap: 8, backgroundColor: C.surfaceHigh,
-    },
-    existingText: { flex: 1, color: C.textDim, fontSize: 14, lineHeight: 20, fontWeight: '600' },
     suggestions: { flexDirection: 'row', flexWrap: 'wrap', gap: 8 },
     suggestion: {
       height: 38,
@@ -1487,34 +1364,6 @@ function createStyles(C: AppColors) {
     deleteText: { fontSize: 15, fontWeight: '700' },
     errorRow: { alignItems: 'center', gap: 8, paddingVertical: 24 },
     errorText: { color: C.textDim, fontSize: 14, textAlign: 'center' },
-    done: {
-      flex: 1,
-      width: '100%',
-      maxWidth: MaxContentWidth,
-      alignSelf: 'center',
-      paddingHorizontal: 28,
-      alignItems: 'center',
-      justifyContent: 'center',
-      gap: 12,
-    },
-    doneIcon: {
-      width: 76,
-      height: 76,
-      borderRadius: 38,
-      alignItems: 'center',
-      justifyContent: 'center',
-      marginBottom: 8,
-    },
-    doneTitle: {
-      color: C.text,
-      fontSize: 26,
-      lineHeight: 34,
-      fontWeight: '800',
-      letterSpacing: -0.5,
-      textAlign: 'center',
-    },
-    doneNote: { color: C.textDim, fontSize: 15, lineHeight: 21, textAlign: 'center' },
-    doneActions: { alignSelf: 'stretch', gap: 6, marginTop: 18 },
   });
 }
 

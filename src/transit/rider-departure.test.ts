@@ -50,6 +50,22 @@ describe("riderDeparture", () => {
     expect(at(10.98)).toMatchObject({ fromTime: "10:10", driftMinutes: -2 });
   });
 
+  it("says late or early of a city line only within a quarter of an hour of the timetable", () => {
+    const city = { ...boarding, route: { ...boarding.route, id: "1:R98190", shortName: "326" } };
+    const at = (planned: number, estimate: number, more: Partial<EstimatedDeparture> = {}) =>
+      riderDeparture(live(planned, estimate, { boarding: city, ...more }), NOW);
+    expect(at(5, 20)).toMatchObject({ driftMinutes: 15, farOff: false });
+    expect(at(20, 5)).toMatchObject({ driftMinutes: -15, farOff: false });
+    expect(at(5, 21)).toMatchObject({ fromTime: "10:21", driftMinutes: null, farOff: true });
+    expect(at(21, 5)).toMatchObject({ driftMinutes: null, farOff: true });
+    // Neither is "not in the timetable" worth a word there.
+    expect(at(8, 8, { unscheduled: true }).farOff).toBe(true);
+    // A planned time is the timetable's own, and 380 and 316 keep to theirs.
+    expect(riderDeparture(dep(12, { boarding: city }), NOW).farOff).toBe(false);
+    expect(riderDeparture(live(-21, 3), NOW)).toMatchObject({ driftMinutes: 24, farOff: false });
+    expect(riderDeparture(live(8, 8, { unscheduled: true }), NOW).farOff).toBe(false);
+  });
+
   it("calls nothing late that could be two buses, or that comes in a range", () => {
     expect(riderDeparture(live(12, 18, { altScheduledEpochMs: NOW + 22 * MIN }), NOW).driftMinutes).toBeNull();
     expect(riderDeparture(live(12, 18, { window: { from: NOW + 18 * MIN, to: NOW + 23 * MIN } }), NOW)).toMatchObject({ toTime: "10:23", driftMinutes: null });

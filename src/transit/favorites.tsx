@@ -13,6 +13,7 @@ import { useSettings } from "@/hooks/use-settings";
 import { prefillStopNames } from "@/hooks/use-stop-names";
 import { hydrateTtcOfflineData, loadBakedData } from "@/services/ttc-offline";
 import { flushTtcQueryLog, hydrateTtcQueryLog } from "@/services/ttc-query-log";
+import { wasUsedBefore } from "@/services/used-before";
 import { hydrateTransitCache } from "./data";
 import { migrateLegacyFavorites, readStoredFavorites } from "./legacy";
 import { FavoritesContextValue as Context } from "./favorites-context";
@@ -79,7 +80,7 @@ export function FavoritesProvider({ children }: { children: React.ReactNode }) {
           /* One retry before treating it as unreadable. */
         }
       }
-      const stored = readStoredFavorites(raw, readFailed);
+      const stored = readStoredFavorites(raw, { usedBefore: await wasUsedBefore, readFailed });
       let next = EMPTY;
       let keep = false;
       if (stored.kind === "saved") {
@@ -87,9 +88,10 @@ export function FavoritesProvider({ children }: { children: React.ReactNode }) {
         if (stored.backup !== null) {
           await AsyncStorage.setItem(FAVORITES_BACKUP_KEY, stored.backup).catch(() => {});
         }
-      } else {
+      } else if (stored.kind !== "new") {
         // Unreadable favorites show the starter trips without replacing what
-        // is stored; a missing value is the one-time legacy migration.
+        // is stored; a missing value is the one-time legacy migration. Someone
+        // new starts with no trip and is asked for one.
         keep = stored.kind === "unreadable";
         try {
           next = restoreLegacy();

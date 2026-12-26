@@ -7,6 +7,8 @@ type PlaceKind = 'area' | 'sight';
 export type NamedPlace = ScenePoint & {
   id: string;
   kind: PlaceKind;
+  lat: number;
+  lon: number;
   /** Shown while a metre is between this many dp. */
   from: number;
   to: number;
@@ -97,5 +99,5 @@ const ROWS: Row[] = [
 /** Names on the illustrated map, most useful first. */
 export const PLACES: NamedPlace[] = ROWS.flatMap(([id, kind, lat, lon, from, to, en, ka, ru], index) => {
   const at = toScene(lat, lon);
-  return at ? [{ id, kind, ...at, from, to, rank: index + 1, names: { en, ka, ru } }] : [];
+  return at ? [{ id, kind, lat, lon, ...at, from, to, rank: index + 1, names: { en, ka, ru } }] : [];
 });

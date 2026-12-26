@@ -3,6 +3,7 @@ import type { StopInfo } from '@/services/ttc';
 
 import { russianName } from './russian-names';
 import { LANDMARK_NAMES, OFFICIAL_NAMES } from './stop-name-table';
+import { tidyEnglish, tidyGeorgian } from './tidy-names';
 
 /** The rider's own names by stop id, from Settings. */
 export type OwnStopNames = Readonly<Record<string, string>>;
@@ -15,13 +16,18 @@ type StopOrId = Pick<StopInfo, 'id' | 'label'> | string;
 
 const idOf = (stop: StopOrId) => typeof stop === 'string' ? stop : stop.id;
 
+/** What TTC calls a place, said in the language as far as that is known. */
+export function placeName(label: string, language: ResolvedLanguage) {
+  if (language === 'ru') return russianName(label) ?? tidyEnglish(label);
+  return language === 'ka' ? tidyGeorgian(label) : tidyEnglish(label);
+}
+
 /** The name on TTC's signs and in its apps. */
 export function officialStopName(stop: StopOrId, language: ResolvedLanguage, fallback?: string) {
   const id = idOf(stop);
   const label = typeof stop === 'string' ? fallback : stop.label;
   return OFFICIAL.get(id)?.[language]
-    ?? (language === 'ru' && label ? russianName(label) : null)
-    ?? (label || `Stop #${id.split(':')[1] ?? id}`);
+    ?? (label ? placeName(label, language) : `Stop #${id.split(':')[1] ?? id}`);
 }
 
 /** The name to show: the rider's own, then the landmark there, then TTC's. */

@@ -12,21 +12,14 @@ appId: com.whekin.kojoribus
       visible: "Open in .*Gzaap.*"
     commands:
       - tapOn: Open
-# The start card shows one direction and turns to the other.
+# With no trips yet the first screen offers the ready one, each way.
 - extendedWaitUntil:
     visible:
-      id: start-legacy:to(Kojori|Tbilisi)
+      id: ready-toKojori
     timeout: 30000
 - takeScreenshot: start
-- runFlow:
-    when:
-      notVisible:
-        id: start-legacy:toKojori
-    commands:
-      - tapOn:
-          id: card-direction-toggle
 - tapOn:
-    id: start-legacy:toKojori
+    id: ready-toKojori
 - extendedWaitUntil:
     visible:
       id: active-boarding-stop-1:2994

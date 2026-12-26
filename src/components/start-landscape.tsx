@@ -5,10 +5,11 @@ import Svg, { Defs, G, LinearGradient, Path, Rect, Stop } from 'react-native-svg
 import { HILLS_HEIGHT, landscapeColors, SKY_HEIGHT, startLandscape, startStars } from '@/constants/start-landscape';
 import { useAppColors } from '@/hooks/use-app-colors';
 
-/** The sky and the hills of the theme behind the trips. It stays in place while they scroll. */
-export function StartLandscape() {
+/** The sky and the hills of the theme behind the trips. It stays in place while they scroll. `within` is less than the whole window. */
+export function StartLandscape({ within }: { within?: number }) {
   const colors = useAppColors();
-  const width = Math.ceil(useWindowDimensions().width);
+  const window = useWindowDimensions().width;
+  const width = Math.ceil(within ?? window);
   const paint = landscapeColors(colors);
   const { far, middle, near, detail, windows } = startLandscape(colors.theme, width);
   // On the web an id counts for the whole page.

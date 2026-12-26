@@ -32,7 +32,7 @@ export type EstimatedDeparture = TransitDeparture & {
 const LIVE_SLOT_MATCH_MS = 8 * 60_000;
 
 /** Slot rows are keyed `${boardingKey}/${scheduled epoch}`; live rows the merge could not tie to a slot are not. */
-function isSlotKey(row: TransitDeparture) {
+export function isSlotKey(row: Pick<TransitDeparture, "boarding" | "key">) {
   const prefix = `${boardingKey(row.boarding)}/`;
   return row.key.startsWith(prefix) && /^\d+$/.test(row.key.slice(prefix.length));
 }

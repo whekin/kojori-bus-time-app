@@ -4,12 +4,13 @@ import { useEffect, useState } from 'react';
 import { AppState } from 'react-native';
 
 import { findPlace, rememberedPlace, type RiderPlace } from '@/services/rider-place';
+import { wasUsedBefore } from '@/services/used-before';
 
 type Permission = 'unknown' | 'granted' | 'denied';
 type LocationAccessResult = 'granted' | 'denied' | 'blocked' | 'error';
 
-// Versions before 2.0 wrote the rider's last place here. Nothing reads it any more.
-void AsyncStorage.removeItem('@kojori_last_location_v1').catch(() => {});
+// Versions before 2.0 wrote the rider's last place here. Nothing reads it any more, but it tells an old rider.
+void wasUsedBefore.then(() => AsyncStorage.removeItem('@kojori_last_location_v1')).catch(() => {});
 
 function toPermission(status: Location.PermissionStatus): Permission {
   return status === 'granted' ? 'granted' : status === 'denied' ? 'denied' : 'unknown';

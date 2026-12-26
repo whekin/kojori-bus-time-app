@@ -4,6 +4,8 @@ import { Pressable, StyleSheet } from 'react-native';
 import Animated, { interpolateColor, useAnimatedStyle, useSharedValue, withSequence, withTiming } from 'react-native-reanimated';
 
 import { useAppColors } from '@/hooks/use-app-colors';
+import { useIsFollowable } from '@/hooks/use-followable';
+import { markTold, useHintStands } from '@/hooks/use-hints';
 import { useI18n } from '@/hooks/use-i18n';
 import { useReducedMotion } from '@/hooks/use-reduced-motion';
 import { useFollow } from '@/transit/follow-context';
@@ -19,8 +21,15 @@ export function useHasBell() {
 /** Degrees and milliseconds of the short swing it answers with. */
 const SWING = [[15, 80], [-12, 100], [8, 90], [-4, 80], [0, 80]] as const;
 
+const swinging = () => withSequence(...SWING.map(([to, duration]) => withTiming(to, { duration })));
+
 /** Follows a bus, or lets it go. The same bell wherever a bus can be followed: the words of three languages find no room beside it. */
-export function FollowBell({ dep, trip }: { dep: RiderDeparture; trip: Favorite }) {
+export function FollowBell({ dep, trip, offered = false }: {
+  dep: RiderDeparture;
+  trip: Favorite;
+  /** The bell that the hint about following speaks of: it swings when the hint comes up. */
+  offered?: boolean;
+}) {
   const colors = useAppColors();
   const { t } = useI18n();
   const reduceMotion = useReducedMotion();
@@ -41,13 +50,20 @@ export function FollowBell({ dep, trip }: { dep: RiderDeparture; trip: Favorite 
   const swing = useAnimatedStyle(() => ({ transform: [{ rotate: `${angle.get()}deg` }] }));
   const quiet = useAnimatedStyle(() => ({ opacity: 1 - lit.get() }));
   const ringing = useAnimatedStyle(() => ({ opacity: lit.get() }));
-  if (!hasBell(dep)) return null;
-
   function toggle() {
     if (on) return stop();
-    if (!reduceMotion) angle.set(withSequence(...SWING.map(([to, duration]) => withTiming(to, { duration }))));
+    if (!reduceMotion) angle.set(swinging());
     follow(dep.toFollow!, trip);
   }
+  useIsFollowable(offered && !on && hasBell(dep) ? toggle : null);
+  const spokenOf = useHintStands('follow') && offered;
+  useEffect(() => {
+    if (spokenOf && !reduceMotion) angle.set(swinging());
+  }, [angle, reduceMotion, spokenOf]);
+  useEffect(() => {
+    if (on) markTold('follow');
+  }, [on]);
+  if (!hasBell(dep)) return null;
   return (
     <Pressable
       accessibilityRole="switch"

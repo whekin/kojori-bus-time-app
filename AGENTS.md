@@ -2,7 +2,7 @@
 
 ## Project Overview
 
-**Gzaap** (formerly Kojoring Time) — favorite-route TTC transit app, with Kojori–Tbilisi routes 380/316 as its bundled starter collection. Built with Expo Router + React Native, targeting Android primarily. Shows real-time departures, full timetables, live vehicle map, and native home screen widgets.
+**Gzaap** (formerly Kojoring Time) — favorite-route TTC transit app; Kojori–Tbilisi (380/316) is ready on its first screen. Built with Expo Router + React Native, targeting Android primarily. Shows real-time departures, full timetables, live vehicle map, and native home screen widgets.
 
 ## Commands
 
@@ -43,9 +43,9 @@ modules/         # Native Expo modules
 scripts/         # Release, icon gen, data baking
 ```
 
-Shell, theme and widget details: [docs/agents/architecture.md](docs/agents/architecture.md).
+Shell, theme, widgets: [docs/agents/architecture.md](docs/agents/architecture.md).
 
-Gzaap 2.0 redesign (decisions, steps): [docs/gzaap-2-plan.md](docs/gzaap-2-plan.md). Illustrated map (bake, tiles, rules): [docs/agents/scene.md](docs/agents/scene.md).
+Gzaap 2.0 redesign: [docs/gzaap-2-plan.md](docs/gzaap-2-plan.md). Illustrated map: [docs/agents/scene.md](docs/agents/scene.md). First launch, hints: [docs/onboarding.md](docs/onboarding.md).
 
 ## TTC API
 

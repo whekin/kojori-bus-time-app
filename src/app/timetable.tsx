@@ -403,7 +403,7 @@ export default function TimetableScreen({
 }) {
   const colors = useAppColors();
   const styles = useTimetableStyles();
-  const { t, formatDuration, formatRelativeDuration } =
+  const { t, formatDuration, formatRelativeDuration, localizedStopName } =
     useI18n();
   const copy = useTransitCopy();
   const insets = useSafeAreaInsets();
@@ -429,7 +429,7 @@ export default function TimetableScreen({
 
   const stops = (trip ? tripStops(trip) : []).map((stop) => ({
     ...stop,
-    label: stopNames[stop.id] ?? stop.label,
+    label: stopNames[stop.id] ?? localizedStopName(stop),
   }));
   const stopId = trip ? tripStopId(trip) : "";
   const closest = useClosestTripStop(stops, stopId, isActive && Boolean(trip));
@@ -473,7 +473,9 @@ export default function TimetableScreen({
 
   const today = transitDate(now);
   const tomorrow = shiftTransitDate(today, 1);
-  const coming = new Set(live.rows.map((row) => row.key));
+  // Buses leaves out what a live bus most likely serves; here every minute of the timetable stays.
+  const expected = [...live.rows, ...live.doubled];
+  const coming = new Set(expected.map((row) => row.key));
   // A late bus is not past, and one that has already driven by is, whatever the timetable says.
   const isPast = (row: TimetableRow) =>
     !coming.has(row.key) && row.epochMs < now + (coming.size ? EARLIEST_MS : -MINUTE_MS);
@@ -519,7 +521,7 @@ export default function TimetableScreen({
   const visibleHours = showEarlier ? hours : hours.filter((hour) => !earlierHours.includes(hour));
   // A bus the Buses tab still counts on, with the same times as there, when there is more to say than the grid does.
   const ahead = new Map(
-    (date === today ? live.rows : [])
+    (date === today ? expected : [])
       .map((row) => riderDeparture(row, now))
       .filter((bus) => bus.live || canCompare(bus.sources) || hasBell(bus))
       .map((bus) => [bus.key, bus]),

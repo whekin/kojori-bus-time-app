@@ -1,5 +1,10 @@
+/**
+ * The list of lines (assets/ttc-routes.json) and, with every stop and the order of stops on each line,
+ * assets/ttc-network.json. Run: bun scripts/bake-ttc-catalog.ts
+ */
 import { resolve } from "node:path";
 import { TTC_BASE, TTC_API_KEY } from "../src/services/ttc-endpoint";
+import { bakeNetwork } from "./bake-ttc-network";
 
 const response = await fetch(`${TTC_BASE}/v3/routes?locale=en`, {
   headers: { "x-api-key": process.env.TTC_API_KEY ?? TTC_API_KEY },
@@ -18,10 +23,11 @@ if (
   );
 }
 const output =
-  process.argv[2] ?? resolve(import.meta.dir, "../assets/ttc-routes.json");
+  process.argv.slice(2).find((arg) => !arg.startsWith("--")) ?? resolve(import.meta.dir, "../assets/ttc-routes.json");
 await Bun.write(
   output,
   JSON.stringify({ version: 1, updatedAt: new Date().toISOString(), routes }) +
     "\n",
 );
 console.log(`Saved ${routes.length} TTC routes to ${output}`);
+await bakeNetwork(routes);

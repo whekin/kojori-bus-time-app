@@ -5,6 +5,8 @@
  *
  * With --keep-if-unavailable an unreachable TTC leaves the file as it is and is not an error:
  * scripts/check-baked-freshness.ts then says whether the old timetable may still ship.
+ *
+ * Once a week it also brings the lines and stops of the whole city up to date (bake-ttc-network.ts).
  */
 
 const BASE = 'https://transit.ttc.com.ge/pis-gateway/api';
@@ -125,3 +127,14 @@ export const BAKED_STOPS = ${JSON.stringify(stops, null, 2)} as const;
 const outPath = new URL('../assets/ttc-baked.ts', import.meta.url).pathname;
 await Bun.write(outPath, output);
 console.log(`\nWritten to ${outPath}`);
+
+const { networkIsOld } = await import('./bake-ttc-network');
+if (await networkIsOld()) {
+  console.log('\nBaking the lines and stops of the whole city…');
+  // The app goes on with the lines and stops it has: they change a few times a year.
+  await import('./bake-ttc-catalog').catch((error: unknown) => {
+    const reason = error instanceof Error ? error.message : String(error);
+    if (!process.argv.includes('--keep-if-unavailable')) throw error;
+    console.warn(`Keeping the lines and stops baked before: ${reason}`);
+  });
+}

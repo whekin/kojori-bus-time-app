@@ -2,7 +2,7 @@ import MaterialCommunityIcons from '@expo/vector-icons/MaterialCommunityIcons';
 import { useQueries } from '@tanstack/react-query';
 import * as Location from 'expo-location';
 import React, { useEffect, useEffectEvent, useMemo, useRef, useState } from 'react';
-import { Linking, Platform, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
+import { Linking, Platform, Pressable, ScrollView, StyleSheet, Text, useWindowDimensions, View } from 'react-native';
 import Animated, {
   cancelAnimation,
   Easing,
@@ -17,9 +17,13 @@ import Animated, {
 } from 'react-native-reanimated';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
+import { AlsoGoes } from '@/components/also-goes';
+import { MapSlot, offerHeight, useMapSlot } from '@/components/map-slot';
 import { kojoriTripDirection, mapTripAccent } from '@/components/map-trip';
+import { AnyStopHint } from '@/components/any-stop-hint';
 import { RoundButton } from '@/components/round-button';
 import { StreetMap } from '@/components/street-map';
+import { hintHeight } from '@/components/hint-bubble';
 import { HEADER_HEIGHT, TripHeader } from '@/components/trip-header';
 import type { TripMapHandle, TripMapStop, TripMapVehicle, TripRoute } from '@/components/trip-map';
 import { TtcStatusButton } from '@/components/ttc-status-button';
@@ -30,6 +34,7 @@ import { useAppColors, useResolvedAppThemeMode } from '@/hooks/use-app-colors';
 import { useBackStep } from '@/hooks/use-back-step';
 import { findPlace, type RiderPlace } from '@/services/rider-place';
 import { getClosestStopCandidate } from '@/hooks/use-closest-stop';
+import { markTold } from '@/hooks/use-hints';
 import { useI18n } from '@/hooks/use-i18n';
 import { capitalize } from '@/i18n/capitalize';
 import { useOnScreen } from '@/hooks/use-on-screen';
@@ -157,6 +162,8 @@ function MountedMap({ trip, isActive, suspended = false, cover }: TripMapPanePro
   const [timedOut, setTimedOut] = useState(false);
   const [openVehicleKey, setOpenVehicleKey] = useState<string | null>(null);
   const [strayed, setStrayed] = useState(false);
+  /** The rider has moved the map by hand. */
+  const [explored, setExplored] = useState(false);
   const [demoNow, setDemoNow] = useState(() => Date.now());
   const gone = suspended && mapKind === 'street';
   const mapReady = readyMap === mapKind && !gone;
@@ -299,6 +306,7 @@ function MountedMap({ trip, isActive, suspended = false, cover }: TripMapPanePro
   }, [isActive, hasUserLocation]);
 
   const [locating, setLocating] = useState(false);
+  const [slotHeight, setSlotHeight] = useState(0);
   const [message, setMessage] = useState<{ text: string; opensSettings?: boolean; advice?: boolean } | null>(null);
   useEffect(() => {
     // The way to system settings stays until it is answered.
@@ -357,6 +365,7 @@ function MountedMap({ trip, isActive, suspended = false, cover }: TripMapPanePro
   }
 
   function pressStop(stop: StopInfo) {
+    markTold('stop');
     setOpenVehicleKey(null);
     look(stop);
     // Beside another tab the list of buses is not there to answer.
@@ -378,6 +387,10 @@ function MountedMap({ trip, isActive, suspended = false, cover }: TripMapPanePro
       : { top: spare + headerBottom, bottom: covered };
   }
   const focus = (spare + headerBottom + (screen.height - covered - headerBottom) * BELOW_MIDDLE) / height;
+  const { fontScale } = useWindowDimensions();
+  const roomBelow = screen.height - covered - insets.top - HEADER_HEIGHT - 10;
+  const roomy = (cover?.lowered ? roomBelow + covered - cover.least : roomBelow) >= offerHeight(fontScale);
+  const slot = useMapSlot(isActive && !cover?.raised, roomy);
   const edge = cover?.edge;
   const slide = useAnimatedStyle(() => (edge && scene
     ? { transform: [{ translateY: Math.min((edge.get() - (screen.height - covered)) / 2, spare) }] }
@@ -439,21 +452,26 @@ function MountedMap({ trip, isActive, suspended = false, cover }: TripMapPanePro
             setReadyMap(mapKind);
             setTimedOut(false);
           }}
-          onExplore={() => setStrayed(true)}
+          onExplore={() => {
+            setStrayed(true);
+            setExplored(true);
+          }}
           onPressStop={pressStop}
           onPressVehicle={pressVehicle}
           onPressMap={() => setOpenVehicleKey(null)}
         />
+        <AnyStopHint wanted={isActive && !looking && (explored || cover?.lowered === true)} spot={() => mapRef.current?.signSpot?.() ?? null} />
       </Animated.View>
 
-      <Animated.View pointerEvents="box-none" style={[styles.overSheet, overSheet]}>
+      {/* In large type a message can reach up to the tags, and is only there for a moment. */}
+      <Animated.View pointerEvents="box-none" style={[styles.overSheet, slot && styles.inFront, overSheet]}>
         {scene ? (
           <Pressable
             accessibilityRole="link"
             accessibilityLabel="© OpenStreetMap"
             hitSlop={8}
             onPress={() => void Linking.openURL('https://www.openstreetmap.org/copyright')}
-            style={styles.credit}>
+            style={[styles.credit, slot && screen.width <= MEDIUM_COLUMN_WIDTH && { bottom: slotHeight + 18 }]}>
             <Text style={styles.creditText} maxFontSizeMultiplier={1.2}>© OpenStreetMap</Text>
           </Pressable>
         ) : null}
@@ -470,7 +488,9 @@ function MountedMap({ trip, isActive, suspended = false, cover }: TripMapPanePro
             </Pressable>
           </Animated.View>
         ) : null}
-        <View style={styles.controls} pointerEvents="box-none">
+        {slot ? <View style={styles.slot} pointerEvents="box-none"><MapSlot slot={slot} trip={trip} roomy={roomy} onHeight={setSlotHeight} /></View> : null}
+        {/* On a phone the message takes their place. */}
+        {slot && screen.width <= MEDIUM_COLUMN_WIDTH ? null : <View style={styles.controls} pointerEvents="box-none">
           <RefreshButton />
           <View style={styles.controlRow} pointerEvents="box-none">
             {looking || strayed ? <RoundButton icon="map-marker-radius" label={t('sceneMyStop')} onPress={lookBack} /> : null}
@@ -487,7 +507,7 @@ function MountedMap({ trip, isActive, suspended = false, cover }: TripMapPanePro
               <RoundButton icon="chevron-right" label={t('sceneNextStop')} onPress={() => next && look(next)} disabled={!next} joined />
             </View>
           </View>
-        </View>
+        </View>}
       </Animated.View>
 
       {timedOut && !mapReady ? (
@@ -497,11 +517,12 @@ function MountedMap({ trip, isActive, suspended = false, cover }: TripMapPanePro
         </View>
       ) : null}
 
-      <TripHeader sky={scene ? sky : colors.bg} ink={colors.text} top={insets.top} actions={<TtcStatusButton large />}>
+      <TripHeader sky={scene ? sky : colors.bg} ink={colors.text} top={insets.top} actions={<TtcStatusButton large />} hints={!cover?.raised && roomBelow >= hintHeight(fontScale)}>
         <Animated.View style={[styles.tags, tagsFade]} pointerEvents="box-none">
           {routes.length > TAGS_IN_VIEW
             ? <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={styles.tagRow}>{tags}</ScrollView>
             : tags}
+          <AlsoGoes trip={trip} />
         </Animated.View>
       </TripHeader>
     </View>
@@ -542,11 +563,13 @@ const getStyles = createThemedStyles((C: AppColors) => {
     // Stands on the bottom of the screen and is lifted to the edge of the sheet. As tall as what it holds:
     // TalkBack finds nothing in a box without a height.
     overSheet: { position: 'absolute', left: 0, right: 0, bottom: 0, height: 200 },
+    inFront: { zIndex: 1 },
     credit: {
       position: 'absolute', left: 12, bottom: 10,
       paddingHorizontal: 7, paddingVertical: 2, borderRadius: 8, backgroundColor: alpha(C.surface, 'B8'),
     },
     creditText: { color: C.textDim, fontSize: 10, lineHeight: 14, fontWeight: '600' },
+    slot: { position: 'absolute', left: 12, right: 12, bottom: 10, maxWidth: 440 },
     controls: { position: 'absolute', right: 14, bottom: 12, alignItems: 'flex-end', gap: 10 },
     controlRow: { flexDirection: 'row', gap: 10 },
     steps: { flexDirection: 'row', alignItems: 'center', borderRadius: 23, overflow: 'hidden', backgroundColor: C.surface, ...raised },

@@ -2,8 +2,8 @@
 import { describe, expect, it } from "bun:test";
 
 import type { Settings } from "@/hooks/use-settings";
-import { migrateLegacyFavorites, readStoredFavorites } from "./legacy";
-import { activeBoardings, tripStopId } from "./model";
+import { migrateLegacyFavorites, readStoredFavorites, readyKojoriTrips } from "./legacy";
+import { activeBoardings, reverseTrip, tripStopId } from "./model";
 
 const september = (overrides: Partial<Settings>) =>
   ({
@@ -46,13 +46,17 @@ describe("migrateLegacyFavorites", () => {
 });
 
 describe("readStoredFavorites", () => {
-  it("migrates only when nothing is stored", () => {
-    expect(readStoredFavorites(null)).toEqual({ kind: "migrate" });
+  const old = { usedBefore: true };
+
+  it("migrates only when nothing is stored and the app was used", () => {
+    expect(readStoredFavorites(null, old)).toEqual({ kind: "migrate" });
+    expect(readStoredFavorites(null, { usedBefore: false })).toEqual({ kind: "new" });
   });
 
   it("reads saved favorites", () => {
     const stored = readStoredFavorites(
       JSON.stringify({ version: 2, favorites: [], selectedId: null }),
+      old,
     );
     expect(stored).toEqual({
       kind: "saved",
@@ -62,27 +66,46 @@ describe("readStoredFavorites", () => {
   });
 
   it("keeps the raw value when some stored trips cannot be read", () => {
-    const raw = JSON.stringify({ version: 2, favorites: [{ id: "broken" }], selectedId: null });
-    const stored = readStoredFavorites(raw);
-    expect(stored.kind).toBe("saved");
+    const { favorites } = migrateLegacyFavorites(september({}));
+    const raw = JSON.stringify({ version: 2, favorites: [{ id: "broken" }, favorites[0]], selectedId: null });
+    const stored = readStoredFavorites(raw, old);
+    expect(stored.kind === "saved" && stored.state.favorites.map(({ id }) => id)).toEqual(["legacy:toKojori"]);
     expect(stored.kind === "saved" && stored.backup).toBe(raw);
   });
 
+  it("does not take trips it cannot read for having none", () => {
+    const raw = JSON.stringify({ version: 2, favorites: [{ id: "broken" }], selectedId: null });
+    expect(readStoredFavorites(raw, old)).toEqual({ kind: "unreadable", backup: raw });
+  });
+
   it("keeps a broken value as a backup instead of migrating over it", () => {
-    expect(readStoredFavorites("{not json")).toEqual({
-      kind: "unreadable",
-      backup: "{not json",
-    });
-    expect(readStoredFavorites('{"version":9}')).toEqual({
-      kind: "unreadable",
-      backup: '{"version":9}',
-    });
+    for (const raw of ["{not json", '{"version":9}']) {
+      // Whatever the other keys say: there is a value, so somebody was here.
+      for (const usedBefore of [true, false]) {
+        expect(readStoredFavorites(raw, { usedBefore })).toEqual({ kind: "unreadable", backup: raw });
+      }
+    }
   });
 
   it("treats a failed read as unreadable, not as absent", () => {
-    expect(readStoredFavorites(null, true)).toEqual({
+    expect(readStoredFavorites(null, { usedBefore: false, readFailed: true })).toEqual({
       kind: "unreadable",
       backup: null,
     });
+  });
+});
+
+describe("the ready Kojori trips", () => {
+  it("are the ones an update from Kojoring Time makes, with the ids widgets link to", () => {
+    const { toKojori, toTbilisi } = readyKojoriTrips();
+    expect([toKojori.id, toTbilisi.id]).toEqual(["legacy:toKojori", "legacy:toTbilisi"]);
+    expect([tripStopId(toKojori), tripStopId(toTbilisi)]).toEqual(["1:2994", "1:3078"]);
+    expect(reverseTrip(toKojori, [toKojori, toTbilisi])).toBe(toTbilisi);
+  });
+
+  it("board at the stop that was picked", () => {
+    const { toKojori, toTbilisi } = readyKojoriTrips("toTbilisi", "1:4181");
+    expect(tripStopId(toTbilisi)).toBe("1:4181");
+    expect(tripStopId(toKojori)).toBe("1:2994");
   });
 });
