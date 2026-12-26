@@ -10,7 +10,7 @@
     "android:clean": "cd android && ./gradlew clean",
     "android:bundle": "NODE_ENV=production sh -c 'cd android && ./gradlew bundleRelease'",
     "android:apk": "NODE_ENV=development sh -c 'cd android && ./gradlew assembleDebug'",
-    "android:apk:release": "NODE_ENV=production sh -c 'cd android && ./gradlew assembleRelease'",
+    "android:apk:release": "NODE_ENV=production sh -c 'cd android && ./gradlew assembleRelease -PreactNativeArchitectures=armeabi-v7a,arm64-v8a'",
     "ios": "NODE_ENV=development expo run:ios",
     "web": "bun scripts/copy-maplibre-worker.ts && NODE_ENV=development expo start --web",
     "web:build": "bun scripts/copy-maplibre-worker.ts && NODE_ENV=production GZAAP_WEB_BASE_URL=/app expo export -p web && GZAAP_WEB_BASE_URL=/app bun scripts/build-pwa.ts && bun scripts/build-site.ts",
