@@ -12,7 +12,7 @@ describe('enabledExperimentFlags', () => {
       enabledExperimentFlags({
         EXPO_PUBLIC_GZAAP_TYPICAL: 'false',
         EXPO_PUBLIC_GZAAP_OBSERVATIONS: '',
-        EXPO_PUBLIC_GZAAP_PASSED_EARLY: '0',
+        EXPO_PUBLIC_GZAAP_ETA_PREVIEW: '0',
         EXPO_PUBLIC_GZAAP_ARRIVALS: 'ttc',
         EXPO_PUBLIC_GZAAP_API_URL: 'https://example.invalid',
       }),
@@ -35,9 +35,9 @@ describe('parseEnvFile', () => {
 describe('checkExperimentFlags', () => {
   it('finds flags in .env files and honours the override', () => {
     const root = mkdtempSync(join(tmpdir(), 'gzaap-flags-'));
-    writeFileSync(join(root, '.env.local'), 'OTHER_KEY=x\nEXPO_PUBLIC_GZAAP_PASSED_EARLY=true\n');
+    writeFileSync(join(root, '.env.local'), 'OTHER_KEY=x\nEXPO_PUBLIC_GZAAP_ETA_PREVIEW=true\n');
     expect(checkExperimentFlags(root, {})).toEqual({
-      enabled: ['EXPO_PUBLIC_GZAAP_PASSED_EARLY (.env.local)'],
+      enabled: ['EXPO_PUBLIC_GZAAP_ETA_PREVIEW (.env.local)'],
       overridden: false,
     });
     expect(checkExperimentFlags(root, { GZAAP_ALLOW_EXPERIMENTS: '1' }).overridden).toBe(true);

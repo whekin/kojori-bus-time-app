@@ -5,36 +5,35 @@ import { alpha } from '@/constants/theme';
 import { useAppColors } from '@/hooks/use-app-colors';
 import { useI18n } from '@/hooks/use-i18n';
 import { transitTime } from '@/transit/model';
-import { minutesEarly, type PassedEarlyCard } from '@/transit/passed-early';
+import type { PassedEarly } from '@/transit/passed-early';
 
-/** A timetable slot whose bus is already gone. Shown at the top of the next bus card. */
-export function PassedEarlyNotice({ card }: { card: PassedEarlyCard }) {
+/**
+ * A departure whose bus is already gone, at the top of the next bus card. One
+ * that left earlier than the app said stands out; one that came when it usually
+ * does, only before the timetable, is told quietly.
+ */
+export function PassedEarlyNotice({ card }: { card: PassedEarly }) {
   const colors = useAppColors();
   const { t } = useI18n();
   const from = transitTime(card.passedFrom);
   const to = transitTime(card.passedTo);
-  const scheduled = transitTime(card.scheduledAt);
-  const route = card.boarding.route.shortName;
-  const early = minutesEarly(card);
-  const detail = [t('passedEarlyInterval', { from, to }), early >= 1 ? t('homeEarly', { minutes: early }) : null];
+  const { unexpected, minutesEarly: minutes } = card;
+  const title = t('homePassedTitle', { route: card.boarding.route.shortName, time: transitTime(card.scheduledAt) });
+  const detail = [
+    from === to ? t('passedEarlyAround', { time: to }) : t('passedEarlyInterval', { from, to }),
+    t(unexpected ? 'homeEarly' : 'passedEarlyAsUsual', { minutes }),
+  ].join(', ');
   return (
     <View
       testID="passed-early-card"
       accessible
       accessibilityRole="alert"
-      accessibilityLabel={t('passedEarlyA11y', { route, from, to, scheduled })}
-      style={[styles.notice, { backgroundColor: alpha(colors.warning, '1A') }]}>
-      <MaterialCommunityIcons name="bus-clock" size={22} color={colors.warning} />
+      accessibilityLabel={`${title}. ${detail}`}
+      style={[styles.notice, { backgroundColor: unexpected ? alpha(colors.warning, '1A') : colors.surfaceHigh }]}>
+      <MaterialCommunityIcons name="bus-clock" size={22} color={unexpected ? colors.warning : colors.textDim} />
       <View style={styles.copy}>
-        <Text style={[styles.title, { color: colors.text }]} numberOfLines={2}>
-          {t('homePassedTitle', { route, time: scheduled })}
-        </Text>
-        <Text style={[styles.detail, { color: colors.textDim }]}>{detail.filter(Boolean).join(', ')}</Text>
-        {card.timetableSource === 'weekly' ? (
-          <Text style={[styles.detail, { color: colors.textDim }]}>
-            {t('passedEarlyWeeklySchedule', { time: scheduled })}
-          </Text>
-        ) : null}
+        <Text style={[styles.title, { color: colors.text }]} numberOfLines={2}>{title}</Text>
+        <Text style={[styles.detail, { color: colors.textDim }]}>{detail}</Text>
       </View>
     </View>
   );

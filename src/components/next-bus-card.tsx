@@ -14,7 +14,7 @@ import { useCountdown } from '@/hooks/use-countdown';
 import { useI18n } from '@/hooks/use-i18n';
 import { capitalize } from '@/i18n/capitalize';
 import { KOJORI_TIMETABLE_START, tripStopId, type ApproachingVehicle, type Favorite } from '@/transit/model';
-import type { PassedEarlyCard } from '@/transit/passed-early';
+import type { PassedEarly } from '@/transit/passed-early';
 import { canCompare, clockLabel, isApproximate, nextBusStatus, waitUntil, type RiderDeparture } from '@/transit/rider-departure';
 import { RetryButton } from '@/components/retry-button';
 import { RouteTag } from '@/transit/ui';
@@ -35,7 +35,8 @@ export type NextBusCardProps = {
   news: string | null;
   /** Vehicles heading to this departure's stop, closest first. */
   approach: readonly ApproachingVehicle[];
-  passed: readonly PassedEarlyCard[];
+  /** Departures whose buses left before the timetable said. */
+  passed: readonly PassedEarly[];
   /** Set when the departure's route starts at the boarding stop. */
   start: { waitingVehicleId: string | null } | null;
   /** The trip should have left its first stop, yet TTC neither times nor places the bus. */
@@ -63,7 +64,7 @@ export function NextBusCard({ dep, trip, isLoading, news, approach, passed, star
   const stacked = useWindowDimensions().fontScale > 1.1;
 
   // The slot the timetable promised is gone; say so before anything else.
-  const gone = passed.map(card => <PassedEarlyNotice key={card.id} card={card} />);
+  const gone = passed.map(card => <PassedEarlyNotice key={card.key} card={card} />);
   if (!dep) {
     return (
       <View style={styles.card} onLayout={({ nativeEvent }) => onAnswer?.(nativeEvent.layout.height)}>

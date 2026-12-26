@@ -67,7 +67,7 @@ export function useDepartureBoard(trip: Favorite | null, isActive: boolean, now:
     nextDay,
     nextDayLabel: opensNextDay || !firstCarryOver ? t('homeUpcoming') : capitalize(serviceDay(firstCarryOver.epochMs)),
     overdue: data.overdue,
-    passed: data.passedEarlyCards,
+    passed: data.passedEarly,
     stopsChanged: data.missingStops.length > 0,
     loading,
     /** Nobody knows when the next bus comes, which is not the same as there being none. */

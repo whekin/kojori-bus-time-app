@@ -41,6 +41,7 @@ import { cardKey, knownTurn, readTurn, rememberTurn, TURNED_BY_HAND_MS } from '@
 import { boardsNear, nearCard, startGroups, tripTowards } from '@/transit/start-hints';
 import { useTripUi } from '@/transit/trip-ui';
 import { riderCountdown, riderPhase, type EstimatedDeparture } from '@/transit/our-times';
+import type { PassedEarly } from '@/transit/passed-early';
 import { RouteTag, tripAccent, useFavoriteTitle } from '@/transit/ui';
 import { tripInScene } from '@/scene/scene-trip';
 import { TripThumbnail } from '@/scene/trip-thumbnail';
@@ -159,6 +160,7 @@ function CardSchedule({
   departures,
   without,
   overdue,
+  gone,
   stopName,
   trip,
 }: {
@@ -167,6 +169,8 @@ function CardSchedule({
   without: 'loading' | 'unknown' | 'none';
   /** The most recent bus that may still come; it takes the second line. */
   overdue: { route: TransitRoute; time: string } | null;
+  /** A bus that left before its time; told before the next one, in place of the one after it. */
+  gone: string | null;
   stopName: string;
   trip: Favorite;
 }) {
@@ -185,11 +189,17 @@ function CardSchedule({
       {t('homeOverdueTitle', { route: overdue.route.shortName, time: overdue.time })}
     </Text>
   ) : null;
+  const goneLine = gone ? (
+    <Text testID="start-passed-early" style={[styles.laterText, { color: colors.warning }]} numberOfLines={2}>
+      {gone}
+    </Text>
+  ) : null;
 
   if (departures.length === 0) {
     return (
       <View style={styles.cardSchedule}>
         {from}
+        {goneLine}
         {overdueLine}
         {without === 'loading' ? <ActivityIndicator color={colors.textDim} style={styles.scheduleWaiting} /> : (
           <Text style={styles.scheduleEmpty} numberOfLines={2}>
@@ -201,11 +211,12 @@ function CardSchedule({
   }
 
   const [primary, ...later] = departures;
-  const next = overdue ? null : later[0];
+  const next = overdue || gone ? null : later[0];
 
   return (
     <View style={styles.cardSchedule}>
       {from}
+      {goneLine}
       <View style={styles.primaryDeparture}>
         <RouteTag route={primary.route} trip={trip} />
         <Text style={styles.primaryTime} numberOfLines={1} maxFontSizeMultiplier={1.3}>
@@ -289,6 +300,10 @@ function TripCard({
   const overdue = lastOverdue
     ? { route: lastOverdue.boarding.route, time: transitTime(lastOverdue.scheduledEpochMs) }
     : null;
+  // Most buses come before TTC's timetable, as they usually do; only Buses tells of those.
+  const lastGone = data.passedEarly.filter(card => card.unexpected)
+    .reduce<PassedEarly | null>((last, card) => !last || card.scheduledAt > last.scheduledAt ? card : last, null);
+  const gone = lastGone && t('homePassedTitle', { route: lastGone.boarding.route.shortName, time: transitTime(lastGone.scheduledAt) });
   const stop = tripStops(trip).find(s => s.id === tripStopId(trip));
   const stopName = stop ? stopNames[stop.id] ?? localizedStopName(stop) : '';
   const title = tripTitle(trip);
@@ -323,12 +338,13 @@ function TripCard({
 
   const place = subtitle ? `${title}, ${subtitle}` : title;
   const visible = list ? departures.slice(0, 1) : departures;
-  const label = visible.length
+  const goTo = visible.length
     ? t('startGoToWithDepartures', {
       place, stop: stopName,
       departures: visible.map(dep => `${dep.route.shortName} ${dep.time}`).join(', '),
     })
     : t('startGoTo', { place });
+  const label = gone ? `${goTo}. ${gone}` : goTo;
   // Separate tap targets keep the way back out of the trip button on the web.
   const pick = (
     <Pressable
@@ -400,8 +416,9 @@ function TripCard({
             </Pressable>
           ) : null}
         </View>
-        {overdue || (!primary && without !== 'loading') ? (
+        {gone || overdue || (!primary && without !== 'loading') ? (
           <View pointerEvents="none" style={styles.rowNotices}>
+            {gone ? <Text testID="start-passed-early" style={[styles.rowNotice, { color: colors.warning }]}>{gone}</Text> : null}
             {overdue ? <Text style={[styles.rowNotice, { color: colors.warning }]}>
               {t('homeOverdueTitle', { route: overdue.route.shortName, time: overdue.time })}
             </Text> : null}
@@ -449,7 +466,7 @@ function TripCard({
           accessibilityElementsHidden
           importantForAccessibility="no-hide-descendants"
           style={flipStyle}>
-          <CardSchedule departures={departures} without={without} overdue={overdue} stopName={stopName} trip={trip} />
+          <CardSchedule departures={departures} without={without} overdue={overdue} gone={gone} stopName={stopName} trip={trip} />
         </Animated.View>
       </View>
       {other ? (

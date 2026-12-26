@@ -12,6 +12,7 @@ import { useI18n } from '@/hooks/use-i18n';
 import { useSettings } from '@/hooks/use-settings';
 import { boardingKey, type Boarding, type Favorite } from '@/transit/model';
 import type { EstimatedDeparture } from '@/transit/our-times';
+import type { PassedEarly } from '@/transit/passed-early';
 import { riderDeparture } from '@/transit/rider-departure';
 
 const MIN = 60_000;
@@ -45,6 +46,10 @@ function scenes(now: number): Scene[] {
   const ours = (from: number, to: number): Partial<EstimatedDeparture> => ({
     basis: 'ours_live', ourLive: { from: now + from * MIN, to: now + to * MIN, freshAt: now - 12_000, vehicleId: 'v' }, window: { from: now + from * MIN + 5000, to: now + to * MIN },
   });
+  const gone = (at: Boarding, unexpected: boolean): PassedEarly => ({
+    key: 'p', boarding: at, vehicleId: 'v', scheduledAt: now + 3 * MIN, passedFrom: now - 5 * MIN, passedTo: now - 4 * MIN,
+    minutesEarly: 8, unexpected, hideAt: now + 8 * MIN,
+  });
   return [
     { name: 'live, two stops away, late', trip: van, next: bus(now, B531, -21, 3), card: away(2), later: [bus(now, B531, 17, 11), bus(now, B531, 32), bus(now, B531, 76)] },
     { name: 'live, your stop is next', trip: both, next: bus(now, B316, 1, 1), card: away(0), later: [bus(now, B380, 18, 14), bus(now, B316, 25), bus(now, B380, 41)] },
@@ -56,7 +61,8 @@ function scenes(now: number): Scene[] {
     { name: 'our forecast, either slot', trip: both, next: bus(now, B380, 10, 13, { ...ours(12, 13), altScheduledEpochMs: now + 22 * MIN }), card: away(3) },
     { name: 'live, not in the timetable', trip: both, next: bus(now, B380, 8, 8, { unscheduled: true }), card: away(4) },
     { name: 'timetable only', trip: both, next: bus(now, B316, 12), overdue: [bus(now, B380, -4)], later: [bus(now, B380, 28), bus(now, B316, 43)] },
-    { name: 'the bus before passed early', trip: both, next: bus(now, B380, 18), card: { passed: [{ id: 'p', boarding: B380, scheduledAt: now + 3 * MIN, passedFrom: now - 5 * MIN, passedTo: now - 4 * MIN, hideAt: now + 3 * MIN, timetableSource: 'confirmed_dates' }] } },
+    { name: 'the bus before left early', trip: both, next: bus(now, B380, 18), card: { passed: [gone(B380, true)] } },
+    { name: 'the bus before came as usual', trip: both, next: bus(now, B380, 18), card: { passed: [gone(B380, false)] } },
     { name: 'timetable, should be running', trip: van, next: bus(now, B531, 6), card: { unseen: true } },
     { name: 'first stop', trip: both, next: bus(now, B380, 26), card: { start: { waitingVehicleId: null } } },
     { name: 'first stop, bus is there', trip: both, next: bus(now, B380, 7), card: { start: { waitingVehicleId: 'v' } } },

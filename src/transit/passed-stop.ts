@@ -13,7 +13,7 @@ import { typicalSlotFor, type TypicalModel } from "./typical";
 
 const MINUTE_MS = 60_000;
 /** Further down the line nobody can say any more when a bus was at the stop. */
-const MAX_DRIVEN_MIN = 30;
+export const MAX_DRIVEN_MIN = 30;
 /** TTC names the next stop while the bus may still stand with its doors open. */
 const AT_STOP_M = 150;
 /** A last live estimate this close to the passage was that very bus. */
@@ -25,16 +25,21 @@ const MAX_LATE_MS = 20 * MINUTE_MS;
 const EARLY_GAP_MS = 20 * MINUTE_MS;
 const LATE_GAP_MS = 15 * MINUTE_MS;
 /** How far around now departures are weighed against each other. */
-const SLOTS_AROUND_MS = 3 * 60 * MINUTE_MS;
+export const SLOTS_AROUND_MS = 3 * 60 * MINUTE_MS;
 
-/** The departures around now with when their buses are expected: at the usual time where it is known. */
-function slotsAround(boarding: Boarding, periods: SchedulePeriod[], now: number, usual?: TypicalModel | null) {
-  return scheduledDepartures(boarding, periods, now - SLOTS_AROUND_MS, now + SLOTS_AROUND_MS)
+/** The departures between two times with when their buses are expected: at the usual time where it is known. */
+export function expectedSlots(boarding: Boarding, periods: SchedulePeriod[], from: number, to: number, usual?: TypicalModel | null) {
+  return scheduledDepartures(boarding, periods, from, to)
     .map(({ key, scheduledEpochMs }) => ({
       key,
+      at: scheduledEpochMs,
       expected: scheduledEpochMs + ((usual && typicalSlotFor(usual, scheduledEpochMs)?.offsetMs) || 0),
     }))
     .sort((a, b) => a.expected - b.expected);
+}
+
+function slotsAround(boarding: Boarding, periods: SchedulePeriod[], now: number, usual?: TypicalModel | null) {
+  return expectedSlots(boarding, periods, now - SLOTS_AROUND_MS, now + SLOTS_AROUND_MS, usual);
 }
 
 /**
@@ -54,48 +59,76 @@ export function passageMatters(
     (expected - (slots[i - 1] ?? -Infinity) >= EARLY_GAP_MS || (slots[i + 1] ?? Infinity) - expected >= LATE_GAP_MS));
 }
 
-/**
- * Keys of the departures whose bus has already driven past the boarding stop,
- * early or late. TTC shows vehicles, not trips: when a bus was at the stop is
- * read back from where it is now, and it takes the departure nearest to that.
- * Hiding a bus that is still to come is worse than keeping one that has gone,
- * so where two departures could be the same bus nothing is said.
- */
-export function passedDepartures(
-  boarding: Boarding,
-  periods: SchedulePeriod[],
-  positions: Pick<VehiclePosition, "vehicleId" | "nextStopId" | "lat" | "lon">[],
-  /** The last live estimate per departure, see SlotMemory. */
-  lastLive: Readonly<Record<string, number>>,
-  now: number,
-  usual?: TypicalModel | null,
-): string[] {
+type Position = Pick<VehiclePosition, "vehicleId" | "nextStopId" | "lat" | "lon">;
+
+/** Today's stops of the boarding's line and which one is the rider's. Null where the line comes by twice or not at all. */
+export function stopOnLine(boarding: Boarding, periods: SchedulePeriod[], now: number) {
   const { period } = periodForDate(periods, transitDate(now));
-  if (!period) return [];
+  if (!period) return null;
   const resolve = (id: string) =>
     requiresVehicleEvidence(boarding) && id === "1:2994" ? "1:3932" : id;
   const mine = resolve(boarding.stop.id);
   const calls = period.stops.flatMap((stop, index) => (resolve(stop.id) === mine ? [index] : []));
   // A line that comes by twice cannot tell a bus that has left from one coming round again.
-  if (calls.length !== 1) return [];
-  const selected = calls[0]!;
+  if (calls.length !== 1) return null;
+  return {
+    stops: period.stops,
+    selected: calls[0]!,
+    /** The stop a bus drives to, or -1. */
+    nextOf: ({ vehicleId, nextStopId }: Position) =>
+      vehicleId ? period.stops.findIndex((stop) => resolve(stop.id) === resolve(nextStopId)) : -1,
+  };
+}
+
+/** Whether a bus driving to stop `next` has the boarding stop behind it, and does not stand there still. */
+export function hasLeftStop({ stop: { lat, lon } }: Boarding, selected: number, next: number, position: Position) {
+  // At the first stop a bus heading for the second may still be waiting to leave.
+  if (next <= selected || (selected === 0 && next < 2)) return false;
+  return !(
+    next === selected + 1 && lat != null && lon != null &&
+    distanceMeters(lat, lon, position.lat, position.lon) <= AT_STOP_M
+  );
+}
+
+/**
+ * Keys of the departures whose bus has already driven past the boarding stop,
+ * early or late. TTC shows vehicles, not trips: when a bus was at the stop is
+ * read back from where it is now, and it takes the departure nearest to that.
+ * Hiding a bus that is still to come is worse than keeping one that has gone,
+ * so where two departures could be the same bus, or another bus on its way
+ * could be this departure's, nothing is said.
+ */
+export function passedDepartures(
+  boarding: Boarding,
+  periods: SchedulePeriod[],
+  positions: Position[],
+  /** The last live estimate per departure, see SlotMemory. */
+  lastLive: Readonly<Record<string, number>>,
+  now: number,
+  usual?: TypicalModel | null,
+): string[] {
+  const line = stopOnLine(boarding, periods, now);
+  if (!line) return [];
+  const { stops, selected } = line;
   const slots = slotsAround(boarding, periods, now, usual)
     .map((slot) => ({ ...slot, live: lastLive[slot.key] ?? null }));
-  const { lat, lon } = boarding.stop;
+
+  // When the buses that have not left yet are at the stop; null where nobody can say. A bus
+  // that waits to start has its own departure ahead of it, so at the first stop none counts.
+  const coming = positions.flatMap((position) => {
+    const next = line.nextOf(position);
+    if (selected === 0 || next < 1 || next > selected + 1 || hasLeftStop(boarding, selected, next, position)) return [];
+    if (next > selected) return [now];
+    const [least, most] = [plannedDrive(stops, next, selected), plannedDrive(stops, next - 1, selected)];
+    return [least == null || most == null ? null : now + ((least + most) / 2) * MINUTE_MS];
+  });
 
   const passed = new Set<string>();
   for (const position of positions) {
-    const next = position.vehicleId
-      ? period.stops.findIndex((stop) => resolve(stop.id) === resolve(position.nextStopId))
-      : -1;
-    // At the first stop a bus heading for the second may still be waiting to leave.
-    if (next <= selected || (selected === 0 && next < 2)) continue;
-    if (
-      next === selected + 1 && lat != null && lon != null &&
-      distanceMeters(lat, lon, position.lat, position.lon) <= AT_STOP_M
-    ) continue;
-    const least = plannedDrive(period.stops, selected, next - 1);
-    const most = plannedDrive(period.stops, selected, next);
+    const next = line.nextOf(position);
+    if (!hasLeftStop(boarding, selected, next, position)) continue;
+    const least = plannedDrive(stops, selected, next - 1);
+    const most = plannedDrive(stops, selected, next);
     if (least == null || most == null || least > MAX_DRIVEN_MIN) continue;
     const at = now - ((least + most) / 2) * MINUTE_MS;
 
@@ -118,7 +151,9 @@ export function passedDepartures(
     const clear = off < 0
       ? before >= EARLY_GAP_MS && -off <= Math.min(MAX_EARLY_MS, before / 3)
       : after >= LATE_GAP_MS && off <= MAX_LATE_MS;
-    if (clear) passed.add(key);
+    // A bus still coming that is nearer to this departure than to the following one may be its bus.
+    const rival = coming.some((comes) => comes == null || comes - expected < expected + after - comes);
+    if (clear && !rival) passed.add(key);
   }
   return [...passed];
 }

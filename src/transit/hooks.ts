@@ -8,7 +8,7 @@ import { useQueries } from "@tanstack/react-query";
 import { useEffect, useState } from "react";
 import { AppState } from "react-native";
 
-import { fetchPassedEarly, passedEarlyEnabled, passedEarlyBoardingEnabled, selectPassedEarly } from "./passed-early";
+import { earlyToShow, passedEarly, rememberEarly, type PassedEarly } from "./passed-early";
 import { arrivalSource, backendRows, fetchBackendDepartures } from "./backend";
 import { useI18n } from "@/hooks/use-i18n";
 import {
@@ -189,16 +189,6 @@ export function useFavoriteDepartures(
       queryFn: ({ signal }: { signal: AbortSignal }) => fetchBackendDepartures(boarding, scheduled, { count: vehicleCount, observedAt: evidenceAt }, signal),
     })),
   });
-  const passed = useQueries({
-    queries: boardings.map(boarding => ({
-      queryKey: ['gzaap', 'passed-early', boardingKey(boarding)],
-      enabled: active && passedEarlyEnabled && passedEarlyBoardingEnabled(boarding) && requiresVehicleEvidence(boarding),
-      retry: false,
-      staleTime: 8000,
-      refetchInterval: active && passedEarlyEnabled && passedEarlyBoardingEnabled(boarding) && requiresVehicleEvidence(boarding) ? 15000 : false as const,
-      queryFn: ({ signal }: { signal: AbortSignal }) => fetchPassedEarly(boarding, signal),
-    })),
-  });
   const etaEnabled=active&&etaPreviewEnabled&&arrivalSource==='ttc'&&boardings.some(etaPreviewBoardingEnabled);
   const eta=useQueries({queries:boardings.map(boarding=>({
     queryKey:['gzaap','eta-preview',boardingKey(boarding)],
@@ -209,13 +199,10 @@ export function useFavoriteDepartures(
   }))});
   const [expiryClock, setExpiryClock] = useState(0);
   const cardNow = displayNow(now, expiryClock);
-  const passedEarlyCards = active && passedEarlyEnabled ? contexts.flatMap(({ boarding, scheduled }, index) =>
-    !passedEarlyBoardingEnabled(boarding) ? [] : selectPassedEarly(passed[index]?.data, passed[index]?.isError ?? false, scheduled, cardNow)) : [];
   // The screen clock ticks every 15 s; a forecast that arrived since then is judged from its arrival, not from the older tick.
   const etaPredictions=etaEnabled?boardings.flatMap((boarding,index)=>etaPreviewBoardingEnabled(boarding)?selectEtaPreview(eta[index]?.data,eta[index]?.isError??false,Math.max(cardNow,eta[index]?.data?.receivedAt??0)):[]):[];
-  const passedExpiry = passedEarlyCards.length ? Math.min(...passedEarlyCards.map(c => c.hideAt), ...passed.map(q => q.data?.validUntil ?? Infinity).filter(deadline => deadline > cardNow)) : 0;
   const etaExpiry=etaPredictions.length?Math.min(...etaPredictions.map(p=>p.hideAt)):0;
-  const nextExpiry=Math.min(...[passedExpiry,etaExpiry].filter(t=>t>cardNow),Infinity);
+  const nextExpiry=etaExpiry>cardNow?etaExpiry:Infinity;
   useEffect(() => {
     if (!active || !Number.isFinite(nextExpiry)) return;
     return watchDeadline(nextExpiry, setExpiryClock);
@@ -237,15 +224,14 @@ export function useFavoriteDepartures(
     return [boardingKey(boarding), model && model.validUntil > now ? model : bakedTypical(boarding)] as const;
   }));
   const [storedMemory, setMemory] = useState<SlotMemory>(emptySlotMemory);
-  const passedKeys = passedEarlyCards.flatMap((card) => card.departureKey ? [card.departureKey] : []);
+  const [storedEarly, setEarly] = useState<readonly PassedEarly[]>([]);
   // The source merges drop a slot once its timetable time passes; it comes back
   // so a usual-time window can keep it on screen until the window closes.
-  // Slots known to be gone (a passed-early card now or remembered from before)
-  // go before live sightings are matched, so a sighting is never spent on a bus
-  // that is already gone.
+  // Slots known to be gone go before live sightings are matched, so a sighting
+  // is never spent on a bus that is already gone.
   // Gone slots are also kept out of the merge itself, so TTC cannot tie a live
   // bus to a slot that is then dropped along with it.
-  const notGone = (row: { key: string }) => storedMemory.passed[row.key] == null && !passedKeys.includes(row.key);
+  const notGone = (row: { key: string }) => storedMemory.passed[row.key] == null;
   // Recent slots go into the merge too, so TTC can tie a bus running more than
   // a few minutes late to its own slot by the timetable time it reports,
   // instead of to the next slot or dropping it as implausible.
@@ -261,30 +247,34 @@ export function useFavoriteDepartures(
   }));
   const matched = withOurTimes(
     // A live row stays even on a gone slot's key: a bus is still coming.
-    withoutPassed(merged.filter((row) => row.live || !passedKeys.includes(row.key)), storedMemory),
+    withoutPassed(merged, storedMemory),
     typicalModels,
     etaPredictions,
   );
   // rememberSlots returns the same object when nothing changed, so the update
   // during render settles after one pass.
-  const memory = rememberSlots(storedMemory, passedKeys, cardNow, matched);
+  const memory = rememberSlots(storedMemory, [], cardNow, matched);
   const estimated = withLastLive(matched, memory, cardNow);
   const settled = settleRows(estimated, memory, cardNow);
   // The bus that has gone is on the map: a departure whose bus TTC shows driving
   // away from the stop is over, neither next nor "not confirmed". Remembered, so
   // a later gap in the feed does not bring it back.
-  const gone = new Set(boardings.flatMap((boarding) => {
+  const seen = boardings.flatMap((boarding) => {
     const query = positionsFor(boarding);
     if (!query?.data || query.isError || now - query.dataUpdatedAt > 90_000) return [];
-    const schedule = scheduleFor(boarding);
-    return [
-      ...passedDepartures(boarding, schedule, query.data, memory.lastLive, cardNow, typicalModels.get(boardingKey(boarding))),
-      ...settled.overdue
-        .filter((row) => boardingKey(row.boarding) === boardingKey(boarding) &&
-          departedFromStart(boarding, schedule, query.data, row.scheduledEpochMs, cardNow))
-        .map((row) => row.key),
-    ];
-  }));
+    return [{ boarding, schedule: scheduleFor(boarding), vehicles: query.data, seenAt: query.dataUpdatedAt }];
+  });
+  const goneEarly = seen.flatMap(({ boarding, schedule, vehicles, seenAt }) =>
+    passedEarly(boarding, schedule, vehicles, seenAt, typicalModels.get(boardingKey(boarding)), memory.lastLive));
+  const early = rememberEarly(storedEarly, goneEarly, cardNow);
+  if (early !== storedEarly) setEarly(early);
+  const gone = new Set([...early.map((card) => card.key), ...seen.flatMap(({ boarding, schedule, vehicles }) => [
+    ...passedDepartures(boarding, schedule, vehicles, memory.lastLive, cardNow, typicalModels.get(boardingKey(boarding))),
+    ...settled.overdue
+      .filter((row) => boardingKey(row.boarding) === boardingKey(boarding) &&
+        departedFromStart(boarding, schedule, vehicles, row.scheduledEpochMs, cardNow))
+      .map((row) => row.key),
+  ])]);
   // A bus TTC still times is still coming.
   const departedKeys = [...settled.catchable, ...settled.overdue]
     .filter((row) => !row.live && gone.has(row.key))
@@ -332,7 +322,7 @@ export function useFavoriteDepartures(
     approaches,
     starts,
     tripStarts,
-    passedEarlyCards,
+    passedEarly: earlyToShow(early, boardings.map((boarding) => ({ boarding, schedule: scheduleFor(boarding) })), [...rows, ...overdue]),
     missingStops,
     loading: schedules.some((query) => query.isLoading),
     refreshing: [...schedules, ...sourceQueries].some((query) => query.isFetching),
@@ -345,7 +335,7 @@ export function useFavoriteDepartures(
       : 0,
     refresh: () =>
       Promise.all(
-        [...schedules, ...sourceQueries, ...positions.filter((_, i) => wantsPositions[i]), ...typical.filter((_, i) => typicalBoardingEnabled(boardings[i])), ...(etaEnabled?eta.filter((_,i)=>etaPreviewBoardingEnabled(boardings[i])):[]), ...(passedEarlyEnabled ? passed.filter((_, i) => passedEarlyBoardingEnabled(boardings[i]) && requiresVehicleEvidence(boardings[i])) : [])].map((query) =>
+        [...schedules, ...sourceQueries, ...positions.filter((_, i) => wantsPositions[i]), ...typical.filter((_, i) => typicalBoardingEnabled(boardings[i])), ...(etaEnabled?eta.filter((_,i)=>etaPreviewBoardingEnabled(boardings[i])):[])].map((query) =>
           query.refetch(),
         ),
       ),

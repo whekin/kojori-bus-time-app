@@ -123,7 +123,7 @@ export type ApproachingVehicle = {
   drive: { from: number; to: number } | null;
 };
 
-function timetableMinutes(time: string | undefined) {
+export function timetableMinutes(time: string | undefined) {
   const match = time?.trim().match(/^(\d{1,2}):(\d{2})$/);
   if (!match) return null;
   const [hours, minutes] = [Number(match[1]), Number(match[2])];

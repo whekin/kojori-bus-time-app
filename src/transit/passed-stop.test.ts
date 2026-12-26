@@ -77,6 +77,19 @@ describe("passedDepartures", () => {
     const seen = { [key("16:52")]: ms("16:48") };
     expect(passed(["16:32", "16:42", "16:52"], [at("1:3")], "16:50", seen)).toEqual([key("16:52")]);
   });
+  // 380 on 7 December: one bus had passed, and the departure's own bus was right behind.
+  it("says nothing while another bus comes at the departure's time", () => {
+    const times = ["16:23", "17:01", "17:40"];
+    expect(passed(times, [at("1:3"), at("1:1")], "16:56")).toEqual([]);
+    expect(passed(times, [at("1:4"), at("1:3", 41.6605)], "16:58")).toEqual([]);
+    // The one that waits to start, or comes nearer to the following departure, is not its bus.
+    expect(passed(times, [at("1:3"), at("1:0")], "16:59")).toEqual([key("17:01")]);
+    expect(passed(times, [at("1:9"), at("1:1")], "17:22")).toEqual([key("17:01")]);
+  });
+  it("closes the first stop's departure while the next bus waits there", () => {
+    const first = boardingAt("1:0");
+    expect(passedDepartures(first, [line(["17:04", "17:44"])], [at("1:3"), at("1:1")], {}, ms("17:05"))).toEqual([key("17:00", first)]);
+  });
   it("closes one departure per bus and keeps to it as the bus drives on", () => {
     for (const [stop, now] of [["1:3", "16:59"], ["1:5", "17:03"], ["1:9", "17:11"]] as const)
       expect(passed(["16:23", "17:01", "17:40"], [at(stop)], now)).toEqual([key("17:01")]);

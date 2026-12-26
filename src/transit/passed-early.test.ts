@@ -1,43 +1,153 @@
 // @ts-expect-error Bun provides the test module at runtime.
-import {expect,test} from 'bun:test';
-import {decodePassedEarly,minutesEarly,selectPassedEarly,removePassedSlots,watchPassedEarlyExpiry} from './passed-early';
-import type {Boarding,TransitDeparture} from './model';
-const b:Boarding={route:{id:'1:R98445',shortName:'316',longName:'',mode:'BUS'},pattern:{patternSuffix:'0:01',headsign:'Tbilisi'},stop:{id:'1:3078',label:'Kojori'}};
-const time=Date.parse('2026-11-04T10:00:00+04:00'),now=time-30000;
-const row:TransitDeparture={key:'scheduled',boarding:b,epochMs:time,scheduledEpochMs:time,live:false,confirmed:true};
-function response(){return {version:1,state:'ready',serverTime:now,validUntil:time+10000,cards:[{id:'card',routeId:b.route.id,pattern:b.pattern.patternSuffix,stopId:b.stop.id,scheduledAt:time,expiresAt:time,passedFrom:time-11*60000,passedTo:time-9*60000,timetableSource:'weekly'}]};}
-test('only the matching scheduled slot is removed and the card disappears at official time',()=>{
- const data=decodePassedEarly(response(),b,now,now);
- expect(selectPassedEarly(data,false,[row],time-1)).toHaveLength(1);
- const cards=selectPassedEarly(data,false,[row],now);
- expect(removePassedSlots([row,{...row,key:'next',epochMs:time+600000,scheduledEpochMs:time+600000}],cards).map(r=>r.key)).toEqual(['next']);
- expect(selectPassedEarly(data,false,[row],time)).toEqual([]);
- expect(selectPassedEarly(data,true,[row],now)).toEqual([]);
- expect(selectPassedEarly(data,false,[{...row,scheduledEpochMs:time+60000}],now)).toEqual([]);
-});
-test('transport age is deducted and malformed or cross-direction claims are rejected',()=>{
- const data=decodePassedEarly(response(),b,now,now+2000);
- expect(data.cards[0].hideAt).toBe(time);
- expect(selectPassedEarly(data,false,[row],data.validUntil)).toEqual([]);
- const invalid=response();invalid.cards[0].pattern='1:01';expect(()=>decodePassedEarly(invalid,b,now,now)).toThrow();
- const late=response();late.cards[0].passedTo=time+1;expect(()=>decodePassedEarly(late,b,now,now)).toThrow();
-});
-test('an early native timer rechecks the deadline and cancelled timers cannot expire a new card',()=>{
- let clock=98,calls=0;const timers:(()=>void)[]=[],delays:number[]=[];
- const cancel=watchPassedEarlyExpiry(100,()=>{calls++;},()=>clock,(cb,delay)=>{timers.push(cb);delays.push(delay);return ()=>{};});
- timers[0]();expect(calls).toBe(0);expect(delays).toEqual([2,2]);
- clock=100;timers[1]();expect(calls).toBe(1);
- cancel();timers[1]();expect(calls).toBe(1);
+import { describe, expect, it } from "bun:test";
+import type { SchedulePeriod } from "@/services/ttc";
+
+import { boardingKey, type Boarding } from "./model";
+import { earlyToShow, passedEarly, rememberEarly, type PassedEarly } from "./passed-early";
+
+const DATE = "2026-12-23";
+const ms = (hm: string) => Date.parse(`${DATE}T${hm}:00+04:00`);
+const plus = (hm: string, minutes: number) => {
+  const [h, m] = hm.split(":").map(Number);
+  const total = h! * 60 + m! + minutes;
+  return `${String(Math.floor(total / 60)).padStart(2, "0")}:${String(total % 60).padStart(2, "0")}`;
+};
+
+/** The stop is 20 planned minutes down a line of twenty stops two minutes apart. */
+const MINE = 10;
+function line(times: string[], { ids = Array.from({ length: 20 }, (_, i) => `1:${i}`), serviceDates = [DATE], mine = MINE } = {}): SchedulePeriod {
+  return {
+    fromDay: "MONDAY", toDay: "SUNDAY", serviceDates,
+    stops: ids.map((id, i) => ({
+      id, name: `S${i}`, position: i + 1,
+      arrivalTimes: times.map((time) => plus(time, (i - mine) * 2)).join(","),
+    })),
+  };
+}
+
+const boardingAt = (index: number): Boarding => ({
+  route: { id: "1:R1", shortName: "1", color: "000000", mode: "BUS", longName: "" },
+  pattern: { patternSuffix: "0:01", headsign: "End" },
+  stop: { id: `1:${index}`, label: `S${index}`, lat: 41.66, lon: 44.71 },
+} as unknown as Boarding);
+const mine = boardingAt(MINE);
+const key = (hm: string, boarding = mine) => `${boardingKey(boarding)}/${ms(hm)}`;
+/** A bus driving to the stop with this number. */
+const to = (next: number, lat = 41.7) => ({ vehicleId: `bus-${next}`, nextStopId: `1:${next}`, lat, lon: 44.71 });
+const HOURLY = ["15:28", "16:08", "16:48"];
+const early = (buses: ReturnType<typeof to>[], now: string, { times = HOURLY, usual = null as Parameters<typeof passedEarly>[4], lastLive = {} } = {}) =>
+  passedEarly(mine, [line(times)], buses, ms(now), usual, lastLive);
+const usually = (from: number, middle: number, until: number) => ({
+  modelKey: "m", validUntil: Infinity,
+  slots: new Map([["weekday/968", { offsetFromMs: from * 60_000, offsetMs: middle * 60_000, offsetToMs: until * 60_000, samples: 9, basis: "slot" as const }]]),
 });
 
-test('schedule identity survives floating point ETA conversion without hiding an unanchored live row',()=>{
- const data=decodePassedEarly(response(),b,now,now);
- const cards=selectPassedEarly(data,false,[row],now);
- const converted={...row,scheduledEpochMs:time+0.00025};
- const live={...row,key:'unanchored-live',live:true};
- expect(removePassedSlots([converted,live],cards).map(r=>r.key)).toEqual(['unanchored-live']);
+describe("passedEarly", () => {
+  it("tells of a bus that has just gone early", () => {
+    const [card, ...more] = early([to(MINE + 1)], "16:00");
+    expect(more).toEqual([]);
+    expect(card).toMatchObject({ key: key("16:08"), scheduledAt: ms("16:08"), vehicleId: "bus-11", unexpected: true });
+    // It is at most 2 planned minutes away, which slow traffic makes 3 and a half.
+    expect(card!.passedTo).toBe(ms("16:00"));
+    expect(card!.passedFrom).toBe(ms("16:00") - 3.5 * 60_000);
+    expect(card!.minutesEarly).toBe(10);
+  });
+
+  it("tells somebody who opens the app a few minutes later, with a wider range", () => {
+    const [card] = early([to(MINE + 3)], "16:03");
+    expect(card!.key).toBe(key("16:08"));
+    // Between 4 and 6 planned minutes from the stop.
+    expect(card!.passedTo).toBeCloseTo(ms("16:03") - 4 * 0.55 * 60_000, -1);
+    expect(card!.passedFrom).toBeCloseTo(ms("16:03") - 9.5 * 60_000, -1);
+  });
+
+  it("keeps telling a little after the timetable time, when somebody at the stop still waits", () => {
+    const [card] = early([to(MINE + 4)], "16:06");
+    expect(card!.hideAt).toBe(ms("16:13"));
+  });
+
+  it("does not call a bus early that came when it usually does", () => {
+    const [card] = early([to(MINE + 1)], "16:03", { usual: usually(-8, -6, -2) });
+    expect(card).toMatchObject({ key: key("16:08"), unexpected: false, hideAt: ms("16:08") });
+    expect(early([to(MINE + 1)], "15:59", { usual: usually(-8, -6, -2) })[0]).toMatchObject({ unexpected: true });
+  });
+
+  it("says nothing of a bus on time or late, nor of one that may have been", () => {
+    for (const now of ["16:08", "16:09", "16:12", "16:20"]) expect(early([to(MINE + 1)], now)).toEqual([]);
+  });
+  it("says nothing while the drive could mean that it was on time", () => {
+    // Read by the plan it left at 16:03; at twice the speed it left at 16:08.
+    expect(early([to(MINE + 6)], "16:14")).toEqual([]);
+  });
+  it("says nothing of a bus still to come or standing at the stop", () => {
+    expect(early([to(MINE), to(MINE - 3)], "16:00")).toEqual([]);
+    expect(early([to(MINE + 1, 41.6605)], "16:00")).toEqual([]);
+    expect(early([{ ...to(MINE + 1), nextStopId: "" }], "16:00")).toEqual([]);
+  });
+
+  // 316 on 27 November: the 18:22 left 28 minutes late, and the 19:02 was still to come.
+  it("does not take a late bus near the start of the line for the next one", () => {
+    const second = boardingAt(1);
+    const at = (now: string) => passedEarly(second, [line(["18:22", "19:02", "19:42"], { mine: 1 })], [to(3)], ms(now));
+    expect(at("18:53")).toEqual([]);
+  });
+  it("does not say that a bus has gone while another one comes at its time", () => {
+    // 380 on 7 December: one bus had passed, and the departure's own bus was right behind.
+    expect(early([to(MINE + 1)], "15:58")).toHaveLength(1);
+    expect(early([to(MINE + 1), to(MINE - 3)], "15:58")).toEqual([]);
+    // One waiting to start has its own departure ahead of it.
+    expect(early([to(MINE + 1), to(0)], "15:58")).toHaveLength(1);
+  });
+  it("says nothing where the departure before is too close to tell them apart", () => {
+    expect(early([to(MINE + 1)], "16:03", { times: ["15:48", "16:08", "16:28"] })).toEqual([]);
+  });
+  it("says nothing of a bus too early to be believed", () => {
+    expect(early([to(MINE + 1)], "15:49")).toEqual([]);
+  });
+  it("believes TTC when it has just timed the bus for later", () => {
+    expect(early([to(MINE + 1)], "16:00", { lastLive: { [key("16:08")]: ms("16:07") } })).toEqual([]);
+    expect(early([to(MINE + 1)], "16:00", { lastLive: { [key("16:08")]: ms("15:59") } })).toHaveLength(1);
+  });
+  it("says nothing at the first stop, on a line that calls twice, or by a timetable that does not list the day", () => {
+    const first = boardingAt(0);
+    expect(passedEarly(first, [line(HOURLY, { mine: 0 })], [to(2)], ms("16:04"))).toEqual([]);
+    const ids = Array.from({ length: 20 }, (_, i) => `1:${i === 15 ? MINE : i}`);
+    expect(passedEarly(mine, [line(HOURLY, { ids })], [to(MINE + 1)], ms("16:00"))).toEqual([]);
+    expect(passedEarly(mine, [line(HOURLY, { serviceDates: [] })], [to(MINE + 1)], ms("16:00"))).toEqual([]);
+  });
+  it("tells of one departure once", () => {
+    expect(early([to(MINE + 1), to(MINE + 2)], "16:01")).toHaveLength(1);
+  });
 });
-test('how early a bus ran is measured from the middle of its crossing interval',()=>{
- expect(minutesEarly({scheduledAt:time,passedFrom:time-11*60000,passedTo:time-9*60000})).toBe(10);
- expect(minutesEarly({scheduledAt:time,passedFrom:time-90000,passedTo:time-30000})).toBe(1);
+
+describe("rememberEarly", () => {
+  const [close] = early([to(MINE + 1)], "16:00") as [PassedEarly];
+  const [far] = early([to(MINE + 4)], "16:05") as [PassedEarly];
+  it("keeps the closest look at a passage, whichever came first", () => {
+    const known = rememberEarly([], [close], ms("16:00"));
+    expect(known).toEqual([close]);
+    expect(rememberEarly(known, [far], ms("16:05"))).toBe(known);
+    expect(rememberEarly([far], [close], ms("16:05"))).toEqual([close]);
+  });
+  it("goes on telling when TTC falls silent, until nobody waits any more", () => {
+    const known = [close];
+    expect(rememberEarly(known, [], ms("16:12"))).toBe(known);
+    expect(rememberEarly(known, [], ms("16:13"))).toEqual([]);
+    expect(rememberEarly([], [close], ms("16:13"))).toEqual([]);
+  });
+});
+
+describe("earlyToShow", () => {
+  const [card] = early([to(MINE + 1)], "16:00") as [PassedEarly];
+  const trips = [{ boarding: mine, schedule: [line(HOURLY)] }];
+  const row = (rowKey: string, hm: string, live = true) => ({ key: rowKey, live, boarding: mine, scheduledEpochMs: ms(hm) });
+  it("gives way to a bus TTC still times for that departure", () => {
+    expect(earlyToShow([card], trips, [row(key("16:08"), "16:08")])).toEqual([]);
+    expect(earlyToShow([card], trips, [row("live/1", "16:08")])).toEqual([]);
+    expect(earlyToShow([card], trips, [row(key("16:48"), "16:48"), row(key("16:08"), "16:08", false)])).toEqual([card]);
+  });
+  it("belongs to its own stop and to the timetable in force", () => {
+    expect(earlyToShow([card], [{ boarding: boardingAt(3), schedule: [line(HOURLY)] }], [])).toEqual([]);
+    expect(earlyToShow([card], [{ boarding: mine, schedule: [line(["15:28", "16:20"])] }], [])).toEqual([]);
+  });
 });
