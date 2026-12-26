@@ -1,5 +1,5 @@
 import BottomSheet, { type BottomSheetBackgroundProps, BottomSheetScrollView, type BottomSheetScrollViewMethods } from '@gorhom/bottom-sheet';
-import React, { createContext, useContext, useEffect, useEffectEvent, useRef, useState } from 'react';
+import React, { createContext, useContext, useEffect, useEffectEvent, useId, useRef, useState } from 'react';
 import { Platform, Pressable, StyleSheet, Text, View } from 'react-native';
 import Animated, {
   interpolate,
@@ -10,6 +10,7 @@ import Animated, {
   useSharedValue,
 } from 'react-native-reanimated';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
+import Svg, { Defs, LinearGradient, Rect, Stop } from 'react-native-svg';
 import { scheduleOnRN } from 'react-native-worklets';
 
 import { DepartureBoard } from '@/components/departure-board';
@@ -47,6 +48,8 @@ const LOW_SCREEN = 700;
 /** There, the first line of those doubts still shows above the tabs. */
 const DOUBT_LINE = 46;
 const LIST_TOP = { mine: 8, looking: 14 };
+/** How much of the list fades as it goes in under the stop's name. */
+const FADE_HEIGHT = 28;
 const WHEEL_PAUSE_MS = 450;
 const UPRIGHT: [number, number] = [-6, 6];
 const SIDEWAYS: [number, number] = [-12, 12];
@@ -147,6 +150,10 @@ function MapAndSheet({ trip, isActive, suspendMap, now, size: { width, height } 
     },
   );
   const body = useAnimatedStyle(() => ({ opacity: 1 - lowering.get() }));
+  const scrolled = useSharedValue(0);
+  // All there by the time the first card reaches the edge. At rest nothing covers the theme's drawing; with the list
+  // scrolled it fades out above the edge, or the edge would show as a line across it.
+  const fade = useAnimatedStyle(() => ({ opacity: interpolate(scrolled.get(), [0, listTop], [0, 1], 'clamp') }));
   // Told only to fill the sheet, on Android the list stays as tall as before the sheet was measured: all of its rows,
   // with nothing left to scroll.
   const listHeight = most - HANDLE_HEIGHT - headHeight;
@@ -191,6 +198,7 @@ function MapAndSheet({ trip, isActive, suspendMap, now, size: { width, height } 
   const side = Math.max((width - MEDIUM_COLUMN_WIDTH) / 2, 0);
   const top = (
     <>
+      <Animated.View pointerEvents="none" style={[styles.fadeAbove, fade]}><Fade color={colors.bg} up /></Animated.View>
       <Pressable
         accessibilityRole="button"
         accessibilityLabel={t(stand === RAISED ? 'sheetLower' : 'sheetRaise')}
@@ -241,6 +249,7 @@ function MapAndSheet({ trip, isActive, suspendMap, now, size: { width, height } 
               <BottomSheetScrollView
                 ref={list}
                 showsVerticalScrollIndicator={false}
+                onScroll={({ nativeEvent }) => scrolled.set(nativeEvent.contentOffset.y)}
                 contentContainerStyle={{ paddingTop: listTop, paddingBottom: insets.bottom + tabInset + 24 }}>
                 <DepartureBoard
                   board={board}
@@ -251,11 +260,30 @@ function MapAndSheet({ trip, isActive, suspendMap, now, size: { width, height } 
                 />
               </BottomSheetScrollView>
             </UnderCover>
+            <Animated.View pointerEvents="none" style={[styles.fade, fade]}><Fade color={colors.bg} /></Animated.View>
           </Animated.View>
         </BottomSheet>
         </SheetTopContext>
       </View>
     </>
+  );
+}
+
+/** Solid at the top, or with `up` at the bottom. */
+function Fade({ color, up = false }: { color: string; up?: boolean }) {
+  // On the web an id counts for the whole page, and a hidden tab lends no gradients.
+  const id = `fade${useId().replace(/\W/g, '')}`;
+  return (
+    <Svg width="100%" height="100%">
+      <Defs>
+        <LinearGradient id={id} x1="0" y1={up ? '1' : '0'} x2="0" y2={up ? '0' : '1'}>
+          <Stop offset="0" stopColor={color} stopOpacity="1" />
+          <Stop offset="0.35" stopColor={color} stopOpacity="0.85" />
+          <Stop offset="1" stopColor={color} stopOpacity="0" />
+        </LinearGradient>
+      </Defs>
+      <Rect width="100%" height="100%" fill={`url(#${id})`} />
+    </Svg>
   );
 }
 
@@ -284,6 +312,8 @@ function BriefBus({ board: { next, loading, unknown, nextBusDay, start }, trip }
 const styles = StyleSheet.create({
   fill: { flex: 1 },
   area: { position: 'absolute', top: 0, bottom: 0 },
+  fade: { position: 'absolute', top: 0, left: 0, right: 0, height: FADE_HEIGHT },
+  fadeAbove: { position: 'absolute', bottom: 0, left: 0, right: 0, height: FADE_HEIGHT * 2 },
   handle: { height: HANDLE_HEIGHT, alignItems: 'center', justifyContent: 'center' },
   brief: { flexDirection: 'row', alignItems: 'center', gap: 8 },
   shrink: { flexShrink: 1 },
