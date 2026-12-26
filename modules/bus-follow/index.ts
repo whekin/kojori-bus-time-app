@@ -11,6 +11,11 @@ declare class BusFollowModule extends NativeModule<{
   current(): string | null;
   /** Whether the rider would see the notification. */
   canNotify(): boolean;
+  /**
+   * What the service asked TTC since the last call, as JSON rows of start, end, question, result and Retry-After, and
+   * forgets it. The first builds of kojori-native-11 do not have it.
+   */
+  takeTtcRequests?(): string;
 }
 
 /** Android only: nothing else keeps a bus on the lock screen without a server that pushes. */

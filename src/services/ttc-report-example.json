@@ -1,0 +1,42 @@
+{
+  "version": 1,
+  "platform": "android",
+  "appVersion": "2026.12.27",
+  "days": [
+    {
+      "day": "2026-12-28",
+      "requests": "201-1000",
+      "positions": "201-1000",
+      "arrivals": "1-50",
+      "other": "1-50",
+      "ok": "201-1000",
+      "refused403": "0",
+      "refused429": "1-5",
+      "refused520": "0",
+      "other4xx": "0",
+      "other5xx": "0",
+      "timeouts": "0",
+      "offline": "1-5",
+      "mostInMinute": "16-30",
+      "mostInTenMinutes": "151-300",
+      "mostInHour": "301-900",
+      "parts": [
+        { "part": "09-12", "refused": [429] },
+        { "part": "18-21", "refused": [] }
+      ],
+      "refusals": [
+        {
+          "status": 429,
+          "beforeMinute": "16-30",
+          "beforeTenMinutes": "151-300",
+          "beforeHour": "301-900",
+          "retryAfter": "2-10 min",
+          "answeredAfter": "2-10 min",
+          "watched": true,
+          "refusedMeanwhile": "1-5"
+        }
+      ],
+      "moreRefusals": false
+    }
+  ]
+}

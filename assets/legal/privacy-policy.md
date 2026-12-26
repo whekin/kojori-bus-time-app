@@ -6,7 +6,7 @@ Gzaap (“the App”) shows departures, timetables and maps for TTC buses, metro
 
 ## 1. Information we collect
 
-The App has no accounts and does not collect personal information. Your saved trips, stops and settings are stored on your device. The only thing the App sends about its own use is the anonymous count described in section 6, which you can turn off.
+The App has no accounts and does not collect personal information. Your saved trips, stops and settings are stored on your device. The only things the App sends about its own use are the anonymous counts described in section 6, which you can turn off.
 
 ## 2. Location data
 
@@ -37,13 +37,17 @@ On Android you can follow one bus in a notification. Until it has gone or you st
 
 These services may process network and device data under their own policies.
 
-## 6. Anonymous usage count
+## 6. Anonymous counts
 
-To know roughly how many people use Gzaap, the App tells our server at gzaap-api.whekin.dev, at most once a day, that it was used, together with the platform (Android, iPhone or web) and the App version. The first report after a new install also says, once, that it is a new install. Nothing else is sent: no identifier, location, trips or settings. The server adds one to a daily, weekly and monthly total, and to a one-time new-install total, and keeps only those totals. It does not store your IP address or anything else about the request; the address is used only in memory, to stop one device from inflating the totals. The App remembers on your device when it last reported. You can turn this off in Settings → About → Privacy.
+To know roughly how many people use Gzaap, the App tells our server at gzaap-api.whekin.dev, at most once a day, that it was used, together with the platform (Android, iPhone or web) and the App version. The first report after a new install also says, once, that it is a new install. Nothing else is sent: no identifier, location, trips or settings. The server adds one to a daily, weekly and monthly total, and to a one-time new-install total, and keeps only those totals. It does not store your IP address or anything else about the request; the address is used only in memory, to stop one device from inflating the totals. The App remembers on your device when it last reported.
+
+TTC sometimes refuses to answer the App, and nobody outside TTC knows when and why. To find out, the phone apps (not the web app) also count their own requests to TTC. At most once a day they send our server these counts for finished days: roughly how many requests were made in all, by kind and at the busiest times; how often TTC refused or failed; and for up to five refusals a day roughly how many requests came before, how long the refusal lasted and whether TTC said when to try again. All numbers are sent as wide ranges (such as “16–30 in a minute”), with the date, the platform, the App version and the part of the day (such as 9–12) in which TTC was asked. There is no identifier, location, stop, line, trip or exact time in it. The server adds one to the matching totals and does not keep the report. The day and part of the day are kept only for how many phones asked and were refused; everything else goes into totals for a week, and the part of the day is deleted after about a week unless several phones were refused together. As with the count above, your IP address is not stored.
+
+One switch turns off both: Settings → About → Privacy. The phone then stops counting and deletes what it has counted.
 
 ## 7. Analytics and advertising
 
-Apart from the anonymous count in section 6, the App and this website do not use analytics, advertising, tracking or crash-reporting tools, and do not set cookies.
+Apart from the anonymous counts in section 6, the App and this website do not use analytics, advertising, tracking or crash-reporting tools, and do not set cookies.
 
 ## 8. Children’s privacy
 

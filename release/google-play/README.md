@@ -24,5 +24,5 @@ This folder collects the files needed to prepare, build, and submit the Android 
 
 - The app is intended for the `production` EAS build profile.
 - Location is optional and only used for on-device map/direction features.
-- No ads, tracking or user accounts. The only analytics is an optional anonymous usage count (daily/weekly/monthly and new-install totals; see `data-safety.md`).
+- No ads, tracking or user accounts. The only analytics are optional anonymous counts: of use (daily/weekly/monthly and new-install totals) and of requests to TTC and its refusals; see `data-safety.md`.
 - Store builds must ship with every `EXPO_PUBLIC_GZAAP_*` experiment flag off; the production `release:android:build*` scripts check this and re-bake the timetable first.

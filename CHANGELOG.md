@@ -11,6 +11,7 @@
 - A few hints, each shown once and never two at a time: the way back, that any stop on the map can be tapped, what the usual time of 380 and 316 is, following a bus from the lock screen, and the widget after a few days.
 - If you have the Kojori trips, a page tells you once that Kojoring Time is now Gzaap and that your trips are where they were.
 - On an iPhone your trips come along when you put the web app on the Home Screen. On a computer a code opens the web app on your phone with the trip you are looking at.
+- The phone apps count how often they ask TTC and how often TTC refuses, to learn what makes it refuse. Once a day they send the counts of finished days, as wide ranges, with the platform and app version and without any id, location, stop or trip. It is part of the anonymous count in Settings → About → Privacy: switched off, nothing is counted or sent.
 
 ### Improved
 - City buses say "late" or "early" only when they are within 15 minutes of TTC's timetable. Many lines run far off it all day, so beyond that you see just the live time. 380 and 316 are as before.
@@ -36,6 +37,7 @@
 - In the raised sheet the list of buses fades as it scrolls in under the stop's name and buttons. The next bus's card used to be cut off right along the edge of "Board here".
 
 ### Infra
+- What is known and measured about TTC's limits: `docs/ttc-limits.md`. Counting is `src/services/ttc-stats.ts`, sending `ttc-stats-store.ts`, to the new `/v1/ttc-counts` of our server, which has to be deployed first. Works without the new part of `modules/bus-follow`, so the runtime stays `kojori-native-11`.
 - `assets/ttc-network.json` holds every TTC stop and line; the bake scripts and `bun release` renew it. How the first launch decides: `docs/onboarding.md`.
 - Early buses are read on the phone (`src/transit/passed-early.ts`, how and why in `docs/passed-early.md`). The app no longer asks our server's `/v1/passed-early`, and the `EXPO_PUBLIC_GZAAP_PASSED_*` flags are gone.
 

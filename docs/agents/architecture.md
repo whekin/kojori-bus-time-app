@@ -38,6 +38,7 @@ Native module `modules/bus-follow/`. A tap on the bell (`follow-button.tsx`; als
 - **Sleep**: the minutes are redrawn at `SCREEN_ON` and at every turn of a minute, TTC is asked at every glance older than 20 s, inexact alarms wake the phone while the bus is far, a wake lock holds for the last 15 minutes. The system's own chronometer is right even when nothing of ours runs.
 - **Picture**: Android 16+ uses `ProgressStyle` (custom views cannot be Live Updates; at most 10 segments and 4 points; the bus fits 40 × 20 dp, the sign 20 × 20). Older ones get `FollowRoad.kt` in custom views. Sprites: `scripts/miniature/notification.ts`, from the map's own models. Pale bus and dashed road: nobody sees it. Open doors by the sign: waits at its first stop.
 - **Channels**: both of default importance, as some phones keep lower ones off the lock screen; `follow` has no sound, `follow_soon` rings once and the notification stays there afterwards.
+- **Its requests are counted** ([ttc-limits.md](../ttc-limits.md)): `TtcJournal.kt` notes time, kind and result of the last 500, in memory and on disk every five minutes, and the app takes them with `takeTtcRequests()` when it opens. No stop or route is noted.
 - Unit tests: `cd android && ./gradlew :bus-follow:testDebugUnitTest`.
 - Not on the web or iPhone: nothing there keeps a bus on the lock screen without a push server, and in the open app the card says it all already.
 

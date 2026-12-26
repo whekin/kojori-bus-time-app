@@ -10,6 +10,7 @@ import {
   BAKED_AT,
 } from "@/assets/ttc-baked";
 import {
+  countTtcAsk,
   decodeGooglePolyline,
   fetchTtcJson,
   ROUTES,
@@ -51,6 +52,7 @@ async function request<T>(
   if (signal?.aborted) controller.abort();
   signal?.addEventListener("abort", abort);
   let timedOut = false;
+  const startedAt = Date.now();
   const timeout = setTimeout(() => {
     timedOut = true;
     abort();
@@ -59,7 +61,10 @@ async function request<T>(
     return await fetchTtcJson<T>(`${BASE}${path}`, kind, controller.signal);
   } catch (error) {
     // Cancellations are neutral in fetchTtcJson; an unanswered TTC is not.
-    if (timedOut) reportTtcFailure();
+    if (timedOut) {
+      reportTtcFailure();
+      countTtcAsk(kind, startedAt, "timeout");
+    }
     throw error;
   } finally {
     clearTimeout(timeout);

@@ -52,7 +52,7 @@ Gzaap 2.0 redesign: [docs/gzaap-2-plan.md](docs/gzaap-2-plan.md). Illustrated ma
 - Base: `https://transit.ttc.com.ge/pis-gateway/api`; `x-api-key` header (value in `src/services/ttc-endpoint.ts`)
 - Routes, stops, endpoints, response fields: [docs/TTC_API.md](docs/TTC_API.md)
 - Static data baked into `assets/ttc-baked.ts` — regenerate with `bun scripts/bake-ttc.ts`
-- API can rate-limit (520 errors) — app handles this gracefully
+- Refusals (403, 429, 520): cause unproven, [ttc-limits](docs/ttc-limits.md)
 
 ## Android Widget
 

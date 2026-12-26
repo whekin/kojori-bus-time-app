@@ -3,13 +3,14 @@ package expo.modules.busfollow
 import org.json.JSONArray
 import org.json.JSONObject
 import java.net.HttpURLConnection
+import java.net.SocketTimeoutException
 import java.net.URL
 import java.net.URLEncoder
 
 /** The two questions about buses that src/transit/data.ts asks too. */
-internal class TtcClient(private val base: String, private val key: String) {
+internal class TtcClient(private val base: String, private val key: String, private val onAsked: (Asked) -> Unit = {}) {
   fun arrivals(stopId: String): List<Arrival> =
-    JSONArray(get("/v2/stops/${encoded(stopId)}/arrival-times?locale=en&ignoreScheduledArrivalTimes=false")).objects().map {
+    JSONArray(get("arrivals", "/v2/stops/${encoded(stopId)}/arrival-times?locale=en&ignoreScheduledArrivalTimes=false")).objects().map {
       Arrival(
         it.optString("shortName"), it.optString("patternSuffix"), it.optString("vehicleMode"), it.optBoolean("realtime"),
         it.optDouble("realtimeArrivalMinutes"), it.optDouble("scheduledArrivalMinutes"),
@@ -17,19 +18,29 @@ internal class TtcClient(private val base: String, private val key: String) {
     }
 
   fun vehicles(routeId: String, pattern: String): List<Vehicle> =
-    JSONObject(get("/v3/routes/${encoded(routeId)}/positions?patternSuffixes=${encoded(pattern)}"))
+    JSONObject(get("positions", "/v3/routes/${encoded(routeId)}/positions?patternSuffixes=${encoded(pattern)}"))
       .optJSONArray(pattern)?.objects().orEmpty().mapNotNull(::vehicle)
 
-  private fun get(path: String): String {
+  private fun get(question: String, path: String): String {
+    val startedAt = System.currentTimeMillis()
+    var result: Any = "offline"
+    var retryAfter: String? = null
     val connection = URL(base + path).openConnection() as HttpURLConnection
     return try {
       connection.connectTimeout = 10_000
       connection.readTimeout = 10_000
       connection.setRequestProperty("x-api-key", key)
-      if (connection.responseCode != 200) throw java.io.IOException("HTTP ${connection.responseCode}")
+      val status = connection.responseCode
+      result = status
+      retryAfter = connection.getHeaderField("Retry-After")
+      if (status != 200) throw java.io.IOException("HTTP $status")
       connection.inputStream.bufferedReader().use { it.readText() }
+    } catch (error: SocketTimeoutException) {
+      result = "timeout"
+      throw error
     } finally {
       connection.disconnect()
+      onAsked(Asked(startedAt, System.currentTimeMillis(), question, result, retryAfter))
     }
   }
 

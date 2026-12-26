@@ -167,7 +167,7 @@ class FollowService : Service() {
 
   /** Asks no more than the answer needs: one question while the bus cannot be near, two once it can. */
   private fun look(plan: FollowPlan, memory: Memory): Pair<Sighting, List<Vehicle>?> {
-    val ttc = TtcClient(plan.ttcBase, plan.ttcKey)
+    val ttc = TtcClient(plan.ttcBase, plan.ttcKey, TtcJournal.of(this)::add)
     val now = System.currentTimeMillis()
     val mayWait = plan.start != null && memory.setOffAt == 0L && now >= plan.start.waitsFrom && now < plan.start.waitsUntil
     val close = memory.liveAt != null || now >= plan.from - 15 * MINUTE
@@ -215,6 +215,7 @@ class FollowService : Service() {
     PendingIntent.getBroadcast(this, FollowNotification.ID, Intent(WAKE).setPackage(packageName), PendingIntent.FLAG_IMMUTABLE)
 
   override fun onDestroy() {
+    TtcJournal.of(this).keep(System.currentTimeMillis())
     main.removeCallbacksAndMessages(null)
     network.shutdown()
     if (started) {

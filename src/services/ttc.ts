@@ -6,15 +6,25 @@ import {
 } from '@/services/ttc-query-log';
 
 import { FetchTimeoutError, withTimeout } from '@/services/fetch-timeout';
+import type { TtcAsk, TtcAskKind } from '@/services/ttc-stats';
+import { countTtcRequest } from '@/services/ttc-stats-store';
 import { TTC_BASE as BASE, TTC_API_KEY as API_KEY } from '@/services/ttc-endpoint';
 import { webPath } from '@/utils/web-base';
 
 const headers = { 'x-api-key': API_KEY };
 export type TtcLocale = 'en' | 'ka';
 
+/** Counts one finished request for docs/ttc-limits.md. In a browser our own server answers, which says nothing about TTC. */
+export function countTtcAsk(kind: TtcQueryKind, startedAt: number, result: TtcAsk['result'], retryAfter: string | null = null) {
+  if (typeof document !== 'undefined') return;
+  const asked: TtcAskKind = kind === 'vehicle-positions' ? 'positions' : kind === 'arrivals' ? 'arrivals' : 'other';
+  countTtcRequest({ kind: asked, startedAt, finishedAt: Date.now(), result, retryAfter });
+}
+
 export async function fetchTtcJson<T>(url: string, kind: TtcQueryKind, signal?: AbortSignal): Promise<T> {
   const startedAt = Date.now();
   let statusCode: number | null = null;
+  let retryAfter: string | null = null;
 
   try {
     // TTC does not expose CORS headers. Browser requests use the app's narrow
@@ -25,6 +35,7 @@ export async function fetchTtcJson<T>(url: string, kind: TtcQueryKind, signal?: 
     const data = await withTimeout(async timed => {
       const res = await fetch(target, { headers: browser ? undefined : headers, signal: timed });
       statusCode = res.status;
+      retryAfter = res.headers.get('retry-after');
 
       if (!res.ok) {
         // TTC answers 520 when it rate-limits; the web proxy answers 429/503 for its own limits.
@@ -36,6 +47,7 @@ export async function fetchTtcJson<T>(url: string, kind: TtcQueryKind, signal?: 
       return res.json();
     }, signal);
     reportTtcSuccess();
+    countTtcAsk(kind, startedAt, statusCode ?? 200);
     recordTtcQuery({
       kind,
       endpoint: url.replace(`${BASE}/`, ''),
@@ -56,6 +68,7 @@ export async function fetchTtcJson<T>(url: string, kind: TtcQueryKind, signal?: 
       reportTtcFailure();
     }
 
+    countTtcAsk(kind, startedAt, error instanceof FetchTimeoutError ? 'timeout' : statusCode ?? 'offline', retryAfter);
     recordTtcQuery({
       kind,
       endpoint: url.replace(`${BASE}/`, ''),

@@ -31,7 +31,7 @@ Simple and private:
 - no account, no ads, no tracking
 - your trips, stops and settings stay on your device
 - location is optional and used only on your phone, to find nearby stops
-- the only thing the app sends about itself is an anonymous usage count (platform and app version, no identifier), which you can turn off in Settings
+- the only things the app sends about itself are anonymous counts (that it was used, and how often TTC answered or refused; no identifier), which you can turn off in Settings
 
 Transit data comes from the TTC public API. Live times are estimates and may change or become unavailable at any time.
 
@@ -56,7 +56,7 @@ Transit data comes from the TTC public API. Live times are estimates and may cha
 ## Compliance notes
 
 - No account required
-- No ads or tracking; the only analytics is the optional anonymous usage count declared in `data-safety.md`
+- No ads or tracking; the only analytics are the optional anonymous counts declared in `data-safety.md`
 - Location access is optional and on-device only
 - Store builds ship with all `EXPO_PUBLIC_GZAAP_*` experiment flags off
 - Store copy should avoid promising perfect real-time accuracy

@@ -32,6 +32,9 @@ class BusFollowModule : Module() {
 
     Function("canNotify") { FollowNotification.allowed(context) }
 
+    /** What the service asked TTC since the last call: see TtcJournal. */
+    Function("takeTtcRequests") { TtcJournal.of(context).take() }
+
     OnCreate { FollowStore.onEnd = { sendEvent("onEnd", bundleOf()) } }
     OnDestroy { FollowStore.onEnd = null }
   }

@@ -11,6 +11,13 @@ Use these answers in the Google Play Console Data Safety form.
 - Optional: yes, users can turn it off in Settings → About → Privacy.
 - Encrypted in transit: yes (HTTPS).
 
+**App info and performance → Diagnostics**, for **Analytics** only:
+
+- At most once a day the app reports, for finished days, how often it asked the TTC API and how often TTC refused: numbers in wide ranges, the date, part of the day, platform and app version. No identifier, location, stop, line or trip.
+- Collected: yes. Shared with third parties: no. Linked to the user: no (the server adds to totals and does not keep the report or the IP address).
+- Optional: yes, the same switch in Settings → About → Privacy.
+- Encrypted in transit: yes (HTTPS).
+
 Nothing else leaves the device for the developer. The app:
 - does not require sign-in
 - does not send crash reports or advertising IDs
@@ -24,7 +31,7 @@ Nothing else leaves the device for the developer. The app:
 - **Run at startup** (`RECEIVE_BOOT_COMPLETED`): goes on following a bus after the phone was restarted, and does nothing otherwise
 - **Wake lock**: in the last 15 minutes before the followed bus, so that the minutes on the screen are right
 
-Following a bus sends nothing about the user: the phone asks the TTC API about one stop and one route. The Data Safety answers above stay as they are.
+Following a bus sends nothing about the user: the phone asks the TTC API about one stop and one route. How many such requests it made is part of the Diagnostics counts above.
 
 ## Data sharing
 
@@ -36,7 +43,7 @@ Following a bus sends nothing about the user: the phone asks the TTC API about o
 
 - Network requests use HTTPS
 - TTC API requests do not include personal identifiers
-- No personal data is stored on the developer’s servers; only anonymous usage totals
+- No personal data is stored on the developer’s servers; only anonymous totals of use and of requests to TTC
 
 ## Reviewer note
 
