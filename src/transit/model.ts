@@ -54,7 +54,12 @@ export type TransitDeparture = {
   confirmed: boolean;
   /** Set when nobody gave a believable timetable time; `scheduledEpochMs` then only repeats `epochMs`. */
   unscheduled?: boolean;
+  /** The live time is TTC's less a part of the line that its buses leave out; see detours.ts. */
+  shortened?: true;
 };
+
+/** TTC's answer about one bus, once arrivalsByRoad has been over it. */
+type RoadArrival = ArrivalTime & Pick<TransitDeparture, "shortened">;
 
 export function patternKey(boarding: Pick<Boarding, "route" | "pattern">) {
   return `${boarding.route.id}/${boarding.pattern.patternSuffix}`;
@@ -257,6 +262,37 @@ export function tripStartEpochMs(
   return null;
 }
 
+/**
+ * When the bus should have left that still stands at the first stop of a line, or null when none is late. Told as the
+ * notification of a followed bus tells it, by where the bus stands: `waiting` and `answered` in modules/bus-follow.
+ */
+export function notLeftYet(
+  line: Pick<Boarding, "route" | "pattern">,
+  periods: SchedulePeriod[],
+  /** The stops of the line with their places, in riding order. */
+  lineStops: readonly StopInfo[],
+  positions: Pick<VehiclePosition, "vehicleId" | "nextStopId" | "lat" | "lon">[],
+  /** When the buses were seen there. */
+  seenAt: number,
+  now: number,
+): number | null {
+  const first = periodForDate(periods, transitDate(now)).period?.stops[0];
+  const [place, second] = lineStops;
+  if (!first || place?.lat == null || place.lon == null) return null;
+  const { lat, lon } = place;
+  // Up to its second stop TTC may name either, or none.
+  const early = positions.filter(({ vehicleId, nextStopId }) => vehicleId && (!nextStopId || nextStopId === place.id || nextStopId === second?.id));
+  const away = (position: (typeof early)[number]) => distanceMeters(lat, lon, position.lat, position.lon);
+  if (!early.some((position) => away(position) <= WAITING_RADIUS_M)) return null;
+  const start = { ...line, stop: { id: first.id, label: first.name } };
+  const leavesAt = scheduledDepartures(start, periods, now - LATE_START_MS, now).at(-1)?.epochMs;
+  if (leavesAt == null || now < leavesAt + 60_000 || seenAt < leavesAt + 30_000) return null;
+  // Its own bus is on the road, and the one that stands there is the next one's.
+  const setOff = early.some((position) => away(position) > WAITING_RADIUS_M && (position.nextStopId || away(position) <= JUST_LEFT_M));
+  const left = setOff || departedFromStart(start, periods, positions, leavesAt, now);
+  return left ? null : leavesAt;
+}
+
 /** When a bus standing at the first stop of a line leaves by the timetable; it may be a little late already. */
 export function nextLineStart(line: Pick<Boarding, "route" | "pattern">, periods: SchedulePeriod[], now: number): number | null {
   const first = periodForDate(periods, transitDate(now)).period?.stops[0];
@@ -298,6 +334,8 @@ export function departedFromStart(
 
 /** Close enough to the first stop to be standing at it rather than driving past. */
 const WAITING_RADIUS_M = 150;
+/** For the first half minute on the road TTC may still name no next stop. One without it farther away is at the end of its line. */
+const JUST_LEFT_M = 1000;
 
 /**
  * A bus standing at the first stop of its pattern, ready to start: TTC places
@@ -748,7 +786,7 @@ export function arrivalsByRoad(
   positions: Pick<VehiclePosition, "vehicleId" | "nextStopId">[],
   now: number,
   updatedAt: number,
-): ArrivalTime[] {
+): RoadArrival[] {
   const { period } = periodForDate(periods, transitDate(now));
   if (!period) return arrivals;
   const { stops } = period;
@@ -761,10 +799,11 @@ export function arrivalsByRoad(
     return vehicleId && next <= selected && (next >= 0 || !nextStopId) ? [nextStopId ?? ""] : [];
   });
   const elapsed = Math.max(0, (now - updatedAt) / 60_000);
-  return arrivals.map((arrival) =>
-    arrival.realtime && arrival.shortName === boarding.route.shortName && arrival.patternSuffix === boarding.pattern.patternSuffix
-      ? { ...arrival, realtimeArrivalMinutes: withoutSkipped(arrival.realtimeArrivalMinutes, skipped, heading, elapsed) }
-      : arrival);
+  return arrivals.map((arrival) => {
+    if (!arrival.realtime || arrival.shortName !== boarding.route.shortName || arrival.patternSuffix !== boarding.pattern.patternSuffix) return arrival;
+    const minutes = withoutSkipped(arrival.realtimeArrivalMinutes, skipped, heading, elapsed);
+    return minutes === arrival.realtimeArrivalMinutes ? arrival : { ...arrival, realtimeArrivalMinutes: minutes, shortened: true };
+  });
 }
 
 /** Off by no more than this, TTC's live time of a 380 or 316 can be that of a bus with this drive ahead. */
@@ -773,7 +812,7 @@ const LIVE_DRIVE_SLACK_MIN = 3;
 export function mergeTransitArrivals(
   boarding: Boarding,
   scheduled: TransitDeparture[],
-  arrivals: ArrivalTime[],
+  arrivals: RoadArrival[],
   nowMs: number,
   updatedAt: number,
   vehicleCount?: number,
@@ -835,6 +874,7 @@ export function mergeTransitArrivals(
         scheduled.find((row) => row.key === dep.key)?.confirmed ??
         Boolean(dep.live),
       ...(dep.live && dep.scheduledMinsUntil == null ? { unscheduled: true } : null),
+      ...(dep.live && live.some((arrival) => arrival.shortened && arrival.realtimeArrivalMinutes - elapsed === dep.minsUntil) ? { shortened: true } : null),
     }));
   }
   for (const arrival of live) {
@@ -862,6 +902,7 @@ export function mergeTransitArrivals(
       matched.add(nearest.key);
       nearest.epochMs = epochMs;
       nearest.live = true;
+      if (arrival.shortened) nearest.shortened = true;
     } else {
       result.push({
         key: `${boardingKey(boarding)}/live/${Math.round(anchorMs / 60_000)}`,

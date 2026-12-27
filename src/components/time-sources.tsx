@@ -16,10 +16,15 @@ export function TimeSourcesPanel({ sources }: { sources: TimeSources }) {
     const [first, last] = [transitTime(from), transitTime(to)];
     return first === last ? first : `${first}–${last}`;
   };
-  const { ourLive, typical, ttcLive, timetable } = sources;
+  const { ourLive, typical, ttcLive, ttcMinutesAgo, ttcShortenedFor, timetable } = sources;
+  // The time is TTC's no longer to the letter, so the line says what was done to it.
+  const ttcNote = [
+    ttcMinutesAgo != null && t('homeSourceAgo', { minutes: ttcMinutesAgo }),
+    ttcShortenedFor && t('homeSourceShortened', { route: ttcShortenedFor }),
+  ].filter(Boolean).join(', ');
   const lines = [
     ourLive && { label: t('homeSourceOurLive'), note: t('homeSourceSeen', { seconds: ourLive.seenSecondsAgo }), value: span(ourLive) },
-    ttcLive != null && { label: t('homeSourceTtcLive'), value: transitTime(ttcLive) },
+    ttcLive != null && { label: t('homeSourceTtcLive'), note: ttcNote, value: transitTime(ttcLive) },
     typical && { label: t('homeSourceTypical'), note: formatCount('trips', typical.samples), value: span(typical) },
     { label: t('homeSourceTimetable'), value: timetable == null ? t('homeSourceNotListed') : transitTime(timetable) },
   ].filter(line => !!line);

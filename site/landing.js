@@ -2,6 +2,10 @@
 // view tabs, the install picker and scroll reveals. Each language is its own
 // static page (/, /ka/, /ru/) built by scripts/build-site.ts; text that this
 // script shows comes from hidden [data-msg] elements so it is translated too.
+import { capitalize } from '../src/i18n/capitalize';
+import { asksTtc, boardRows, minutesTo } from './board';
+
+/* global BOARD_TIMES -- put in by scripts/build-site.ts, worked out by scripts/site-board.ts */
 (() => {
   const $ = (selector, root = document) => root.querySelector(selector);
   const $$ = (selector, root = document) => [...root.querySelectorAll(selector)];
@@ -22,22 +26,22 @@
 
   /* ---------- Live departure board ---------- */
   // Mirrors the app's Buses screen: the next bus on a card, then the later ones.
-  // Labels match the app's translations. When TTC does not answer, the times
-  // come from the timetable the site publishes for the apps (scripts/build-pwa.ts).
+  // Labels match the app's translations, and the times are worked out by its rules
+  // (site/board.ts), live where TTC answers and otherwise as buses usually come.
   const board = $('#board');
   if (board) {
     const msg = (key, values = {}) => ($(`[data-msg="${key}"]`, board)?.textContent ?? key)
       .replace(/\{(\w+)\}/g, (_, name) => String(values[name] ?? ''));
     // Stops and patterns of the app's first trip, Tbilisi ⇄ Kojori.
     const TRIPS = {
-      kojori: { stop: '1:3932', patterns: { 380: '0:01', 316: '1:01' }, direction: 'toKojori', from: 'tbilisi', to: 'kojori', stopName: 'stopTbilisi' },
-      tbilisi: { stop: '1:3078', patterns: { 380: '1:01', 316: '0:01' }, direction: 'toTbilisi', from: 'kojori', to: 'tbilisi', stopName: 'stopKojori' },
+      kojori: { ...BOARD_TIMES.toKojori, from: 'tbilisi', to: 'kojori', stopName: 'stopTbilisi' },
+      tbilisi: { ...BOARD_TIMES.toTbilisi, from: 'kojori', to: 'tbilisi', stopName: 'stopKojori' },
     };
     const REFRESH_MS = 30_000;
     // TTC that did not answer is left alone for a while.
     const RETRY_MS = 5 * 60_000;
-    const DAY_MS = 86_400_000;
-    const TBILISI_MS = 4 * 3_600_000;
+    const SHOWN = 4;
+    /** What TTC last said about each trip, and when it was asked. */
     const cache = {};
     const nextSlot = $('#next');
     const laterBlock = $('#later-block');
@@ -45,7 +49,7 @@
     const heading = $('.board-dir', board);
     const timeFormat = new Intl.DateTimeFormat(lang === 'en' ? 'en-GB' : lang, { hour: '2-digit', minute: '2-digit', hour12: false, timeZone: 'Asia/Tbilisi' });
     const plural = new Intl.PluralRules(lang);
-    const clockAt = minutes => timeFormat.format(new Date(Date.now() + minutes * 60_000));
+    const clock = at => timeFormat.format(new Date(at));
     const relative = minutes => {
       if (minutes < 1) return msg('now');
       if (minutes >= 60) return msg('in-hours', { hours: Math.floor(minutes / 60), minutes: minutes % 60 });
@@ -60,119 +64,74 @@
       node.append(...children);
       return node;
     };
-    const stale = entry => Date.now() - entry.at >= (entry.live ? REFRESH_MS : RETRY_MS);
+    const stale = entry => Date.now() - entry.at >= (entry.arrivals ? REFRESH_MS : RETRY_MS);
+    // Once a usual time has begun, its start says nothing any more.
+    const begun = (row, now) => !row.live && minutesTo(row.from, now) < 1;
+    const left = (row, now) => begun(row, now) ? msg('anyMinute') : relative(minutesTo(row.from, now));
 
     function note(text) {
       nextSlot.replaceChildren(el('div', 'next-card note', text));
       laterBlock.hidden = true;
     }
 
-    function nextCard(dep) {
-      const source = dep.live ? el('small', 'live', el('i'), msg('live')) : el('small', '', msg('scheduled'));
-      const head = el('div', 'next-head', el('span', 'route-badge', dep.route), el('span', 'next-copy', el('b', '', msg('nextDeparture')), source));
-      const label = relative(dep.min);
+    function nextCard(row, now) {
+      const source = row.live ? el('small', 'live', el('i'), msg('live')) : el('small', '', msg(row.usual ? 'usual' : 'scheduled'));
+      const head = el('div', 'next-head', el('span', 'route-badge', row.route), el('span', 'next-copy', el('b', '', msg('nextDeparture')), source));
+      const minutes = minutesTo(row.from, now);
+      const label = left(row, now);
+      const time = clock(row.from), scheduled = clock(row.scheduled);
+      const plan = time === scheduled ? row.live && msg('onTime') : msg('scheduledAt', { time: scheduled });
       let hero, side;
-      if (dep.live) {
+      if (row.live) {
         // "In 20 mins" with a large number: what matters is how long is left.
-        const text = label.charAt(0).toLocaleUpperCase(lang) + label.slice(1);
-        const match = dep.min < 60 ? text.match(/\d+/) : null;
+        const text = capitalize(label);
+        const match = minutes < 60 ? text.match(/\d+/) : null;
         hero = el('p', 'next-hero');
         if (match) hero.append(text.slice(0, match.index), el('em', '', match[0]), text.slice(match.index + match[0].length));
         else hero.append(text);
-        side = el('p', 'next-side', el('b', '', clockAt(dep.min)));
-        if (dep.scheduled != null) side.append(dep.min === dep.scheduled ? msg('onTime') : msg('scheduledAt', { time: clockAt(dep.scheduled) }));
+        side = el('p', 'next-side', el('b', '', time));
+      } else if (begun(row, now)) {
+        hero = el('p', 'next-hero words', capitalize(label));
+        side = el('p', 'next-side', el('b', '', msg('until', { time: clock(row.to) })));
       } else {
-        hero = el('p', 'next-hero time', clockAt(dep.min));
-        side = el('p', 'next-side', label);
+        hero = el('p', 'next-hero time', time);
+        side = el('p', 'next-side', row.usual ? el('b', '', label) : label);
       }
-      return el('div', `next-card r${dep.route}`, head, el('div', 'next-times', hero, side));
+      if (plan) side.append(plan);
+      return el('div', `next-card r${row.route}`, head, el('div', 'next-times', hero, side));
     }
 
     function render(animate) {
       const entry = cache[dir];
       if (!entry) return;
-      board.classList.toggle('planned', !entry.live);
+      const now = Date.now();
+      const rows = boardRows(TRIPS[dir].lines, entry.arrivals ? entry : null, now).slice(0, SHOWN);
+      const live = rows.some(row => row.live);
+      board.classList.toggle('planned', !live);
       board.classList.toggle('settled', !animate);
-      $('#board-note').textContent = msg(entry.live ? 'foot' : 'footPlan');
-      if (entry.error) { note(msg('error')); return; }
-      const elapsed = Math.floor((Date.now() - entry.at) / 60_000);
-      const rows = entry.list
-        // A bus that is seen may be late; one that is only planned is gone at its minute.
-        .filter(dep => dep.live || dep.min >= elapsed)
-        .map(dep => ({
-          ...dep,
-          min: Math.max(0, dep.min - elapsed),
-          scheduled: dep.scheduled == null ? null : dep.scheduled - elapsed,
-        }))
-        .slice(0, 4);
+      $('#board-note').textContent = msg(live ? 'foot' : 'footPlan');
       if (!rows.length) { note(msg('empty')); return; }
-      nextSlot.replaceChildren(nextCard(rows[0]));
-      later.replaceChildren(...rows.slice(1).map(dep => {
-        const meta = el('span', dep.live ? 'row-meta live' : 'row-meta', ...(dep.live ? [el('i')] : []), relative(dep.min));
-        return el('li', `r${dep.route}`, el('span', 'bus-tag', dep.route), el('span', 'row-time', clockAt(dep.min)), meta);
+      nextSlot.replaceChildren(nextCard(rows[0], now));
+      later.replaceChildren(...rows.slice(1).map(row => {
+        const meta = el('span', row.live ? 'row-meta live' : 'row-meta', ...(row.live ? [el('i')] : []), left(row, now));
+        return el('li', `r${row.route}`, el('span', 'bus-tag', row.route), el('span', 'row-time', clock(row.from)), meta);
       }));
       laterBlock.hidden = rows.length < 2;
     }
 
-    async function fromTtc(trip) {
-      const path = `/v2/stops/${trip.stop}/arrival-times?locale=en&ignoreScheduledArrivalTimes=false`;
+    async function askTtc(stopId) {
+      const path = `/v2/stops/${stopId}/arrival-times?locale=en&ignoreScheduledArrivalTimes=false`;
       const response = await fetch(`/app/ttc?path=${encodeURIComponent(path)}`, { cache: 'no-store' });
       if (!response.ok) throw new Error(String(response.status));
       const data = await response.json();
-      return (Array.isArray(data) ? data : [])
-        .filter(item => trip.patterns[item.shortName] === item.patternSuffix)
-        .map(item => {
-          const live = Boolean(item.realtime) && Number.isFinite(item.realtimeArrivalMinutes);
-          const scheduled = Number.isFinite(item.scheduledArrivalMinutes) ? item.scheduledArrivalMinutes : null;
-          return { route: item.shortName, live, scheduled: live ? scheduled : null, min: live ? item.realtimeArrivalMinutes : scheduled };
-        })
-        .filter(item => Number.isFinite(item.min) && item.min >= 0 && item.min <= 120)
-        .sort((a, b) => a.min - b.min);
-    }
-
-    let timetable = null;
-    const siteTimetable = () => {
-      timetable ??= fetch('/app/timetable.json').then(response => {
-        if (!response.ok) throw new Error(String(response.status));
-        return response.json();
-      }).catch(error => { timetable = null; throw error; });
-      return timetable;
-    };
-
-    // Today's buses and tomorrow's, on Tbilisi time. Past the days TTC vouches for, the week repeats.
-    async function fromTimetable(trip) {
-      const { schedules } = await siteTimetable();
-      const now = new Date(Date.now() + TBILISI_MS); // to be read as UTC
-      const minute = now.getUTCHours() * 60 + now.getUTCMinutes();
-      const list = [];
-      for (const route of Object.keys(trip.patterns)) {
-        const periods = schedules[`${route}_${trip.direction}`] ?? [];
-        for (const ahead of [0, 1]) {
-          const day = new Date(now.getTime() + ahead * DAY_MS);
-          const period = periods.find(({ serviceDates }) => serviceDates.includes(day.toISOString().slice(0, 10)))
-            ?? periods.find(({ serviceDates }) => serviceDates.some(date => new Date(date).getUTCDay() === day.getUTCDay()));
-          const times = period?.stops.find(({ id }) => id === trip.stop)?.arrivalTimes ?? '';
-          for (const time of times.split(',').filter(Boolean)) {
-            const [hours, minutes] = time.split(':').map(Number);
-            const min = ahead * 1440 + hours * 60 + minutes - minute;
-            if (min >= 0) list.push({ route, live: false, scheduled: null, min });
-          }
-        }
-      }
-      return list.sort((a, b) => a.min - b.min).slice(0, 24);
+      return Array.isArray(data) ? data : [];
     }
 
     async function load(target) {
-      const trip = TRIPS[target];
-      let list = [];
-      try { list = await fromTtc(trip); } catch { /* the timetable below */ }
-      const live = list.length > 0;
-      try {
-        if (!live) list = await fromTimetable(trip);
-        cache[target] = { at: Date.now(), list, live };
-      } catch {
-        cache[target] = { at: Date.now(), error: true };
-      }
+      const { stopId, lines } = TRIPS[target];
+      let arrivals = null;
+      try { if (asksTtc(lines)) arrivals = await askTtc(stopId); } catch { /* as buses usually come */ }
+      cache[target] = { at: Date.now(), arrivals };
       if (target === dir) render(true);
     }
 

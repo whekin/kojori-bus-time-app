@@ -210,8 +210,9 @@ h1 em { font-style: normal; color: var(--accent); }
 .next-hero { margin: 0; font: 800 clamp(24px, 7vw, 28px)/1.1 var(--display); letter-spacing: -0.02em; white-space: nowrap; }
 .next-hero em { font-style: normal; font-size: 1.75em; line-height: .95; }
 .next-hero.time { font-size: clamp(42px, 12vw, 50px); line-height: .95; letter-spacing: -0.03em; font-variant-numeric: tabular-nums; }
+.next-hero.words { flex: 0 1 50%; white-space: normal; }
 .next-side { display: grid; justify-items: end; gap: 2px; margin: 0; text-align: right; font: 600 13px/17px var(--sans); color: var(--text-dim); }
-.next-side b { font: 800 18px/22px var(--display); color: var(--text); font-variant-numeric: tabular-nums; }
+.next-side b { white-space: nowrap; font: 800 18px/22px var(--display); color: var(--text); font-variant-numeric: tabular-nums; }
 .next-card.skeleton .route-badge, .next-card.skeleton .next-hero { color: var(--text-faint); animation: shimmer 1.2s ease-in-out infinite alternate; }
 .next-card.skeleton .route-badge { background: var(--surface-high); }
 @keyframes shimmer { to { opacity: .4; } }

@@ -18,7 +18,7 @@ import { useI18n } from '@/hooks/use-i18n';
 import { capitalize } from '@/i18n/capitalize';
 import { KOJORI_TIMETABLE_START, tripStopId, type ApproachingVehicle, type Favorite } from '@/transit/model';
 import type { PassedEarly } from '@/transit/passed-early';
-import { canCompare, clockLabel, isApproximate, nextBusStatus, waitUntil, type RiderDeparture, type TimeSources } from '@/transit/rider-departure';
+import { canCompare, clockLabel, isApproximate, isFresh, nextBusStatus, waitUntil, type RiderDeparture, type TimeSources } from '@/transit/rider-departure';
 import { UsualTimeHint } from '@/components/usual-time-hint';
 import { WaitingForTimes } from '@/components/waiting-for-times';
 import { RouteTag } from '@/transit/ui';
@@ -64,7 +64,7 @@ export function NextBusCard({ dep, trip, isLoading, news, approach, passed, star
   const colors = useAppColors();
   const styles = getStyles(colors);
   const { t, formatCount, localizedStopName } = useI18n();
-  const { countdownParts, shortCountdown, spokenCountdown, drift } = useCountdown();
+  const { clock: clockOf, countdownParts, shortCountdown, spokenCountdown, drift } = useCountdown();
   // Belongs to one bus: the next one starts closed.
   const [compared, setCompared] = useState<string | null>(null);
   const compareOpen = dep != null && compared === dep.key;
@@ -90,14 +90,18 @@ export function NextBusCard({ dep, trip, isLoading, news, approach, passed, star
   }
 
   const status = nextBusStatus(dep, { approach, start, unseen });
-  const seen = status.kind === 'approaching' || status.kind === 'live' || status.kind === 'waiting';
+  const { notLeft } = dep;
+  const lostFor = dep.live ? dep.sources.ttcMinutesAgo : null;
+  const seen = isFresh(dep) || status.kind === 'waiting' || status.kind === 'not-left';
   const vehicle = status.kind === 'approaching' ? status.vehicle : null;
-  const statusText = capitalize({
+  // A time of a few minutes ago says so, in place of where the bus is: the road below shows that.
+  const statusText = lostFor != null ? `${t('homeSourceTtcLive')} · ${t('homeSourceAgo', { minutes: lostFor })}` : capitalize({
     approaching: () => vehicle!.stopsAway === 0
       ? t('homeYourStopNext')
       : t('homeStopsAway', { stops: formatCount('stops', vehicle!.stopsAway) }),
     live: () => t(dep.basis === 'ours_live' ? 'homeSourceOurLive' : 'homeSourceTtcLive'),
     waiting: () => t('homeBusAtStart'),
+    'not-left': () => t(notLeft!.here ? 'followStillAtStop' : 'followStillWaiting', { time: notLeft!.leavesAt }),
     usual: () => t('homeUsualTime'),
     'first-stop': () => t(tripStopId(trip) === KOJORI_TIMETABLE_START ? 'homeTimetableStart' : 'homeFirstStop'),
     'no-live-data': () => t('homeNoLiveData'),
@@ -106,19 +110,22 @@ export function NextBusCard({ dep, trip, isLoading, news, approach, passed, star
 
   const clock = clockLabel(dep);
   const until = waitUntil(dep);
-  const parts = dep.live ? countdownParts(dep) : until ? null : [[clock, ''] as const];
+  const parts = dep.live ? countdownParts(dep) : until || notLeft ? null : [[clock, ''] as const];
   const size = parts ? figureSize(parts) : 0;
-  const anyMinute = capitalize(t('homeDueNow'));
   const left = shortCountdown(dep);
-  const proof = dep.live
-    ? clock
-    : until
-      ? t('homeUntil', { time: until })
-      : isApproximate(dep, start != null)
-        ? t('homeApproxIn', { countdown: left })
-        : capitalize(dep.basis === 'typical' && dep.minsUntil >= 1 && dep.minsUntil < 60 ? t('timePlusMinutes', { minutes: dep.minsUntil }) : left);
+  // In place of figures. A bus that has not left has none: the soonest it can be here, and that it is late.
+  const words = capitalize(!notLeft ? t('homeDueNow') : notLeft.here ? left : clockOf(dep));
+  const proof = notLeft?.here
+    ? t('homeScheduledTime', { time: notLeft.leavesAt })
+    : dep.live
+      ? clock
+      : until
+        ? t('homeUntil', { time: until })
+        : isApproximate(dep, start != null)
+          ? t('homeApproxIn', { countdown: left })
+          : notLeft ? left : capitalize(dep.basis === 'typical' && dep.minsUntil >= 1 && dep.minsUntil < 60 ? t('timePlusMinutes', { minutes: dep.minsUntil }) : left);
   const planned = dep.driftMinutes ? dep.scheduledTime : null;
-  const offTimetable = dep.basis === 'timetable' || until || dep.farOff
+  const offTimetable = dep.basis === 'timetable' || until || dep.farOff || notLeft?.here
     ? null
     : !dep.scheduledTime
       ? t('homeSourceNotListed')
@@ -130,7 +137,7 @@ export function NextBusCard({ dep, trip, isLoading, news, approach, passed, star
     ? t('homeHeadingTo', { stop: localizedStopName(vehicle.nextStop.id, vehicle.nextStop.name) })
     : null;
 
-  const spokenProof = [dep.live ? clock : until ? proof : spokenCountdown(dep), offTimetable].filter(Boolean).join('. ');
+  const spokenProof = [dep.live ? clock : until || notLeft ? proof : spokenCountdown(dep), offTimetable].filter(Boolean).join('. ');
   const chevron = comparable
     ? <MaterialCommunityIcons name={compareOpen ? 'chevron-up' : 'chevron-down'} size={16} color={colors.textDim} style={styles.chevron} />
     : null;
@@ -169,11 +176,11 @@ export function NextBusCard({ dep, trip, isLoading, news, approach, passed, star
 
         <View style={[styles.answer, stacked && styles.stacked]}>
           <Text
-            accessibilityLabel={dep.live || until ? spokenCountdown(dep) : clock}
+            accessibilityLabel={notLeft ? words : dep.live || until ? spokenCountdown(dep) : clock}
             style={parts
               ? [styles.figure, { fontSize: size, lineHeight: Math.round(size * 1.16) }]
               // A long Georgian word would break in the middle at the usual size.
-              : [styles.anyMinute, /\S{9}/.test(anyMinute) && styles.longWord, stacked && styles.wholeRow]}
+              : [styles.anyMinute, /\S{9}/.test(words) && styles.longWord, stacked && styles.wholeRow]}
             maxFontSizeMultiplier={1.2}>
             {parts?.map(([figure, unit], index) => (
               <React.Fragment key={index}>
@@ -181,7 +188,7 @@ export function NextBusCard({ dep, trip, isLoading, news, approach, passed, star
                 {figure}
                 {unit ? <Text style={styles.unit}>{` ${unit}`}</Text> : null}
               </React.Fragment>
-            )) ?? anyMinute}
+            )) ?? words}
           </Text>
           {comparable ? (
             <Pressable

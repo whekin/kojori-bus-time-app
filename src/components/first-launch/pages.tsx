@@ -172,10 +172,11 @@ function KojoriWay({ trip, direction, now, isActive, onPress }: {
   const { t } = useI18n();
   const [next] = useFavoriteDepartures(trip, isActive, now, { places: false }).rows;
   const name = say(direction);
-  const clock = next && transitTime(next.window.from);
+  const clock = next && transitTime(next.notLeft?.here ? next.notLeft.leavesAt : next.window.from);
   const minutes = next ? riderCountdown(next, now).from : 0;
   const left = !next ? null
     : transitDate(next.window.from) !== transitDate(now) ? t('widgetTomorrow')
+    : next.notLeft ? t('homeNotLeft')
     : riderPhase(next, now) !== 'upcoming' || minutes < 1 ? t('homeDueNow')
     : minutes < 60 ? t('widgetCountdownCompactMinutes', { minutes }) : null;
   return (

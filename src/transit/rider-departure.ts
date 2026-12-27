@@ -24,11 +24,17 @@ const RANGE_MIN_MS = 2 * 60_000;
 export const FAR_OFF_MINUTES = 15;
 /** A bus standing at the first stop this long before departure is likely the next one's. */
 export const START_WAIT_MINUTES = 20;
+/** Older than this a live time says how old it is, here and in the notification (`FRESH` in FollowState.kt). */
+const FRESH_MS = 90_000;
 
 /** Every time we know for one departure, for the side-by-side comparison. */
 export type TimeSources = {
   timetable: number | null;
   ttcLive: number | null;
+  /** Whole minutes since TTC last gave that time, once it is too old to pass for one of now. */
+  ttcMinutesAgo?: number | null;
+  /** The number of the route whose left-out part was taken out of that time, as TTC still counts it in. */
+  ttcShortenedFor?: string | null;
   ourLive: { from: number; to: number; seenSecondsAgo: number } | null;
   typical: { from: number; to: number; samples: number } | null;
 };
@@ -52,7 +58,10 @@ export type RiderDeparture = {
   altScheduledTime?: string;
   /** TTC's official timetable time; absent for a bus that fits no slot. */
   scheduledTime?: string;
+  /** Counted down to by where its bus is. Not one that has yet to leave its first stop, though TTC may time it. */
   live: boolean;
+  /** Its bus still stands where the line starts after its time to leave, and nobody knows when it will; `fromTime` is the soonest it can be here. */
+  notLeft?: { leavesAt: string; here: boolean } | null;
   /** Minutes off the timetable; null when no single seen time can be held against it. */
   driftMinutes: number | null;
   /** Seen, on a city line, and so far off the timetable that it is not worth a word. */
@@ -92,9 +101,10 @@ export function riderDeparture(dep: EstimatedDeparture, now: number): RiderDepar
   const fromTime = transitTime(dep.window.from);
   const scheduledTime = dep.unscheduled ? undefined : transitTime(dep.scheduledEpochMs);
   // A range, or a sighting that could be either of two buses, is not late; it only differs from the plan.
-  const timed = dep.live && !dep.unscheduled && !isRange && dep.altScheduledEpochMs == null;
+  const live = dep.live && !dep.notLeft;
+  const timed = live && !dep.unscheduled && !isRange && dep.altScheduledEpochMs == null;
   const drift = timed ? minutesOff(dep.window.from - dep.scheduledEpochMs) : null;
-  const farOff = dep.live && !requiresVehicleEvidence(dep.boarding)
+  const farOff = live && !requiresVehicleEvidence(dep.boarding)
     && (dep.unscheduled === true || (drift != null && Math.abs(drift) > FAR_OFF_MINUTES));
   return {
     key: dep.key,
@@ -104,18 +114,21 @@ export function riderDeparture(dep: EstimatedDeparture, now: number): RiderDepar
     minsUntilEnd: countdown.to,
     phase: riderPhase(dep, now),
     fromTime,
-    toTime: isRange ? transitTime(dep.window.to) : null,
+    toTime: isRange && !dep.notLeft ? transitTime(dep.window.to) : null,
     vehicleId: dep.ourLive?.vehicleId ?? null,
     altScheduledTime:
       dep.altScheduledEpochMs != null ? transitTime(dep.altScheduledEpochMs) : undefined,
     scheduledTime,
-    live: dep.live,
+    live,
+    notLeft: dep.notLeft ? { leavesAt: transitTime(dep.notLeft.leavesAt), here: dep.notLeft.here } : null,
     driftMinutes: farOff ? null : drift,
     farOff,
     basis: dep.basis,
     sources: {
       timetable: dep.unscheduled ? null : dep.scheduledEpochMs,
       ttcLive: dep.ttcLiveMs,
+      ttcMinutesAgo: dep.timedAt != null && now - dep.timedAt > FRESH_MS ? Math.max(2, Math.floor((now - dep.timedAt) / 60_000)) : null,
+      ttcShortenedFor: dep.shortened && dep.ttcLiveMs != null ? dep.boarding.route.shortName : null,
       ourLive: dep.ourLive
         ? {
             from: dep.ourLive.from,
@@ -168,8 +181,13 @@ export function minutesLeft(
  * Whether a countdown to this bus is only a guess: one minute the timetable promises and nobody has seen.
  * "Any minute" and a range say it themselves, and where the route starts the timetable is what buses go by.
  */
-export function isApproximate(dep: Pick<RiderDeparture, "basis" | "phase" | "minsUntil" | "toTime">, atStart: boolean) {
-  return dep.basis === "timetable" && !atStart && dep.phase === "upcoming" && dep.minsUntil >= 1 && !dep.toTime;
+export function isApproximate(dep: Pick<RiderDeparture, "basis" | "phase" | "minsUntil" | "toTime" | "notLeft">, atStart: boolean) {
+  return !dep.notLeft && dep.basis === "timetable" && !atStart && dep.phase === "upcoming" && dep.minsUntil >= 1 && !dep.toTime;
+}
+
+/** Whether a live time is one of now. TTC loses a bus for a while now and then, and its last time is kept until it finds it again. */
+export function isFresh(dep: Pick<RiderDeparture, "live" | "sources">) {
+  return dep.live && dep.sources.ttcMinutesAgo == null;
 }
 
 /** What is known about the next bus besides its time, best evidence first. */
@@ -180,6 +198,8 @@ export type NextBusStatus =
   | { kind: "live" }
   /** Standing at the first stop, which is yours. */
   | { kind: "waiting" }
+  /** Standing at the first stop, wherever that is, when it should have left. */
+  | { kind: "not-left"; leavesAt: string; here: boolean }
   | { kind: "usual" }
   | { kind: "first-stop" }
   | { kind: "no-live-data" }
@@ -195,7 +215,7 @@ export function couldArriveIn(minutes: number, { drive }: ApproachingVehicle) {
 }
 
 export function nextBusStatus(
-  dep: Pick<RiderDeparture, "live" | "basis" | "vehicleId" | "minsUntil">,
+  dep: Pick<RiderDeparture, "live" | "basis" | "vehicleId" | "minsUntil" | "notLeft">,
   {
     approach,
     start,
@@ -209,6 +229,7 @@ export function nextBusStatus(
     unseen: boolean;
   },
 ): NextBusStatus {
+  if (dep.notLeft) return { kind: "not-left", ...dep.notLeft };
   if (dep.live) {
     // Our model's sighting names its vehicle; for a TTC estimate it is the closest bus that fits.
     const vehicle = dep.vehicleId

@@ -20,6 +20,10 @@ export type EstimatedDeparture = TransitDeparture & {
   typical: { at: number; from: number; to: number; samples: number } | null;
   /** A bus our model sees that fits no timetable slot. */
   unscheduled: boolean;
+  /** TTC has lost the bus since, and this is when it last timed it; see held-live.ts. */
+  timedAt?: number;
+  /** The bus still stands where its line starts, though it should have left at `leavesAt`: nobody knows when it will. */
+  notLeft?: { leavesAt: number; /** That is the rider's own stop. */ here: boolean };
   /**
    * When the bus may come: from the earliest moment a rider should already be
    * at the stop to the latest it is still expected. The row stays on screen
@@ -95,6 +99,31 @@ function arrivalWindow(row: Omit<EstimatedDeparture, "window">) {
   }
   if (row.basis === "typical" && row.typical) return plannedWindow(row);
   return { from: row.epochMs, to: row.epochMs };
+}
+
+/**
+ * The departure whose bus still stands where the line starts after its time to leave. TTC goes on timing it as if it
+ * were about to set off, so there is nothing to count down to: the soonest it can be here is one drive from now, as
+ * the notification of a followed bus says it (`waiting` in FollowState.kt).
+ */
+export function withBusesNotLeft<T extends EstimatedDeparture>(
+  rows: readonly T[],
+  /** By boarding: which trip has not left, by the time it leaves the first stop, and whether that is the rider's stop. */
+  notLeft: ReadonlyMap<string, { leavesAt: number; here: boolean }>,
+  /** When the trip behind a departure leaves the first stop. */
+  leaves: (row: T) => number | null,
+  now: number,
+): T[] {
+  let changed = false;
+  const out = rows.map((row) => {
+    const late = row.unscheduled ? undefined : notLeft.get(boardingKey(row.boarding));
+    if (!late || leaves(row) !== late.leavesAt) return row;
+    changed = true;
+    const soonest = now + Math.max(0, plannedWindow(row).from - late.leavesAt);
+    const from = late.here ? now : row.live ? Math.max(soonest, row.epochMs) : soonest;
+    return { ...row, notLeft: late, window: { from, to: Math.max(row.window.to, from + 1) } };
+  });
+  return changed ? out.sort(byWindow) : out;
 }
 
 /** A live bus is tied to a timetable slot only when they are this close. */
@@ -217,12 +246,11 @@ export function withOurTimes(
   // Ordered by when a rider must be ready, so a bus that may come first is never listed below one that comes later.
   return [...estimated, ...extra]
     .map((row) => ({ ...row, window: arrivalWindow(row) }))
-    .sort(
-      (a, b) =>
-        a.window.from - b.window.from ||
-        a.scheduledEpochMs - b.scheduledEpochMs ||
-        a.key.localeCompare(b.key),
-    );
+    .sort(byWindow);
+}
+
+export function byWindow(a: EstimatedDeparture, b: EstimatedDeparture) {
+  return a.window.from - b.window.from || a.scheduledEpochMs - b.scheduledEpochMs || a.key.localeCompare(b.key);
 }
 
 /**

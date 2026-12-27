@@ -79,7 +79,7 @@
         </div>
 
         <!-- A real trip in the look of the app's Buses screen, filled in by landing.js from the
-             TTC proxy the app uses, or from the site's own timetable when TTC does not answer. -->
+             TTC proxy the app uses, or from what the app knows by itself when TTC does not answer. -->
         <div class="board rise" id="board">
           <div class="board-top">
             <p class="board-dir">
@@ -113,15 +113,17 @@
             <span data-msg="scheduledAt" data-i18n="bScheduledAt">scheduled at {time}</span>
             <span data-msg="onTime" data-i18n="bOnTime">on time</span>
             <span data-msg="now" data-i18n="bNow">now</span>
+            <span data-msg="usual" data-i18n="bUsual">Usual time</span>
+            <span data-msg="anyMinute" data-i18n="bAnyMinute">any minute</span>
+            <span data-msg="until" data-i18n="bUntil">until {time}</span>
             <span data-msg="in-one" data-i18n="bInOne">in {count} min</span>
             <span data-msg="in-few" data-i18n="bInFew">in {count} mins</span>
             <span data-msg="in-many" data-i18n="bInMany">in {count} mins</span>
             <span data-msg="in-other" data-i18n="bInOther">in {count} mins</span>
             <span data-msg="in-hours" data-i18n="bInHours">in {hours} h {minutes} min</span>
             <span data-msg="foot" data-i18n="bFoot">Real TTC data, right now. Save your own trips in the app.</span>
-            <span data-msg="footPlan" data-i18n="bFootPlan">Times from TTC's timetable. Save your own trips in the app.</span>
+            <span data-msg="footPlan" data-i18n="bFootPlan">Times from TTC's timetable and from when buses usually come. Save your own trips in the app.</span>
             <span data-msg="empty" data-i18n="bEmpty">No buses on this trip in the next hour.</span>
-            <span data-msg="error" data-i18n="bError">Couldn't reach TTC. Try again in a moment.</span>
           </div>
         </div>
       </div>

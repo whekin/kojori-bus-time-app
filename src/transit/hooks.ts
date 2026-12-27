@@ -1,8 +1,9 @@
 import {etaPreviewEnabled,etaPreviewBoardingEnabled,fetchEtaPreview,selectEtaPreview} from './eta-preview';
 import {watchDeadline,displayNow} from './deadline';
-import {withOurTimes,withRecentSlots} from './our-times';
+import {withBusesNotLeft,withOurTimes,withRecentSlots} from './our-times';
+import {holdTimed,rememberTimed,type Feed,type LastTimed} from './held-live';
 import {emptySlotMemory,rememberSlots,settleRows,withLastLive,withoutPassed,type SlotMemory} from './slot-memory';
-import {passageMatters,passedDepartures} from './passed-stop';
+import {passageMatters,passedDepartures,standingAtStop} from './passed-stop';
 import {bakedTypical,fetchTypical,typicalBoardingEnabled,usualAt} from './typical';
 import { useQueries } from "@tanstack/react-query";
 import { useEffect, useState } from "react";
@@ -27,6 +28,8 @@ import {
   arrivalsByRoad,
   startsAtBoarding,
   departedFromStart,
+  distanceMeters,
+  notLeftYet,
   tripStartEpochMs,
   vehicleWaitingAtStart,
   boardingKey,
@@ -40,6 +43,9 @@ import {
   scheduledDepartures,
   type Favorite,
 } from "./model";
+
+/** The rider's stop is where the line starts when it is this near to that. */
+const AT_STOP_M = 150;
 
 /** How far back a timetable slot may still be waiting for a late bus; matches the largest usual offset typical.ts accepts. */
 const RECENT_SLOT_LOOKBACK_MS = 90 * 60_000;
@@ -116,6 +122,10 @@ export function useFavoriteDepartures(
   const positions = useQueries({
     queries: patterns.map((b, i) => positionsQuery(b, active && wantsPositions[i]!, 30_000)),
   });
+  // Only what is there already: the map asks for them, and 380 and 316 bring theirs along.
+  const lineStops = useQueries({
+    queries: patterns.map((b) => ({ ...stopsQuery(b, ttcLocale), enabled: false })),
+  });
   const positionsFor = (boarding: Boarding) =>
     positions[patterns.findIndex((b) => patternKey(b) === patternKey(boarding))];
   // At a pattern's first stop the timetable is the time to go by; positions
@@ -186,7 +196,8 @@ export function useFavoriteDepartures(
         now + 60_000,
       );
       const liveTimes = arrivalsByRoad(boarding, schedule?.data ?? [], arrival?.data ?? [], freshVehicles ?? [], now, arrival?.dataUpdatedAt ?? 0);
-      return { boarding, scheduled, recent, arrival, liveTimes, vehicleCount, approaching, evidenceAt: !requiresVehicleEvidence(boarding) || vehicles?.isError ? 0 : vehicles?.dataUpdatedAt ?? 0 };
+      const standing = freshVehicles ? standingAtStop(boarding, schedule?.data ?? [], freshVehicles, now) : [];
+      return { boarding, scheduled, recent, arrival, liveTimes, vehicleCount, approaching, standing, evidenceAt: !requiresVehicleEvidence(boarding) || vehicles?.isError ? 0 : vehicles?.dataUpdatedAt ?? 0 };
     });
   const backend = useQueries({
     queries: contexts.map(({ boarding, scheduled, vehicleCount, evidenceAt }) => ({
@@ -234,6 +245,7 @@ export function useFavoriteDepartures(
   }));
   const [storedMemory, setMemory] = useState<SlotMemory>(emptySlotMemory);
   const [storedEarly, setEarly] = useState<readonly PassedEarly[]>([]);
+  const [storedTimed, setTimed] = useState<LastTimed>({});
   // The source merges drop a slot once its timetable time passes; it comes back
   // so a usual-time window can keep it on screen until the window closes.
   // Slots known to be gone go before live sightings are matched, so a sighting
@@ -263,7 +275,32 @@ export function useFavoriteDepartures(
   // rememberSlots returns the same object when nothing changed, so the update
   // during render settles after one pass.
   const memory = rememberSlots(storedMemory, [], cardNow, matched);
-  const estimated = withLastLive(matched, memory, cardNow);
+  // Only while TTC answers: a time it cannot be asked about again goes by the rules for old answers, as ever.
+  const feeds = new Map(contexts.map(({ boarding, arrival, approaching, standing }): [string, Feed] => [boardingKey(boarding), {
+    answeredAt: arrivalSource === 'ttc' && arrival && !arrival.isError && now - arrival.dataUpdatedAt <= 90_000 ? arrival.dataUpdatedAt : 0,
+    approaching: startBoardings.includes(boarding) ? [] : approaching,
+    standing,
+  }]));
+  const timed = rememberTimed(storedTimed, matched, feeds, cardNow);
+  if (timed !== storedTimed) setTimed(timed);
+  // Buses that should be on the road and still stand where their line starts.
+  const notLeft = new Map(served.flatMap((boarding) => {
+    const query = positionsFor(boarding);
+    const stops = lineStops[patterns.findIndex((b) => patternKey(b) === patternKey(boarding))]?.data ?? [];
+    if (!query?.data || query.isError || now - query.dataUpdatedAt > 90_000) return [];
+    const leavesAt = notLeftYet(boarding, scheduleFor(boarding), stops, query.data, query.dataUpdatedAt, cardNow);
+    if (leavesAt == null) return [];
+    const { lat, lon } = boarding.stop, [place] = stops;
+    const here = startBoardings.includes(boarding) ||
+      (lat != null && lon != null && distanceMeters(lat, lon, place!.lat!, place!.lon!) <= AT_STOP_M);
+    return [[boardingKey(boarding), { leavesAt, here }] as const];
+  }));
+  const estimated = withBusesNotLeft(
+    withLastLive(holdTimed(matched, timed, feeds, cardNow), memory, cardNow),
+    notLeft,
+    (row) => tripStartEpochMs(row.boarding, scheduleFor(row.boarding), row.scheduledEpochMs),
+    cardNow,
+  );
   const settled = settleRows(estimated, memory, cardNow);
   // The bus that has gone is on the map: a departure whose bus TTC shows driving
   // away from the stop is over, neither next nor "not confirmed". Remembered, so
@@ -284,9 +321,9 @@ export function useFavoriteDepartures(
         departedFromStart(boarding, schedule, vehicles, row.scheduledEpochMs, cardNow))
       .map((row) => row.key),
   ])]);
-  // A bus TTC still times is still coming.
+  // A bus TTC still times is still coming; one it has stopped timing may be gone.
   const departedKeys = [...settled.catchable, ...settled.overdue]
-    .filter((row) => !row.live && gone.has(row.key))
+    .filter((row) => (!row.live || row.timedAt != null) && gone.has(row.key))
     .map((row) => row.key);
   const catchable = settled.catchable.filter((row) => !departedKeys.includes(row.key));
   const told = useOneRowPerBus([...catchable, ...settled.overdue.filter((row) => !departedKeys.includes(row.key))], active);

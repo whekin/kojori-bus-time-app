@@ -508,6 +508,8 @@ export default function TimetableScreen({
   const until = nextBus && waitUntil(nextBus);
   const note = without && !nextTime
     ? [notServed(without), servedNearest(without)].filter(Boolean).join(". ")
+    : nextBus?.notLeft
+    ? [capitalize(t("homeNotLeft")), nextBus.notLeft.here ? t("homeScheduledTime", { time: nextBus.notLeft.leavesAt }) : t("followHereAfter", { time: nextBus.fromTime })].join(" · ")
     : until
     ? `${capitalize(t("homeDueNow"))}, ${t("homeUntil", { time: until })}`
     : nextTime

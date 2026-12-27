@@ -5,7 +5,7 @@ import { useI18n } from '@/hooks/use-i18n';
 import { arrivalsQuery, planQuery } from '@/transit/data';
 import { useFavoriteDepartures } from '@/transit/hooks';
 import { KOJORI_TRIP_IDS, readyKojoriTrips } from '@/transit/legacy';
-import { boardingKey, type Favorite } from '@/transit/model';
+import { boardingKey, transitTime, type Favorite } from '@/transit/model';
 import { askedStopId, boardOrder, canCatch, nextInTime, nextOf, plannedAndSeen, rowTime, type BoardRow, type RowTime } from '@/transit/near-board';
 import { boardingOf } from '@/transit/network';
 import { riderCountdown } from '@/transit/our-times';
@@ -77,7 +77,9 @@ export function useNearTimes(rows: BoardRow[], now: number, { active, onFoot, ty
     }
     for (const dep of kojori[KOJORI_TRIP_IDS[row.kojori]]!.rows) {
       const minutes = riderCountdown(dep, now).from;
-      if (!onFoot || canCatch(minutes, row.meters)) return rowTime(minutes, dep.live, now);
+      if (onFoot && !canCatch(minutes, row.meters)) continue;
+      // Nobody knows when one leaves that is late in leaving, so there is nothing to count down to.
+      return dep.notLeft ? { minutes, live: false, clock: transitTime(dep.notLeft.here ? dep.notLeft.leavesAt : dep.window.from) } : rowTime(minutes, dep.live, now);
     }
     return null;
   }

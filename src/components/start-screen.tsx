@@ -99,6 +99,8 @@ type ServiceDeparture = {
   daysUntil: number;
   /** Inside its window: the bus may come any minute, not necessarily now. */
   due: boolean;
+  /** It has not left its first stop though it should have; `here` when that is the rider's stop. */
+  notLeft: { here: boolean } | null;
 };
 
 /** The earliest moment the bus may come: a glance card must never promise more time than the rider has. */
@@ -106,13 +108,18 @@ function toServiceDeparture(dep: EstimatedDeparture, now: number): ServiceDepart
   return {
     key: dep.key,
     route: dep.boarding.route,
-    time: transitTime(dep.window.from),
+    time: transitTime(dep.notLeft?.here ? dep.notLeft.leavesAt : dep.window.from),
+    notLeft: dep.notLeft ?? null,
     minsUntil: riderCountdown(dep, now).from,
     due: riderPhase(dep, now) !== 'upcoming',
     daysUntil: Math.round(
       (Date.parse(transitDate(dep.window.from)) - Date.parse(transitDate(now))) / 86_400_000,
     ),
   };
+}
+
+function departureClock({ time, notLeft }: ServiceDeparture, t: ReturnType<typeof useI18n>['t']) {
+  return notLeft && !notLeft.here ? t('homeAfter', { time }) : time;
 }
 
 function compactDepartureCountdown(
@@ -123,6 +130,7 @@ function compactDepartureCountdown(
     return t('startInDays', { days: departure.daysUntil });
   }
   if (departure.daysUntil === 1) return t('widgetTomorrow');
+  if (departure.notLeft) return t('homeNotLeft');
   if (departure.due || departure.minsUntil <= 0) return t('homeDueNow');
   if (departure.minsUntil < 60) {
     return t('widgetCountdownCompactMinutes', { minutes: departure.minsUntil });
@@ -144,6 +152,7 @@ function fullDepartureCountdown(
     return t('startInDays', { days: departure.daysUntil });
   }
   if (departure.daysUntil === 1) return t('widgetTomorrow');
+  if (departure.notLeft) return t('homeNotLeft');
   if (departure.due || departure.minsUntil <= 0) return t('homeDueNow');
   if (departure.minsUntil < 60) {
     return formatRelativeDuration('future', 'minute', departure.minsUntil);
@@ -222,21 +231,26 @@ function CardSchedule({
       {goneLine}
       <View style={styles.primaryDeparture}>
         <RouteTag route={primary.route} trip={trip} />
-        <Text style={styles.primaryTime} numberOfLines={1} maxFontSizeMultiplier={1.3}>
-          {primary.time}
-        </Text>
-        <Text style={styles.primaryCountdown} numberOfLines={2} maxFontSizeMultiplier={1.4}>
-          {width < 400 && primary.minsUntil >= 60
-            ? compactDepartureCountdown(primary, t)
-            : capitalize(fullDepartureCountdown(primary, t, formatRelativeDuration))}
+        {/* Large figures would promise a time that nobody can. */}
+        {primary.notLeft ? null : (
+          <Text style={styles.primaryTime} numberOfLines={1} maxFontSizeMultiplier={1.3}>
+            {primary.time}
+          </Text>
+        )}
+        <Text style={[styles.primaryCountdown, primary.notLeft && styles.primaryLate]} numberOfLines={2} maxFontSizeMultiplier={1.4}>
+          {primary.notLeft
+            ? `${capitalize(t('homeNotLeft'))} · ${t(primary.notLeft.here ? 'homeScheduledTime' : 'followHereAfter', { time: primary.time })}`
+            : width < 400 && primary.minsUntil >= 60
+              ? compactDepartureCountdown(primary, t)
+              : capitalize(fullDepartureCountdown(primary, t, formatRelativeDuration))}
         </Text>
       </View>
       {overdueLine}
       {next ? (
         <View style={styles.laterRow}>
           <RouteTag route={next.route} trip={trip} />
-          <Text style={styles.laterText} numberOfLines={1}>
-            {`${next.time}  ·  ${compactDepartureCountdown(next, t)}`}
+          <Text style={styles.laterText} numberOfLines={next.notLeft ? 2 : 1}>
+            {`${departureClock(next, t)}  ·  ${compactDepartureCountdown(next, t)}`}
           </Text>
         </View>
       ) : null}
@@ -346,7 +360,7 @@ function TripCard({
   const goTo = visible.length
     ? t('startGoToWithDepartures', {
       place, stop: stopName,
-      departures: visible.map(dep => `${dep.route.shortName} ${dep.time}`).join(', '),
+      departures: visible.map(dep => `${dep.route.shortName} ${departureClock(dep, t)}`).join(', '),
     })
     : t('startGoTo', { place });
   const label = [goTo, gone, notServed].filter(Boolean).join('. ');
@@ -371,7 +385,7 @@ function TripCard({
 
   if (list) {
     const size = width < 350 ? 46 : width < 380 ? 54 : 66;
-    const soon = primary && !primary.daysUntil && primary.minsUntil < 6;
+    const soon = primary && !primary.daysUntil && !primary.notLeft && primary.minsUntil < 6;
     const route = primary?.route ?? activeBoardings(trip)[0].route;
     return (
       <View style={[styles.row, pressed && { backgroundColor: colors.surfaceHigh }]}>
@@ -399,7 +413,7 @@ function TripCard({
                 <View style={styles.rowTime}>
                   <Text style={styles.rowClock} numberOfLines={1} adjustsFontSizeToFit maxFontSizeMultiplier={1.25}>{primary.time}</Text>
                   <Text style={[styles.rowCountdown, soon && { color: colors.primary }]} maxFontSizeMultiplier={1.3}>
-                    {!primary.daysUntil && !primary.due && primary.minsUntil > 0 && primary.minsUntil < 60
+                    {!primary.daysUntil && !primary.due && !primary.notLeft && primary.minsUntil > 0 && primary.minsUntil < 60
                       ? formatDuration('minute', primary.minsUntil)
                       : compactDepartureCountdown(primary, t)}
                   </Text>
@@ -746,6 +760,7 @@ function createStyles(C: AppColors) {
       borderTopWidth: StyleSheet.hairlineWidth,
       borderTopColor: C.borderStrong,
       paddingTop: 10,
+      minHeight: 54,
       flexDirection: 'row',
       alignItems: 'center',
       gap: 10,
@@ -768,6 +783,7 @@ function createStyles(C: AppColors) {
       fontWeight: '700',
       textAlign: 'right',
     },
+    primaryLate: { textAlign: 'left' },
     laterRow: { flexDirection: 'row', alignItems: 'center', gap: 10 },
     laterText: {
       flexShrink: 1,

@@ -13,7 +13,6 @@ import { useMapFocus } from '@/hooks/use-map-focus';
 import { useFavorites } from '@/transit/favorites';
 import { useFollow } from '@/transit/follow-context';
 import { transitTime, tripStopId, tripStops } from '@/transit/model';
-import { clockLabel } from '@/transit/rider-departure';
 import { createThemedStyles } from '@/utils/themed-styles';
 
 /**
@@ -30,7 +29,7 @@ export function FollowedStrip({ board, opened, onHeight }: {
   const colors = useAppColors();
   const styles = getStyles(colors);
   const { t, localizedStopName } = useI18n();
-  const { shortCountdown } = useCountdown();
+  const { clock, shortCountdown } = useCountdown();
   const { followed, silent, stop } = useFollow();
   const { state, select, setStop } = useFavorites();
   const { lookAt } = useMapFocus();
@@ -58,7 +57,7 @@ export function FollowedStrip({ board, opened, onHeight }: {
     } else lookAt(trip.id, at, tripStopId(trip));
   }
   const said = shown
-    ? [followed.route.shortName, listed ? clockLabel(listed) : transitTime(followed.from), here && listed ? shortCountdown(listed) : localizedStopName(followed.stop)].join(' · ')
+    ? [followed.route.shortName, listed ? clock(listed) : transitTime(followed.from), here && listed ? shortCountdown(listed) : localizedStopName(followed.stop)].join(' · ')
     : null;
   // It goes with the words it had.
   const [words, setWords] = useState(said);

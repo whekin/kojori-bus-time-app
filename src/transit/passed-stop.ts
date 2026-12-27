@@ -92,6 +92,14 @@ export function hasLeftStop({ stop: { lat, lon } }: Boarding, selected: number, 
   );
 }
 
+/** The buses that stand at the boarding stop with their doors open while TTC already names the one after it. */
+export function standingAtStop(boarding: Boarding, periods: SchedulePeriod[], positions: Position[], now: number): string[] {
+  const line = stopOnLine(boarding, periods, now);
+  return !line?.selected ? [] : positions
+    .filter((position) => line.nextOf(position) === line.selected + 1 && !hasLeftStop(boarding, line.selected, line.selected + 1, position))
+    .map(({ vehicleId }) => vehicleId);
+}
+
 /**
  * Keys of the departures whose bus has already driven past the boarding stop,
  * early or late. TTC shows vehicles, not trips: when a bus was at the stop is

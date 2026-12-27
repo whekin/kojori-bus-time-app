@@ -13,7 +13,7 @@ import { useI18n } from '@/hooks/use-i18n';
 import { capitalize } from '@/i18n/capitalize';
 import { useFollow } from '@/transit/follow-context';
 import type { Favorite } from '@/transit/model';
-import { canCompare, clockLabel, type RiderDeparture } from '@/transit/rider-departure';
+import { canCompare, isFresh, type RiderDeparture } from '@/transit/rider-departure';
 import { RouteTag } from '@/transit/ui';
 import { createThemedStyles } from '@/utils/themed-styles';
 
@@ -30,16 +30,16 @@ export const BELL_ROOM = BELL_SIDE + BELL_SIZE + LINE_GAP;
 /** The line in words, for screen readers. */
 export function useSpokenLine() {
   const { t } = useI18n();
-  const { spokenCountdown } = useCountdown();
+  const { clock, spokenCountdown } = useCountdown();
   const { followed } = useFollow();
   return (dep: RiderDeparture, counted: boolean) => {
     const moved = dep.driftMinutes ?? 0;
     return [
       dep.route.shortName,
-      clockLabel(dep),
+      clock(dep),
       moved ? t(moved > 0 ? 'homeDeltaLateA11y' : 'homeDeltaEarlyA11y', { minutes: Math.abs(moved) }) : null,
       counted ? spokenCountdown(dep) : null,
-      dep.live ? t('liveEstimate') : null,
+      isFresh(dep) ? t('liveEstimate') : null,
       followed?.key === dep.key ? t('followOn') : null,
     ].filter(Boolean).join(', ');
   };
@@ -56,19 +56,20 @@ export function BusLine({ dep, trip, tagged, counted, open, mark }: {
   mark?: SharedValue<number>;
 }) {
   const styles = getStyles(useAppColors());
-  const { shortCountdown } = useCountdown();
+  const { clock, shortCountdown } = useCountdown();
+  const fresh = isFresh(dep);
   // Enlarged, it leaves no room for the bell, and what opens tells the timetable's time as well.
   const tight = useWindowDimensions().fontScale > 1.1 && open;
   return (
     <>
       {tagged ? <RouteTag route={dep.route} trip={trip} /> : null}
-      <Text style={styles.time} numberOfLines={1} maxFontSizeMultiplier={1.4}>{clockLabel(dep)}</Text>
+      <Text style={styles.time} numberOfLines={1} maxFontSizeMultiplier={1.4}>{clock(dep)}</Text>
       {dep.driftMinutes && !tight ? <PlannedTime time={dep.scheduledTime!} /> : null}
       {mark ? <Mark opening={mark} /> : null}
       {counted ? (
         <View style={styles.left}>
-          {dep.live ? <LiveDot /> : null}
-          <Text style={[styles.leftText, dep.live && styles.leftLive]} numberOfLines={3} maxFontSizeMultiplier={1.4}>
+          {fresh ? <LiveDot /> : null}
+          <Text style={[styles.leftText, fresh && styles.leftLive]} numberOfLines={3} maxFontSizeMultiplier={1.4}>
             {shortCountdown(dep)}
           </Text>
         </View>

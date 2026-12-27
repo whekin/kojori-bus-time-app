@@ -32,7 +32,7 @@ import { MEDIUM_COLUMN_WIDTH, ScreenSizeProvider, useBottomTabInset, useScreenSi
 import { useReducedMotion } from '@/hooks/use-reduced-motion';
 import { useStopBoard } from '@/hooks/use-stop-board';
 import type { Favorite } from '@/transit/model';
-import { clockLabel, isApproximate } from '@/transit/rider-departure';
+import { isApproximate, isFresh } from '@/transit/rider-departure';
 import { RouteTag } from '@/transit/ui';
 import { createThemedStyles } from '@/utils/themed-styles';
 
@@ -303,7 +303,7 @@ function Fade({ color, up = false }: { color: string; up?: boolean }) {
 function BriefBus({ board: { next, loading, unknown, nextBusDay, start, notServed: [without] }, trip }: { board: Board; trip: Favorite }) {
   const themed = getStyles(useAppColors());
   const { t } = useI18n();
-  const { shortCountdown } = useCountdown();
+  const { clock, shortCountdown } = useCountdown();
   const { notServed } = useNotServed();
   if (!next && without) return <Text style={themed.briefText} numberOfLines={1}>{notServed(without)}</Text>;
   if (!next) return loading ? null : <Text style={themed.briefText} numberOfLines={1}>{t(unknown ? 'homeTimesUnknown' : 'homeNoDepartures')}</Text>;
@@ -311,8 +311,8 @@ function BriefBus({ board: { next, loading, unknown, nextBusDay, start, notServe
   return (
     <View style={styles.brief}>
       <RouteTag route={next.route} trip={trip} />
-      <Text style={themed.briefClock} numberOfLines={1} maxFontSizeMultiplier={1.3}>{[nextBusDay, clockLabel(next)].filter(Boolean).join(' ')}</Text>
-      {next.live ? <LiveDot /> : null}
+      <Text style={themed.briefClock} numberOfLines={1} maxFontSizeMultiplier={1.3}>{[nextBusDay, clock(next)].filter(Boolean).join(' ')}</Text>
+      {isFresh(next) ? <LiveDot /> : null}
       {/* The hours until tomorrow's bus help nobody, and there is room for one thing only. */}
       {nextBusDay ? null : (
         <Text style={[themed.briefText, styles.shrink]} numberOfLines={1} maxFontSizeMultiplier={1.3}>

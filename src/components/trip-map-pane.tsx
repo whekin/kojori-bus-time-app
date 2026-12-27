@@ -54,7 +54,7 @@ import { useWinterMap } from '@/scene/use-scene-look';
 import { findStop, type SchedulePeriod, type StopInfo } from '@/services/ttc';
 import { scheduleQuery } from '@/transit/data';
 import { useTransitNow } from '@/transit/hooks';
-import { isPlainBus, nextLineStart, patternKey, transitTime, tripStops, type Favorite } from '@/transit/model';
+import { isPlainBus, nextLineStart, notLeftYet, patternKey, transitTime, tripStops, type Favorite } from '@/transit/model';
 import { hasCoordinates } from '@/transit/trip-stops';
 import { patternLabel } from '@/transit/kojori';
 import { routeColor, transitModeIcon } from '@/transit/ui';
@@ -208,7 +208,11 @@ function MountedMap({ trip, isActive, suspended = false, cover }: TripMapPanePro
     const stopsAway = heading >= 0 ? Math.max(0, mine - heading - skipped.stops) : -1;
     const etaMinutes = byRoad == null ? null : Math.max(1, byRoad - skipped.saved);
     const { route: line, pattern } = route.boarding;
-    const leavesAt = waiting ? nextLineStart(route.boarding, schedules[routes.indexOf(route)] ?? [], now) : null;
+    const periods = schedules[routes.indexOf(route)] ?? [];
+    // One that should have left has no time any more, and of two that stand there nobody can tell which it is.
+    const late = waiting && notLeftYet(route.boarding, periods, route.stops, vehicles.filter(other => other.route === route)
+      .map(({ key: vehicleId, nextStopId: next, fix: { rawCoordinate: at } }) => ({ vehicleId, nextStopId: next, lat: at.latitude, lon: at.longitude })), now, now) != null;
+    const leavesAt = waiting && !late ? nextLineStart(route.boarding, periods, now) : null;
     const marker: TripMapVehicle = {
       key,
       routeKey: route.key,

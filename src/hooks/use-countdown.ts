@@ -1,9 +1,12 @@
 import { useI18n } from '@/hooks/use-i18n';
-import { minutesLeft, type RiderDeparture } from '@/transit/rider-departure';
+import { clockLabel, minutesLeft, type RiderDeparture } from '@/transit/rider-departure';
 
-type Left = Pick<RiderDeparture, 'live' | 'phase' | 'minsUntil' | 'minsUntilEnd' | 'toTime'>;
+type Left = Pick<RiderDeparture, 'live' | 'phase' | 'minsUntil' | 'minsUntilEnd' | 'toTime' | 'notLeft'>;
 
-/** How long until a bus, in words. "Any minute" once it can come at any moment, a range while that is unsure. */
+/**
+ * How long until a bus, in words. "Any minute" once it can come at any moment, a range while that is unsure, and no
+ * minutes at all for one that should have left its first stop and has not.
+ */
 export function useCountdown() {
   const { t, formatDuration, formatRelativeDuration } = useI18n();
 
@@ -25,12 +28,16 @@ export function useCountdown() {
   }
 
   return {
+    /** When it comes; "after 16:57" for one that has not left yet, and its own time where it stands before the rider. */
+    clock: (dep: Pick<RiderDeparture, 'live' | 'fromTime' | 'toTime' | 'notLeft'>) =>
+      !dep.notLeft ? clockLabel(dep) : dep.notLeft.here ? dep.notLeft.leavesAt : t('homeAfter', { time: dep.fromTime }),
     countdownParts,
     /** "12 mins" */
-    shortCountdown: (dep: Left) =>
+    shortCountdown: (dep: Left) => dep.notLeft ? t('homeNotLeft') :
       countdownParts(dep)?.map(part => part.join(' ')).join(' ') ?? t('homeDueNow'),
     /** "in 12 mins" */
     spokenCountdown(dep: Left) {
+      if (dep.notLeft) return t('homeNotLeft');
       const left = minutesLeft(dep);
       if (!left) return t('homeDueNow');
       if (left.to != null) return t('homeInRange', { from: left.from, to: left.to });

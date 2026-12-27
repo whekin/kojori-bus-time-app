@@ -1,5 +1,5 @@
 import { boardingKey } from "./model";
-import { OVERDUE_HOLD_MS, riderPhase, type EstimatedDeparture } from "./our-times";
+import { byWindow, OVERDUE_HOLD_MS, riderPhase, type EstimatedDeparture } from "./our-times";
 
 /**
  * What the screen has learned about slots across refreshes. A poll only says
@@ -99,14 +99,7 @@ export function withLastLive<T extends EstimatedDeparture>(
     widened = true;
     return { ...row, window };
   });
-  return widened
-    ? out.sort(
-        (a, b) =>
-          a.window.from - b.window.from ||
-          a.scheduledEpochMs - b.scheduledEpochMs ||
-          a.key.localeCompare(b.key),
-      )
-    : out;
+  return widened ? out.sort(byWindow) : out;
 }
 
 /**
