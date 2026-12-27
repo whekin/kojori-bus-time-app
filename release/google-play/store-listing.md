@@ -51,7 +51,7 @@ Transit data comes from the TTC public API. Live times are estimates and may cha
 - Privacy policy URL: https://gzaap.whekin.dev/privacy
 - Terms of service URL: https://gzaap.whekin.dev/terms
 - Contact email or support URL
-- Support URL: https://github.com/whekin/kojori-bus-time-app/issues
+- Support URL: https://github.com/whekin/gzaap/issues
 
 ## Compliance notes
 

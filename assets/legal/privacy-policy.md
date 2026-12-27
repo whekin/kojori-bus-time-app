@@ -61,4 +61,4 @@ We may update this policy from time to time. The latest version is always on thi
 
 ## 10. Contact
 
-Questions: https://github.com/whekin/kojori-bus-time-app/issues
+Questions: https://github.com/whekin/gzaap/issues

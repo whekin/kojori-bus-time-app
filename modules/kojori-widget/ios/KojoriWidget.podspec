@@ -4,7 +4,7 @@ Pod::Spec.new do |s|
   s.summary = 'Offline favorite transit snapshots for Home Screen widgets'
   s.description = s.summary
   s.author = 'Kojoring Time'
-  s.homepage = 'https://github.com/whekin/kojori-bus-time-app'
+  s.homepage = 'https://github.com/whekin/gzaap'
   s.license = { :type => 'MIT' }
   s.platforms = { :ios => '16.4' }
   s.source = { :git => '' }

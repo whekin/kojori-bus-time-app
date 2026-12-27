@@ -3,7 +3,7 @@
   "configVersion": 1,
   "workspaces": {
     "": {
-      "name": "kojori-bus-time-app",
+      "name": "gzaap",
       "dependencies": {
         "@expo-google-fonts/golos-text": "^0.4.2",
         "@expo-google-fonts/noto-sans-georgian": "^0.4.4",

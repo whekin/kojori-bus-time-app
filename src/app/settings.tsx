@@ -102,10 +102,10 @@ const TTC_DATASETS: {
   { value: 'routeStops', labelKey: 'settingsDatasetStops', captionKey: 'settingsDatasetStopsNote', requestsKey: 'settingsDatasetFourSlowRequests', syncTitleKey: 'settingsSyncDatasetRouteStops', accent: 'route316' },
   { value: 'polylines', labelKey: 'settingsDatasetPolylines', captionKey: 'settingsDatasetPolylinesNote', requestsKey: 'settingsDatasetFourSlowRequests', syncTitleKey: 'settingsSyncDatasetPolylines', accent: 'primary' },
 ];
-const LEGAL_BASE_URL = 'https://github.com/whekin/kojori-bus-time-app/blob/main/release/google-play';
+const LEGAL_BASE_URL = 'https://github.com/whekin/gzaap/blob/main/release/google-play';
 const LEGAL_URLS = {
   privacyPolicy: Constants.expoConfig?.extra?.legal?.privacyPolicyUrl ?? `${LEGAL_BASE_URL}/privacy-policy.md`,
-  support: Constants.expoConfig?.extra?.legal?.supportUrl ?? 'https://github.com/whekin/kojori-bus-time-app/issues',
+  support: Constants.expoConfig?.extra?.legal?.supportUrl ?? 'https://github.com/whekin/gzaap/issues',
   website: Constants.expoConfig?.extra?.legal?.websiteUrl ?? 'https://gzaap.whekin.dev/',
   termsOfService: Constants.expoConfig?.extra?.legal?.termsOfServiceUrl ?? `${LEGAL_BASE_URL}/terms-of-service.md`,
 } as const;

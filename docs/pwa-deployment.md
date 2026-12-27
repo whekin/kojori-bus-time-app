@@ -8,7 +8,7 @@ application and database do not need changes.
 
 ## Application settings
 
-- Repository: `whekin/kojori-bus-time-app`
+- Repository: `whekin/gzaap`
 - Deployment branch: `main`
 - Build pack: Dockerfile, repository root, `/Dockerfile`
 - Internal port: `8081`; do not publish a host port

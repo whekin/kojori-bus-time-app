@@ -18,7 +18,7 @@ export default ({ config }: ConfigContext): ExpoConfig => {
 
   const updateChannel = process.env.EXPO_UPDATE_CHANNEL;
 
-  const legalBaseUrl = 'https://github.com/whekin/kojori-bus-time-app/blob/main/release/google-play';
+  const legalBaseUrl = 'https://github.com/whekin/gzaap/blob/main/release/google-play';
   const websiteUrl = 'https://gzaap.whekin.dev';
 
   return {
@@ -66,17 +66,17 @@ export default ({ config }: ConfigContext): ExpoConfig => {
       release: {
         appName: config.name,
         packageName: config.android?.package,
-        storeListingUrl: 'https://github.com/whekin/kojori-bus-time-app/blob/main/release/google-play/store-listing.md',
+        storeListingUrl: 'https://github.com/whekin/gzaap/blob/main/release/google-play/store-listing.md',
         privacyPolicyUrl: `${websiteUrl}/privacy`,
         termsOfServiceUrl: `${websiteUrl}/terms`,
-        dataSafetyUrl: 'https://github.com/whekin/kojori-bus-time-app/blob/main/release/google-play/data-safety.md',
-        contentRatingUrl: 'https://github.com/whekin/kojori-bus-time-app/blob/main/release/google-play/content-rating.md',
-        appAccessUrl: 'https://github.com/whekin/kojori-bus-time-app/blob/main/release/google-play/app-access.md',
-        releaseChecklistUrl: 'https://github.com/whekin/kojori-bus-time-app/blob/main/release/google-play/release-checklist.md',
+        dataSafetyUrl: 'https://github.com/whekin/gzaap/blob/main/release/google-play/data-safety.md',
+        contentRatingUrl: 'https://github.com/whekin/gzaap/blob/main/release/google-play/content-rating.md',
+        appAccessUrl: 'https://github.com/whekin/gzaap/blob/main/release/google-play/app-access.md',
+        releaseChecklistUrl: 'https://github.com/whekin/gzaap/blob/main/release/google-play/release-checklist.md',
       },
       legal: {
         privacyPolicyUrl: `${websiteUrl}/privacy`,
-        supportUrl: 'https://github.com/whekin/kojori-bus-time-app/issues',
+        supportUrl: 'https://github.com/whekin/gzaap/issues',
         websiteUrl: `${websiteUrl}/`,
         termsOfServiceUrl: `${websiteUrl}/terms`,
       },

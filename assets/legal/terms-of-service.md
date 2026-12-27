@@ -38,4 +38,4 @@ We may update the App or these Terms from time to time. Continued use after chan
 
 ## 9. Contact
 
-Questions: https://github.com/whekin/kojori-bus-time-app/issues
+Questions: https://github.com/whekin/gzaap/issues

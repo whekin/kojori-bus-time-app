@@ -43,7 +43,7 @@ install it. SideStore signs and installs it with your Apple Account. A paid Appl
 Developer membership is not required.
 
 1. Set up SideStore using its [official guide](https://docs.sidestore.io/docs/installation/install), starting with the linked prerequisites. Complete the first SideStore refresh before importing apps.
-2. On your iPhone, open [Gzaap releases](https://github.com/whekin/kojori-bus-time-app/releases/latest). Under **Assets**, download `gzaap-vYYYY.M.D-sidestore.ipa` to Files. If only the APK is listed, the [iOS build](https://github.com/whekin/kojori-bus-time-app/actions/workflows/ios-sidestore.yml) may still be running; failed checks prevent IPA publication.
+2. On your iPhone, open [Gzaap releases](https://github.com/whekin/gzaap/releases/latest). Under **Assets**, download `gzaap-vYYYY.M.D-sidestore.ipa` to Files. If only the APK is listed, the [iOS build](https://github.com/whekin/gzaap/actions/workflows/ios-sidestore.yml) may still be running; failed checks prevent IPA publication.
 3. Connect the VPN required by your SideStore setup. In SideStore, open **My Apps**, tap **+**, and choose the downloaded IPA. **Keep app extensions** when asked, so the Home Screen widget is installed.
 4. If iOS requests developer trust, follow the prompt under **Settings → General → VPN & Device Management**. If launch requires Developer Mode, enable it under **Settings → Privacy & Security → Developer Mode**, restart, and confirm on the phone.
 5. Open Gzaap once. On iOS 17+, add it from the Home Screen widget gallery; long-press the widget and choose **Edit Widget** to select its stop and routes.
