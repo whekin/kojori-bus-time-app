@@ -55,9 +55,9 @@ export function sceneLookFor(mode: AppResolvedThemeMode, winter = false): SceneL
  * first: a little greyer and closer to the colour of the names' glow. In dp per metre: none from
  * `CLEAR_FROM` in, all of it from `MUTED_FROM` out, and in between by the logarithm of the zoom.
  */
-const CLEAR_FROM = 0.8;
-const MUTED_FROM = 0.12;
-export const MUTE = { grey: 0.3, haze: 0.12 };
+const CLEAR_FROM = 0.45;
+const MUTED_FROM = 0.1;
+export const MUTE = { grey: 0.28, haze: 0.1 };
 
 /** How much of `MUTE` the picture takes at this zoom, from 0 to 1. */
 export function mutedAt(scale: number) {

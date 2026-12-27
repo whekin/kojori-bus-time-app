@@ -15,8 +15,8 @@
 
 ### Improved
 - Where 380 and 316 go the same way, from Tbilisi to the turn in Kojori, the line on the map is striped in both colours. Before, the 380's line covered the 316's there, and a 316 seemed to drive on the 380's line.
-- Zoomed out over the city, the map is a little calmer: houses and streets are slightly greyer and paler, so the lines, stops and buses stand out. Landmarks, lights and the winter look stay. Zoomed in to the streets the map is as before.
-- The time until a bus that TTC sees comes first: on the card in larger figures, with its clock quieter beside them, and in the line of the lowered sheet before the clock. A bus that is only planned still shows its clock first.
+- Zoomed out over the city, the map is a little calmer: houses and streets are slightly greyer and paler, so the lines, stops and buses stand out. Landmarks, lit buses and the winter look stay. At the usual zoom it is barely changed, and zoomed in to the streets it is as before.
+- How long until the next bus is easier to see. In the line of the lowered sheet it comes first, before the clock. On the card a bus that TTC sees is counted down in larger figures with its clock quieter beside them; for a bus that is only planned the clock stays large and the minutes beside it are larger and bolder.
 - City buses say "late" or "early" only when they are within 15 minutes of TTC's timetable. Many lines run far off it all day, so beyond that you see just the live time. 380 and 316 are as before.
 - One city bus no longer takes two rows. TTC often counts a bus as another trip than the one it comes for, so "326 at 19:24" from the timetable, or "not confirmed", stood beside the live 326 at 19:28. Now only the live one is there. A bus you follow always stays, and the Timetable still has every minute.
 - When the times of a new trip have not come yet, the card says why (no internet, or TTC does not answer) and that they will come by themselves.
