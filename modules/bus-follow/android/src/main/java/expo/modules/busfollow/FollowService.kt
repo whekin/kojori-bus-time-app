@@ -172,7 +172,7 @@ class FollowService : Service() {
     val mayWait = plan.start != null && memory.setOffAt == 0L && now >= plan.start.waitsFrom && now < plan.start.waitsUntil
     val close = memory.liveAt != null || now >= plan.from - 15 * MINUTE
     val vehicles = if (plan.needsVehicle || mayWait || close) ttc.vehicles(plan.routeId, plan.pattern) else null
-    val arrivals = if (plan.needsVehicle && !FollowRules.anyApproaching(plan, vehicles.orEmpty())) emptyList() else ttc.arrivals(plan.lookupStopId)
+    val arrivals = if (plan.needsVehicle && !FollowRules.anyComing(plan, vehicles.orEmpty(), System.currentTimeMillis())) emptyList() else ttc.arrivals(plan.lookupStopId)
     val asked = System.currentTimeMillis()
     return FollowRules.look(plan, arrivals, vehicles, memory.lastLive, asked, asked) to vehicles
   }

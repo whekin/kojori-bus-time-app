@@ -11,6 +11,17 @@ internal data class StopBefore(val id: String, val away: Int, val drive: Drive?,
 /** A stop after the rider's: how long ago a bus heading there was at the rider's, in minutes. */
 internal data class StopAfter(val id: String, val nth: Int, val least: Int, val most: Int)
 
+/** What buses leave out of the line before the rider's stop, see `skips` in src/transit/follow.ts. */
+internal class Skips(json: JSONObject) {
+  /** How much to take off TTC's live time of a bus that is not past the place. */
+  val minutes: Double = json.getDouble("minutes")
+  val past: Double = json.getDouble("past")
+  val ahead: Double = json.getDouble("ahead")
+  val before: Set<String> = json.getJSONArray("before").let { ids -> (0 until ids.length()).map(ids::getString).toSet() }
+  val starts: List<Long> = json.getJSONArray("starts").let { starts -> (0 until starts.length()).map(starts::getLong) }
+  val driven: Map<String, Int> = json.getJSONArray("driven").objects().associate { it.getString("id") to it.getInt("minutes") }
+}
+
 /** For telling that the bus went before its time, see `earlyPlan` in src/transit/passed-early.ts. All in milliseconds. */
 internal class EarlyPlan(json: JSONObject) {
   /** When the bus must have been at the stop. */
@@ -72,6 +83,7 @@ internal class FollowPlan(val json: JSONObject) {
   val lookupStopId: String = json.getString("lookupStopId")
   val needsVehicle: Boolean = json.getBoolean("needsVehicle")
   val slots: List<Slot> = json.getJSONArray("slots").objects().map { Slot(it.getLong("at"), it.getLong("expected"), it.getLong("earliest")) }
+  val skips: Skips? = json.optJSONObject("skips")?.let(::Skips)
   val before: List<StopBefore> = json.getJSONArray("before").objects().map { stop ->
     StopBefore(stop.getString("id"), stop.getInt("away"),
       stop.optJSONObject("drive")?.let { Drive(it.getInt("from"), it.getInt("to")) },

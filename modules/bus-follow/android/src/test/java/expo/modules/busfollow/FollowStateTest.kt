@@ -10,7 +10,7 @@ import java.time.Instant
 
 class FollowStateTest {
   private val minute = 60_000L
-  private fun at(time: String) = Instant.parse("2026-12-28T$time:00+04:00").toEpochMilli()
+  private fun at(time: String) = Instant.parse("2026-12-14T$time:00+04:00").toEpochMilli()
   /** A bus due at 14:16 that usually comes from 14:12 to 14:18, five minutes after 14:00 from its first stop at the earliest. */
   private val plan = Cases.plan("380 seen five stops away") {
     put("scheduledAt", at("14:16")).put("from", at("14:12")).put("to", at("14:18")).put("basis", "typical")

@@ -15,7 +15,7 @@ import {
   type Boarding,
   type Favorite,
 } from "./model";
-import { bakedTypical, dayType, typicalSlotFor, usualEnd, usualLead } from "./typical";
+import { bakedTypical, dayType, typicalSlotAt, typicalSlotFor, usualEnd, usualLead } from "./typical";
 
 export const FAVORITES_WIDGET_SCHEMA = 3;
 
@@ -35,7 +35,7 @@ type WidgetPeriod = {
  * differs by day, so a period is told day by day; one whose dates do not fill
  * its days stays whole and official.
  */
-function usualPeriods(boarding: Boarding, period: WidgetPeriod): WidgetPeriod[] {
+function usualPeriods(boarding: Boarding, period: WidgetPeriod, now: number): WidgetPeriod[] {
   const usual = bakedTypical(boarding);
   const first = WEEK.indexOf(period.fromDay), last = WEEK.indexOf(period.toDay);
   if (!usual || first < 0 || last < 0) return [period];
@@ -46,7 +46,7 @@ function usualPeriods(boarding: Boarding, period: WidgetPeriod): WidgetPeriod[] 
     days.flatMap(datesOn).length !== period.serviceDates.length)) return [period];
   return days.map((day) => {
     const times = period.minutes.map((minutes) => {
-      const slot = usual.slots.get(`${dayType(A_WEEK[day]!)}/${minutes}`);
+      const slot = typicalSlotAt(usual, dayType(A_WEEK[day]!), minutes, now);
       const from = Math.max(0, minutes + Math.floor(usualLead(slot) / 60_000));
       return { from, wait: minutes + Math.floor(usualEnd(slot) / 60_000) - from };
     });
@@ -92,7 +92,7 @@ export function buildFavoritesWidget(
             return hours < 48 && minutes < 60 ? hours * 60 + minutes : -1;
           })
           .filter((minutes) => minutes >= 0),
-      })),
+      }, now)),
     }));
     const items = favorite.boardings
       .flatMap((boarding) =>

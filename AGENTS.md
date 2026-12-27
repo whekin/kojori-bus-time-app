@@ -56,7 +56,7 @@ Gzaap 2.0 redesign: [docs/gzaap-2-plan.md](docs/gzaap-2-plan.md). Illustrated ma
 
 ## Android Widget
 
-Native module at `modules/kojori-widget/`. Three sizes (2x2, 2x3, 3x3). Schedule-only (no API calls from widget). Data synced from JS via `KojoriWidget.syncWidgetState()`.
+Native module at `modules/kojori-widget/`. Three sizes (2x2, 2x3, 3x3). Must stay offline (no network calls). Data synced from JS via `KojoriWidget.syncWidgetState()`.
 
 Following a bus: `modules/bus-follow/`, a service that asks TTC by itself ([details](docs/agents/architecture.md)).
 
@@ -64,11 +64,11 @@ Following a bus: `modules/bus-follow/`, a service that asks TTC by itself ([deta
 
 Android and web only; the iPhone app is not released for now ([docs/ios-build.md](docs/ios-build.md)). `bun release` — date-based versioning `YYYY.M.D`. Details (bake freshness, runtime guard, versioning): [docs/agents/releasing.md](docs/agents/releasing.md).
 
-Keep `CHANGELOG.md` current during normal development: before creating a commit, add user-facing notes under the literal top `## [UNRELEASED]` heading (the release script renames it to `## vX.Y.Z`), grouped under `### New`, `### Improved`, `### Fixed`, `### Infra`.
+Keep `CHANGELOG.md` current: before creating a commit, add user-facing notes under the literal top `## [UNRELEASED]` heading (the release script renames it to `## vX.Y.Z`), grouped under `### New`, `### Improved`, `### Fixed`, `### Infra`.
 
 ## Common Pitfalls
 
 - TTC API omits the actual first Tbilisi stop (Elene Akhvlediani `1:2994`) — app adds it as fallback
+- 380 skips a loop that TTC still times: [detours](docs/detours.md)
 - Starting stop schedule times are reliable; middle/end stops arrive ~5–10 min early
-- Widget must stay offline-only (no network calls)
 - Android 12+ requires `set()` not `setExact()` for widget alarms (no SCHEDULE_EXACT_ALARM permission)

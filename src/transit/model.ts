@@ -5,6 +5,7 @@ import type {
   VehiclePosition,
 } from "@/services/ttc";
 import { maxEarlyLiveMinutes, mergeArrivalsIntoSchedule } from "@/services/ttc";
+import { skippedAhead, skippedIn, withoutSkipped } from "./detours";
 import type { UsualAt } from "./typical";
 
 export type TransitRoute = {
@@ -102,7 +103,7 @@ export function upstreamVehicleCount(
     period.stops.findIndex((stop) => resolve(stop.id) === resolve(id));
   const selected = indexOf(boarding.stop.id);
   if (selected < 0) return 0;
-  return new Set(
+  const onTheWay = new Set(
     positions
       .filter((position) => {
         const next = indexOf(position.nextStopId);
@@ -110,6 +111,29 @@ export function upstreamVehicleCount(
       })
       .map((position) => position.vehicleId),
   ).size;
+  // Where buses take a shorter way the usual time has long begun when one sets off late, and only TTC's live time tells.
+  const shorter = skippedAhead(patternKey(boarding), period.stops, 0, selected, now) != null;
+  return onTheWay + (shorter && lateAtStart(boarding, periods, positions, now) ? 1 : 0);
+}
+
+/** A bus still standing this long after its time gave the trip up, or is the next one's. */
+export const LATE_START_MS = 20 * 60_000;
+
+/** A bus may leave its first stop this many minutes early and still be the departure's. */
+export const EARLY_START_MIN = 5;
+
+/** Whether a bus still stands at the first stop of a line though its time to leave has passed. TTC names no next stop while it stands. */
+function lateAtStart(
+  line: Pick<Boarding, "route" | "pattern">,
+  periods: SchedulePeriod[],
+  positions: Pick<VehiclePosition, "vehicleId" | "nextStopId">[],
+  now: number,
+) {
+  const first = periodForDate(periods, transitDate(now)).period?.stops[0];
+  if (!first || !positions.some(({ vehicleId, nextStopId }) => vehicleId && !nextStopId)) return false;
+  const start = { ...line, stop: { id: first.id, label: first.name } };
+  const due = scheduledDepartures(start, periods, now - LATE_START_MS, now - 60_000).at(-1);
+  return due != null && !departedFromStart(start, periods, positions, due.epochMs, now);
 }
 
 export type ApproachingVehicle = {
@@ -165,17 +189,20 @@ export function approachingVehicles(
   for (const position of positions) {
     const next = indexOf(position.nextStopId);
     if (!position.vehicleId || next < 0 || next > selected) continue;
-    const stopsAway = selected - next;
+    // What the bus leaves out is neither a stop before the rider's nor a part of its way.
+    const skipped = skippedAhead(patternKey(boarding), period.stops, next, selected, now);
+    const stopsAway = selected - next - (skipped?.stops ?? 0);
     const current = found.get(position.vehicleId);
     if (current && current.stopsAway <= stopsAway) continue;
-    const stop = period.stops[next]!;
+    const stop = period.stops[skipped?.next ?? next]!;
     const from = plannedDrive(period.stops, next, selected);
     const to = plannedDrive(period.stops, Math.max(0, next - 1), selected);
+    const shorter = (minutes: number) => Math.max(0, minutes - (skipped?.minutes ?? 0));
     found.set(position.vehicleId, {
       vehicleId: position.vehicleId,
-      stopsAway,
+      stopsAway: Math.max(0, stopsAway),
       nextStop: { id: stop.id, name: stop.name },
-      drive: from == null || to == null ? null : { from, to },
+      drive: from == null || to == null ? null : { from: shorter(from), to: shorter(to) },
     });
   }
   return [...found.values()].sort((a, b) => a.stopsAway - b.stopsAway);
@@ -232,9 +259,6 @@ export function nextLineStart(line: Pick<Boarding, "route" | "pattern">, periods
   const boarding = { ...line, stop: { id: first.id, label: first.name } };
   return scheduledDepartures(boarding, periods, now - 2 * 60_000, now + 3 * 60 * 60_000)[0]?.epochMs ?? null;
 }
-
-/** A bus may leave its first stop this many minutes early and still be the departure's. */
-const EARLY_START_MIN = 5;
 
 /**
  * At the first stop of a pattern, whether the bus behind a departure has
@@ -711,6 +735,36 @@ export function liveBounds(boarding: Boarding, scheduledAt: number, usual?: Usua
   return { expected: scheduledAt + (known?.offsetMs ?? 0), earliest: scheduledAt - early * 60_000 };
 }
 
+/** TTC's answer for a stop, without the part of the line its buses leave out; see detours.ts. */
+export function arrivalsByRoad(
+  boarding: Boarding,
+  periods: SchedulePeriod[],
+  arrivals: ArrivalTime[],
+  positions: Pick<VehiclePosition, "vehicleId" | "nextStopId">[],
+  now: number,
+  updatedAt: number,
+): ArrivalTime[] {
+  const { period } = periodForDate(periods, transitDate(now));
+  if (!period) return arrivals;
+  const { stops } = period;
+  const indexOf = (id: string) => stops.findIndex((stop) => stop.id === id);
+  const selected = indexOf(lookupStopId(boarding));
+  const skipped = skippedIn(patternKey(boarding), stops, selected, (from, to) => plannedDrive(stops, from, to), now);
+  if (!skipped) return arrivals;
+  const heading = positions.flatMap(({ vehicleId, nextStopId }) => {
+    const next = nextStopId ? indexOf(nextStopId) : -1;
+    return vehicleId && next <= selected && (next >= 0 || !nextStopId) ? [next] : [];
+  });
+  const elapsed = Math.max(0, (now - updatedAt) / 60_000);
+  return arrivals.map((arrival) =>
+    arrival.realtime && arrival.shortName === boarding.route.shortName && arrival.patternSuffix === boarding.pattern.patternSuffix
+      ? { ...arrival, realtimeArrivalMinutes: withoutSkipped(arrival.realtimeArrivalMinutes, skipped, heading, elapsed) }
+      : arrival);
+}
+
+/** Off by no more than this, TTC's live time of a 380 or 316 can be that of a bus with this drive ahead. */
+const LIVE_DRIVE_SLACK_MIN = 3;
+
 export function mergeTransitArrivals(
   boarding: Boarding,
   scheduled: TransitDeparture[],
@@ -720,6 +774,8 @@ export function mergeTransitArrivals(
   vehicleCount?: number,
   /** When buses usually come here, see usualAt: what a live time of 380 and 316 is measured by. */
   usual?: UsualAt,
+  /** The buses on their way here, see approachingVehicles; without them nobody can tell which one a live time is. */
+  approaching?: readonly Pick<ApproachingVehicle, "drive">[],
 ): TransitDeparture[] {
   const result = scheduled.map((departure) => ({ ...departure }));
   if (!updatedAt || nowMs - updatedAt > 90_000)
@@ -759,6 +815,8 @@ export function mergeTransitArrivals(
         pattern: boarding.pattern.patternSuffix,
         liveVehicleCounts: { [bus]: vehicleCount ?? 0 },
         exactElapsed: true,
+        nearerBus: approaching && ((minutes) =>
+          approaching.some(({ drive }) => !drive || drive.to + LIVE_DRIVE_SLACK_MIN < minutes)),
       },
     );
     return merged.map((dep) => ({

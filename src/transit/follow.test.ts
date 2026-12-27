@@ -42,10 +42,12 @@ describe("the plan for a followed bus", () => {
     expect(p.start!.waitsFrom).toBe(p.start!.leavesAt - 20 * MIN);
     expect(p.watchFrom).toBe(p.start!.waitsFrom);
     expect(p.start!.early).toEqual(["1:2856", "1:4186"]);
-    expect(p.before[0]).toMatchObject({ id: "1:2856", away: 16 });
+    // Nine of the 16 stops before Kojori Center are left out at present, see detours.ts.
+    expect(p.before[0]).toMatchObject({ id: "1:2856", away: 7 });
+    expect(p.skips).toMatchObject({ minutes: 8, before: ["1:2856", "1:4186", "1:3786", "1:4551", "1:4576"] });
     expect(p.before.at(-1)).toMatchObject({ id: "1:3078", away: 0, drive: { from: 0 } });
     expect(p.after[0]).toMatchObject({ id: "1:3782", nth: 1, least: 0 });
-    expect(p.words.stopsAway).toHaveLength(17);
+    expect(p.words.stopsAway).toHaveLength(12);
     expect(p.words.stopsAway[0]).toBe("Your stop is next");
     expect(p.words.stopsAway[4]).toBe("4 stops away");
   });

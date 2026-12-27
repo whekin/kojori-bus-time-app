@@ -51,7 +51,7 @@ internal object FollowRules {
     now: Long,
   ): Sighting {
     val approaching = approaching(plan, vehicles.orEmpty())
-    val live = liveTimes(plan, arrivals, approaching.size, askedAt, now)
+    val live = liveTimes(plan, arrivals, vehicles.orEmpty(), approaching, askedAt, now)
     val mine = live[plan.scheduledAt]
     // Told early it is known better when it was here.
     val passed = passedEarly(plan, vehicles.orEmpty(), lastLive, now) ?: passed(plan, vehicles.orEmpty(), lastLive, now)[plan.scheduledAt]
@@ -62,19 +62,38 @@ internal object FollowRules {
     )
   }
 
-  /** Whether any bus is on the road towards the rider: without one no live time of 380 and 316 counts. */
-  fun anyApproaching(plan: FollowPlan, vehicles: List<Vehicle>) = approaching(plan, vehicles).isNotEmpty()
+  /** Whether any bus is on the road towards the rider, or late in leaving: without one no live time of 380 and 316 counts. */
+  fun anyComing(plan: FollowPlan, vehicles: List<Vehicle>, now: Long) = approaching(plan, vehicles).isNotEmpty() || lateAtStart(plan, vehicles, now)
 
   // ── Live times ──────────────────────────────────────────────────────────
 
-  private fun liveTimes(plan: FollowPlan, arrivals: List<Arrival>, upstream: Int, askedAt: Long, now: Long): Map<Long, Long> {
+  private fun liveTimes(
+    plan: FollowPlan, arrivals: List<Arrival>, vehicles: List<Vehicle>, approaching: List<Approaching>, askedAt: Long, now: Long,
+  ): Map<Long, Long> {
     val elapsed = (now - askedAt).coerceAtLeast(0) / MINUTE.toDouble()
     val slots = plan.slots.filter { it.at >= now - 90 * MINUTE }.sortedBy { it.at }
     val mine = arrivals.filter {
       it.realtime && it.route == plan.route && it.pattern == plan.pattern && (it.mode.isEmpty() || it.mode == plan.mode)
-    }.map { it.copy(liveMinutes = it.liveMinutes - elapsed, scheduledMinutes = it.scheduledMinutes - elapsed) }
+    }.map { it.copy(liveMinutes = withoutSkipped(plan, it.liveMinutes, vehicles, elapsed) - elapsed, scheduledMinutes = it.scheduledMinutes - elapsed) }
       .filter { it.liveMinutes.isFinite() && it.liveMinutes > 0 }
-    return if (plan.needsVehicle) onlySeen(mine, upstream, slots, now) else nearest(mine, slots, now)
+    return if (plan.needsVehicle) onlySeen(mine, approaching, lateAtStart(plan, vehicles, now), slots, now) else nearest(mine, slots, now)
+  }
+
+  /** As withoutSkipped in src/transit/detours.ts: TTC times buses through a part of the line that they leave out. */
+  private fun withoutSkipped(plan: FollowPlan, minutes: Double, vehicles: List<Vehicle>, elapsed: Double): Double {
+    val skips = plan.skips ?: return minutes
+    val heading = vehicles.filter { it.id.isNotEmpty() }.map { it.nextStopId }.filter { id -> id.isEmpty() || plan.before.any { it.id == id } }
+    val onlyPast = heading.isNotEmpty() && heading.none { it.isEmpty() || it in skips.before }
+    if (minutes <= skips.past || (minutes < skips.ahead && onlyPast)) return minutes
+    return max(minutes - skips.minutes, elapsed + 1)
+  }
+
+  /** As lateAtStart in src/transit/model.ts, which counts it only where buses leave a part of the line out. */
+  private fun lateAtStart(plan: FollowPlan, vehicles: List<Vehicle>, now: Long): Boolean {
+    val skips = plan.skips ?: return false
+    if (vehicles.none { it.id.isNotEmpty() && it.nextStopId.isEmpty() }) return false
+    val due = skips.starts.lastOrNull { it >= now - 20 * MINUTE && it <= now - MINUTE } ?: return false
+    return vehicles.none { it.id.isNotEmpty() && (skips.driven[it.nextStopId] ?: return@none false) <= (now - due) / MINUTE.toDouble() + 5 }
   }
 
   private fun nearest(arrivals: List<Arrival>, slots: List<Slot>, now: Long): Map<Long, Long> {
@@ -90,7 +109,8 @@ internal object FollowRules {
   }
 
   /** 380 and 316: TTC times buses that are not there, so no more of them count than are on the road. */
-  private fun onlySeen(arrivals: List<Arrival>, upstream: Int, slots: List<Slot>, now: Long): Map<Long, Long> {
+  private fun onlySeen(arrivals: List<Arrival>, approaching: List<Approaching>, late: Boolean, slots: List<Slot>, now: Long): Map<Long, Long> {
+    val upstream = approaching.size + if (late) 1 else 0
     if (upstream == 0) return emptyMap()
     fun minutes(at: Long) = (at - now) / MINUTE.toDouble()
     // Nothing between when its bus usually comes and the timetable.
@@ -103,13 +123,18 @@ internal object FollowRules {
     val believed = arrivals.filter { it.scheduledMinutes.isFinite() && !doubtful(it.liveMinutes) }
       .sortedBy { it.liveMinutes }.take(upstream).sortedBy { it.scheduledMinutes }
     val taken = mutableMapOf<Long, Arrival>()
+    // Live times that TTC calls by a departure they come too soon for.
+    val misnamed = mutableSetOf<Arrival>()
     for (arrival in believed) {
       val slot = slots.filter { it.at !in taken }.minByOrNull { abs(minutes(it.at) - arrival.scheduledMinutes) } ?: continue
-      if (abs(minutes(slot.at) - arrival.scheduledMinutes) <= 8 && abs(arrival.liveMinutes - minutes(slot.at)) <= 60 &&
-        arrival.liveMinutes >= minutes(slot.earliest)) taken[slot.at] = arrival
+      if (abs(minutes(slot.at) - arrival.scheduledMinutes) > 8 || abs(arrival.liveMinutes - minutes(slot.at)) > 60) continue
+      if (arrival.liveMinutes >= minutes(slot.earliest)) taken[slot.at] = arrival else misnamed += arrival
     }
     for (arrival in believed.filter { it !in taken.values }) {
+      // Such a one is an earlier departure running late, unless that one is still ahead and has its own bus on the road.
+      val anothers = arrival in misnamed && approaching.any { (stop) -> stop.drive == null || stop.drive.to + 3 < arrival.liveMinutes }
       val slot = slots.filter { it.at !in taken && arrival.liveMinutes >= minutes(it.earliest) && off(it, arrival.liveMinutes) <= 20 }
+        .filterNot { anothers && minutes(it.at) >= 1 && arrival.liveMinutes > minutes(it.at) }
         .minByOrNull { off(it, arrival.liveMinutes) } ?: continue
       taken[slot.at] = arrival
     }

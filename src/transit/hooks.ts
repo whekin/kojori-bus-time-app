@@ -22,6 +22,7 @@ import {
 import {
   activeBoardings,
   approachingVehicles,
+  arrivalsByRoad,
   startsAtBoarding,
   departedFromStart,
   tripStartEpochMs,
@@ -178,7 +179,8 @@ export function useFavoriteDepartures(
         now - RECENT_SLOT_LOOKBACK_MS,
         now + 60_000,
       );
-      return { boarding, scheduled, recent, arrival, vehicleCount, approaching, evidenceAt: !requiresVehicleEvidence(boarding) || vehicles?.isError ? 0 : vehicles?.dataUpdatedAt ?? 0 };
+      const liveTimes = arrivalsByRoad(boarding, schedule?.data ?? [], arrival?.data ?? [], freshVehicles ?? [], now, arrival?.dataUpdatedAt ?? 0);
+      return { boarding, scheduled, recent, arrival, liveTimes, vehicleCount, approaching, evidenceAt: !requiresVehicleEvidence(boarding) || vehicles?.isError ? 0 : vehicles?.dataUpdatedAt ?? 0 };
     });
   const backend = useQueries({
     queries: contexts.map(({ boarding, scheduled, vehicleCount, evidenceAt }) => ({
@@ -236,14 +238,14 @@ export function useFavoriteDepartures(
   // Recent slots go into the merge too, so TTC can tie a bus running more than
   // a few minutes late to its own slot by the timetable time it reports,
   // instead of to the next slot or dropping it as implausible.
-  const merged = uniqueKeys(contexts.flatMap(({ boarding, scheduled, recent, arrival, vehicleCount }, index) => {
+  const merged = uniqueKeys(contexts.flatMap(({ boarding, scheduled, recent, arrival, liveTimes, vehicleCount, approaching }, index) => {
     const open = scheduled.filter(notGone);
     const openRecent = recent.filter(notGone);
     const keys = new Set(open.map((row) => row.key));
     const candidates = [...openRecent.filter((row) => !keys.has(row.key)), ...open];
     const rows = arrivalSource === 'gzaap'
       ? backendRows(backend[index]?.data, backend[index]?.isError ?? false, open, now)
-      : mergeTransitArrivals(boarding, candidates, arrival?.data ?? [], now, arrival?.dataUpdatedAt ?? 0, vehicleCount, usualAt(typicalModels.get(boardingKey(boarding))));
+      : mergeTransitArrivals(boarding, candidates, liveTimes, now, arrival?.dataUpdatedAt ?? 0, vehicleCount, usualAt(typicalModels.get(boardingKey(boarding))), approaching);
     return withRecentSlots(rows, openRecent, now);
   }));
   const matched = withOurTimes(

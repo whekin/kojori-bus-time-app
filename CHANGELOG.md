@@ -25,6 +25,9 @@
 - The website shows the app as it is now: the three screens, day and evening, in each language, one screen in all six themes, and the hills with the Azeula fortress. Its departure board looks like the app's next-bus card.
 
 ### Fixed
+- The 380 comes when the app says so again. Since 18 December it no longer drives the loop through Baratashvili and Mazniashvili streets in Kojori, but TTC still counts the loop in, so at Kojori Center and every stop after it the live time was some eight minutes too long until the bus had passed the turn, and then it jumped. Now the loop is taken out from the start, also in the notification of a bus you follow, and the usual times after it come from the days since the change.
+- A 380 that is late at its first stop in Kojori shows its live time at the stops after the loop, with how late it is. The app used to go by the timetable there.
+- When TTC mixes up two buses, a departure still ahead no longer takes the time of the bus after it while its own is already on the road.
 - 380 and 316 show TTC's live time much more often. The app used to throw a live time away when it was more than 10 minutes ahead of the timetable, and at Kojori Center more than 2, yet these buses often do run that far ahead of it. Now a live time is measured by when that bus usually comes.
 - A departure no longer disappears from the list while its own bus is still coming right behind another one.
 - The Timetable calls the stops of city lines what Buses calls them, in your language: Rustaveli Metro and not M/S "Rustaveli".

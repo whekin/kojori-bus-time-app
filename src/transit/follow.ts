@@ -7,8 +7,10 @@ import {
   boardingKey,
   distanceMeters,
   isMinibus,
+  LATE_START_MS,
   liveBounds,
   lookupStopId,
+  patternKey,
   periodForDate,
   plannedDrive,
   requiresVehicleEvidence,
@@ -19,6 +21,7 @@ import {
   type ApproachingVehicle,
   type Boarding,
 } from './model';
+import { skippedAhead, skippedIn } from './detours';
 import { plannedWindow, type EstimatedDeparture } from './our-times';
 import { earlyPlan } from './passed-early';
 import { expectedSlots, MAX_DRIVEN_MIN, SLOTS_AROUND_MS } from './passed-stop';
@@ -26,8 +29,6 @@ import { couldArriveIn, START_WAIT_MINUTES } from './rider-departure';
 import { usualAt, type TypicalModel } from './typical';
 
 const MINUTE_MS = 60_000;
-/** A bus still standing this long after its time gave the trip up, or is the next one's. */
-const LATE_START_MS = 20 * MINUTE_MS;
 /** Late by less than this, an earlier bus may still stand at the first stop; the same grace as in nextLineStart. */
 const EARLIER_BUS_MS = 2 * MINUTE_MS;
 /** Close enough to be the same stop, or a bus standing at it. */
@@ -137,6 +138,20 @@ export type FollowPlan = {
   needsVehicle: boolean;
   /** The departures of this route here: the timetable's time, when the bus is expected, and the soonest live time that can be its own. */
   slots: { at: number; expected: number; earliest: number }[];
+  /**
+   * Where buses leave out a part of the line before the rider's stop, how TTC's live times are set right: see
+   * withoutSkipped and lateAtStart. Null everywhere else.
+   */
+  skips: {
+    minutes: number;
+    past: number;
+    ahead: number;
+    /** What buses that are not past the place yet drive to. */
+    before: string[];
+    /** When buses leave the first stop, and for one that drives to a stop how long ago it left by the timetable. */
+    starts: number[];
+    driven: { id: string; minutes: number }[];
+  } | null;
   /** Stops up to the rider's: how many are left from there, and the drive in minutes. */
   before: { id: string; away: number; lat?: number; lon?: number; drive: { from: number; to: number } | null }[];
   /** Stops after the rider's, and how long ago a bus heading there was at the rider's. */
@@ -189,11 +204,12 @@ export function followPlan({ dep, periods, lineStops, usual, tripId, stopName, c
     needsVehicle,
     slots: expectedSlots(boarding, periods, Math.min(now, scheduledAt) - SLOTS_AROUND_MS, scheduledAt + SLOTS_AROUND_MS, usual)
       .map(({ at, expected }) => ({ at, expected, earliest: liveBounds(boarding, at, usualAt(usual)).earliest })),
+    skips: skipsBefore(boarding, periods, scheduledAt),
     before,
     after,
     early: earlyPlan(boarding, periods, scheduledAt, usual),
     ttc: { base: TTC_BASE, key: TTC_API_KEY },
-    words: followWords(language, before[0]?.away ?? 0),
+    words: followWords(language, Math.max(0, ...before.map(({ away }) => away))),
   };
 }
 
@@ -219,6 +235,28 @@ function lineStart(boarding: Boarding, periods: SchedulePeriod[], lineStops: rea
   };
 }
 
+/** What buses leave out before the rider's stop, for the phone to take out of TTC's live times. */
+function skipsBefore(boarding: Boarding, periods: SchedulePeriod[], at: number): FollowPlan['skips'] {
+  const { period } = periodForDate(periods, transitDate(at));
+  const first = period?.stops[0];
+  if (!period || !first) return null;
+  const { stops } = period;
+  const drive = (from: number, to: number) => plannedDrive(stops, from, to);
+  const skipped = skippedIn(patternKey(boarding), stops, stops.findIndex(({ id }) => id === lookupStopId(boarding)), drive, at);
+  if (!skipped) return null;
+  const { minutes, past, ahead } = skipped;
+  return {
+    minutes, past, ahead,
+    before: stops.slice(0, skipped.first + 1).map(({ id }) => id),
+    starts: scheduledDepartures({ ...boarding, stop: { id: first.id, label: first.name } }, periods, at - SLOTS_AROUND_MS, at + SLOTS_AROUND_MS)
+      .map(({ epochMs }) => epochMs),
+    driven: stops.flatMap(({ id }, index) => {
+      const driven = index < 2 ? null : drive(0, index - 1);
+      return driven == null ? [] : [{ id, minutes: driven }];
+    }),
+  };
+}
+
 /** The stops of the route on both sides of the rider's, as approachingVehicles and passedDepartures see them. */
 function stopsAround(
   boarding: Boarding, periods: SchedulePeriod[], lineStops: readonly StopInfo[], at: number,
@@ -239,7 +277,12 @@ function stopsAround(
   return {
     before: first.filter(({ index }) => index <= selected).map(({ id, index }) => {
       const [from, to] = [drive(index, selected), drive(Math.max(0, index - 1), selected)];
-      return { id, away: selected - index, ...places.get(id), drive: from == null || to == null ? null : { from, to } };
+      const skipped = skippedAhead(patternKey(boarding), period.stops, index, selected, at);
+      const shorter = (minutes: number) => Math.max(0, minutes - (skipped?.minutes ?? 0));
+      return {
+        id, away: Math.max(0, selected - index - (skipped?.stops ?? 0)), ...places.get(ids[skipped?.next ?? index]!),
+        drive: from == null || to == null ? null : { from: shorter(from), to: shorter(to) },
+      };
     }),
     after: !once ? [] : first.filter(({ index }) => index > selected).flatMap(({ id, index }) => {
       const [least, most] = [drive(selected, index - 1), drive(selected, index)];

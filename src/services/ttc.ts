@@ -897,6 +897,8 @@ export function mergeArrivalsIntoSchedule(
      * later between screen ticks.
      */
     exactElapsed?: boolean;
+    /** Whether a bus is on its way that comes before the one a live time belongs to. Nobody can tell without it. */
+    nearerBus?: (liveMinutes: number) => boolean;
   } = {},
 ): Departure[] {
   const liveDataAgeMs = arrivalsUpdatedAt ? now.getTime() - arrivalsUpdatedAt : 0;
@@ -968,6 +970,8 @@ export function mergeArrivalsIntoSchedule(
     }
 
     const matchedByIndex = new Map<number, { realtimeMinutes: number; scheduledMinutes: number }>();
+    // Live times that TTC calls by a departure they come too soon for.
+    const misnamed = new Set<number>();
     const usedScheduledIndexes = new Set<number>();
     const usedArrivalIndexes = new Set<number>();
 
@@ -991,7 +995,10 @@ export function mergeArrivalsIntoSchedule(
       const realtimeDrift = Math.abs(arrival.realtimeMinutes - scheduleCandidates[closestIndex].minsUntil);
       if (realtimeDrift > MAX_TRUSTED_LIVE_DRIFT_MINUTES) return;
       // Nor is it this trip when it comes too soon for it, whatever TTC calls it.
-      if (arrival.realtimeMinutes < earliest(scheduleCandidates[closestIndex])) return;
+      if (arrival.realtimeMinutes < earliest(scheduleCandidates[closestIndex])) {
+        misnamed.add(arrivalIndex);
+        return;
+      }
       usedScheduledIndexes.add(closestIndex);
       usedArrivalIndexes.add(arrivalIndex);
       matchedByIndex.set(closestIndex, arrival);
@@ -1002,10 +1009,18 @@ export function mergeArrivalsIntoSchedule(
 
       let closestIndex = -1;
       let closestDistance = Number.POSITIVE_INFINITY;
+      // One that TTC misnames is an earlier departure running late, unless that one has its own bus on the road.
+      const anothersBus = misnamed.has(arrivalIndex) && (options.nearerBus?.(arrival.realtimeMinutes) ?? true);
 
       for (let index = 0; index < scheduleCandidates.length; index += 1) {
         if (usedScheduledIndexes.has(index)) continue;
         if (arrival.realtimeMinutes < earliest(scheduleCandidates[index])) continue;
+        const { minsUntil } = scheduleCandidates[index];
+        if (anothersBus && minsUntil >= MIN_SCHEDULED_DEPARTURE_MINUTES && arrival.realtimeMinutes > minsUntil) {
+          // It would make a departure still ahead look late, and is no bus of its own either.
+          usedArrivalIndexes.add(arrivalIndex);
+          continue;
+        }
         const distance = minutesOffPlan(scheduleCandidates[index], arrival.realtimeMinutes);
         if (distance > LIVE_TIMETABLE_FALLBACK_MATCH_WINDOW_MINUTES) continue;
         if (distance < closestDistance) {

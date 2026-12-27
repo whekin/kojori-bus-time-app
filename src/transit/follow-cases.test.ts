@@ -10,7 +10,7 @@ import { readFileSync, writeFileSync } from "node:fs";
 import { BAKED_STOPS } from "@/assets/ttc-baked";
 import { followPlan, followWords, vehicleOf } from "./follow";
 import {
-  approachingVehicles, boardingKey, mergeTransitArrivals, requiresVehicleEvidence, scheduledDepartures, upstreamVehicleCount,
+  approachingVehicles, arrivalsByRoad, boardingKey, mergeTransitArrivals, requiresVehicleEvidence, scheduledDepartures, upstreamVehicleCount,
   vehicleWaitingAtStart,
 } from "./model";
 import { withOurTimes } from "./our-times";
@@ -20,13 +20,15 @@ import { bakedTypical, usualAt } from "./typical";
 
 const FILE = `${import.meta.dir}/../../modules/bus-follow/android/src/test/resources/follow-cases.json`;
 const MIN = 60_000;
-const DAY = "2026-12-28";
-const at = (hm) => Date.parse(`${DAY}T${hm}:00+04:00`);
+// Mondays: one before the 380 began to leave out its loop in Kojori, see detours.ts, and one after.
+const DAY = "2026-12-14";
+const DETOUR_DAY = "2026-12-28";
+const on = (day) => (hm) => Date.parse(`${day}T${hm}:00+04:00`);
 // The cases must not change with every new timetable, so the lines are fixed ones.
 const times = (starts, offset) => starts.map((start) => { const t = start + offset; return `${Math.floor(t / 60)}:${String(t % 60).padStart(2, "0")}`; }).join(",");
 const kojoriStops = BAKED_STOPS["380_toTbilisi"].map(({ stop }) => ({ id: stop.id, label: stop.name, lat: stop.lat, lon: stop.lon })).slice(0, 26);
 const every = (minutes, from, to) => Array.from({ length: Math.floor((to - from) / minutes) + 1 }, (_, i) => from + i * minutes);
-const schedule = (stops, starts) => [{ fromDay: "MONDAY", toDay: "SUNDAY", serviceDates: [DAY], stops: stops.map(({ id, label }, i) => ({ id, name: label, position: i + 1, arrivalTimes: times(starts, i) })) }];
+const schedule = (stops, starts) => [{ fromDay: "MONDAY", toDay: "SUNDAY", serviceDates: [DAY, DETOUR_DAY], stops: stops.map(({ id, label }, i) => ({ id, name: label, position: i + 1, arrivalTimes: times(starts, i) })) }];
 const cityStops = Array.from({ length: 24 }, (_, i) => ({ id: `1:9${String(i).padStart(3, "0")}`, label: `City ${i}`, lat: 41.7 + i * 0.004, lon: 44.75 }));
 const LINES = {
   kojori: { route: { id: "1:R97505", shortName: "380", longName: "", mode: "BUS" }, pattern: "1:01", stops: kojoriStops, periods: schedule(kojoriStops, every(39, 7 * 60 + 30, 23 * 60)) },
@@ -86,11 +88,24 @@ const CASES = [
   { name: "waits at the rider's own first stop", line: "rare", stop: 0, now: "11:55", arrivals: [], vehicles: [stands("rare", 40, LINES.rare.stops[1].id)] },
   { name: "drives past the first stop at a distance", line: "rare", stop: 0, now: "11:55", arrivals: [], vehicles: [stands("rare", 400)] },
   { name: "left the rider's first stop", line: "rare", stop: 0, now: "12:06", followed: "12:00", arrivals: [], vehicles: [to("rare", 5)] },
+  { name: "380 calls a very late bus by the next departure", line: "kojori", stop: 16, now: "14:20", followed: "14:16", arrivals: [arrival("kojori", 2, 35)], vehicles: [to("kojori", 14)] },
+  { name: "380, a time too early for its departure, and that before has its own bus on the road", line: "kojori", stop: 16, now: "14:08", arrivals: [arrival("kojori", 18, 47)], vehicles: [to("kojori", 14), to("kojori", 1)] },
+  { name: "380, the same with no other bus", line: "kojori", stop: 16, now: "14:08", arrivals: [arrival("kojori", 18, 47)], vehicles: [to("kojori", 1)] },
+  { name: "380 leaves out its loop, on its way", line: "kojori", day: DETOUR_DAY, stop: 16, now: "14:06", arrivals: [arrival("kojori", 14, 10)], vehicles: [to("kojori", 2)] },
+  { name: "380 at the turn, where TTC still names a stop it leaves out", line: "kojori", day: DETOUR_DAY, stop: 16, now: "14:10", arrivals: [arrival("kojori", 12, 6)], vehicles: [to("kojori", 4)] },
+  { name: "380 past the loop", line: "kojori", day: DETOUR_DAY, stop: 16, now: "14:12", arrivals: [arrival("kojori", 3, 4)], vehicles: [to("kojori", 14), stands("kojori")] },
+  { name: "380 in the loop after all", line: "kojori", day: DETOUR_DAY, stop: 16, now: "14:10", arrivals: [arrival("kojori", 8, 6)], vehicles: [to("kojori", 8)] },
+  { name: "380 between the two, and only another bus is not past the loop", line: "kojori", day: DETOUR_DAY, stop: 16, now: "14:12", ago: 30, arrivals: [arrival("kojori", 9, 4)], vehicles: [to("kojori", 14), stands("kojori")] },
+  { name: "380 late at its first stop, before the loop it leaves out", line: "kojori", day: DETOUR_DAY, stop: 16, now: "14:10", arrivals: [arrival("kojori", 17, 6)], vehicles: [stands("kojori")] },
+  { name: "380 late at its first stop, called by the next departure", line: "kojori", day: DETOUR_DAY, stop: 16, now: "14:10", arrivals: [arrival("kojori", 17, 45)], vehicles: [stands("kojori")] },
+  { name: "380 stands late at its first stop, but this departure has its bus on the road", line: "kojori", day: DETOUR_DAY, stop: 16, now: "14:10", arrivals: [arrival("kojori", 17, 45)], vehicles: [to("kojori", 14), stands("kojori")] },
+  { name: "380 stands at its first stop before its time", line: "kojori", day: DETOUR_DAY, stop: 16, now: "13:58", arrivals: [arrival("kojori", 18, 18)], vehicles: [stands("kojori")] },
   { name: "heading for the second stop it may still wait", line: "rare", stop: 0, now: "12:01", followed: "12:00", arrivals: [], vehicles: [to("rare", 1)] },
 ];
 
-function answer({ line, stop, now: hm, slot = 0, followed, ago = 0, arrivals, vehicles, lastLive = {}, usual: given }) {
+function answer({ line, stop, day = DAY, now: hm, slot = 0, followed, ago = 0, arrivals, vehicles, lastLive = {}, usual: given }) {
   const { route, pattern, stops, periods } = LINES[line];
+  const at = on(day);
   const now = at(hm);
   const boarding = { route, pattern: { patternSuffix: pattern, headsign: "" }, stop: stops[stop] };
   const usual = given ?? bakedTypical(boarding);
@@ -101,11 +116,14 @@ function answer({ line, stop, now: hm, slot = 0, followed, ago = 0, arrivals, ve
   const plan = followPlan({ dep, periods, lineStops: stops, usual, tripId: "t", stopName: stops[stop].label, colors: { light: "#0D5C50", dark: "#7FDCC2" }, language: "en", now });
 
   const count = requiresVehicleEvidence(boarding) ? upstreamVehicleCount(boarding, periods, vehicles, now) : undefined;
-  const merged = mergeTransitArrivals(boarding, slots, arrivals, now, now - ago * 1000, count, usualAt(usual));
+  const approaching = approachingVehicles(boarding, periods, vehicles, now);
+  const merged = mergeTransitArrivals(
+    boarding, slots, arrivalsByRoad(boarding, periods, arrivals, vehicles, now, now - ago * 1000), now, now - ago * 1000, count, usualAt(usual), approaching,
+  );
   const live = merged.filter((row) => row.live && row.key.startsWith(`${key}/`) && /^\d+$/.test(row.key.slice(key.length + 1)));
   const minutes = (row) => Math.max(0, Math.floor((row.epochMs - now) / MIN));
   const mine = live.find((row) => row.key === dep.key);
-  const vehicle = mine && vehicleOf(dep.key, live.map((row) => ({ key: row.key, minutes: minutes(row) })), approachingVehicles(boarding, periods, vehicles, now));
+  const vehicle = mine && vehicleOf(dep.key, live.map((row) => ({ key: row.key, minutes: minutes(row) })), approaching);
   const last = Object.fromEntries(Object.entries(lastLive).map(([slotAt, liveAt]) => [String(at(slotAt)), at(liveAt)]));
   const lastByKey = Object.fromEntries(Object.entries(last).map(([slotAt, liveAt]) => [`${key}/${slotAt}`, liveAt]));
   // The app closes a departure for either of them, see useFavoriteDepartures.
@@ -165,6 +183,18 @@ describe("the rules the phone follows a bus by", () => {
       "waits at the rider's own first stop: waits",
       "drives past the first stop at a distance: nothing",
       "left the rider's first stop: passed",
+      "380 calls a very late bus by the next departure: in 2, 2 away",
+      "380, a time too early for its departure, and that before has its own bus on the road: nothing",
+      "380, the same with no other bus: in 18, 15 away",
+      "380 leaves out its loop, on its way: in 6, 5 away",
+      "380 at the turn, where TTC still names a stop it leaves out: in 4, 3 away",
+      "380 past the loop: in 3, 2 away, waits",
+      "380 in the loop after all: in 8, 8 away",
+      "380 between the two, and only another bus is not past the loop: in 1, 2 away, waits",
+      "380 late at its first stop, before the loop it leaves out: in 9, waits",
+      "380 late at its first stop, called by the next departure: in 9, waits",
+      "380 stands late at its first stop, but this departure has its bus on the road: waits",
+      "380 stands at its first stop before its time: waits",
       "heading for the second stop it may still wait: nothing",
     ]);
   });
