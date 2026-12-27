@@ -55,12 +55,38 @@ export function toneMatrix(tone: string) {
   ];
 }
 
-/** A plain colour as it comes out of `toneMatrix`. */
-export function toned(hex: string, tone: string) {
-  const matrix = toneMatrix(tone);
+/**
+ * Takes some colour out of a picture (`grey`, 0 to 1) and lays a see-through `haze` over it (`hazed`,
+ * 0 to 1), as a colour matrix like `toneMatrix`.
+ */
+export function muteMatrix(grey: number, haze: string, hazed: number) {
+  const paint = channels(haze);
+  return [
+    ...paint.flatMap((value, row) => [
+      ...LUMA.map((share, i) => (1 - hazed) * (grey * share + (i === row ? 1 - grey : 0))), 0, hazed * value,
+    ]),
+    0, 0, 0, 1, 0,
+  ];
+}
+
+/** One colour matrix after the other, as one. */
+export function chainMatrix(first: number[], then: number[]) {
+  return [0, 1, 2, 3].flatMap(row => [
+    ...[0, 1, 2, 3].map(column => [0, 1, 2, 3].reduce((sum, j) => sum + then[row * 5 + j]! * first[j * 5 + column]!, 0)),
+    [0, 1, 2, 3].reduce((sum, j) => sum + then[row * 5 + j]! * first[j * 5 + 4]!, then[row * 5 + 4]!),
+  ]);
+}
+
+/** A plain colour as it comes out of a colour matrix. */
+export function throughMatrix(hex: string, matrix: number[]) {
   const from = channels(hex);
   return `#${[0, 1, 2].map(row => {
     const value = from.reduce((sum, channel, i) => sum + channel * matrix[row * 5 + i]!, matrix[row * 5 + 4]!);
     return Math.round(Math.min(Math.max(value, 0), 255)).toString(16).padStart(2, '0');
   }).join('').toUpperCase()}`;
+}
+
+/** A plain colour as it comes out of `toneMatrix`. */
+export function toned(hex: string, tone: string) {
+  return throughMatrix(hex, toneMatrix(tone));
 }

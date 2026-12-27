@@ -44,7 +44,7 @@ import { SCENE_SIZE, type ScenePoint } from './projection';
 import { CLOUD_RIM, PROP_IMAGES } from './props.generated';
 import { standsBefore } from './front-ink';
 import { RouteLines } from './route-lines';
-import { SCENE_INK } from './scene-look';
+import { mutedAt, SCENE_INK } from './scene-look';
 import { useSnowLine } from './use-scene-look';
 import type { SceneRoute } from './scene-trip';
 import { Tinted, TintedLandmarks, useLandmarksApart } from './tinted';
@@ -692,13 +692,13 @@ export function SceneMap({
         collapsable={false}
         {...(Platform.OS === 'web' ? { tabIndex: 0 as const } : null)}>
         <View style={[StyleSheet.absoluteFill, { bottom: clipped, overflow: 'hidden' }]} pointerEvents="box-none">
-          <Tinted look={look} style={StyleSheet.absoluteFill}>
+          <Tinted look={look} muted={view ? mutedAt(view.scale) : 0} style={StyleSheet.absoluteFill}>
             <Animated.View style={[styles.world, worldStyle]}>
               {laidOut ? <Tiles look={look} view={resting ? null : view} before={before} trail={trail} /> : null}
             </Animated.View>
           </Tinted>
           <Animated.View style={[styles.world, worldStyle]} pointerEvents="none">
-            {laidOut && !resting && view ? <Lines look={look} routes={routes} view={view} /> : null}
+            {laidOut && !resting && view ? <Lines look={look} routes={routes} view={view} muted={mutedAt(view.scale)} /> : null}
           </Animated.View>
           <Animated.View style={[styles.world, markersStyle]} pointerEvents="none">{children?.(lens, view)}</Animated.View>
         </View>
@@ -828,10 +828,10 @@ function Tiles({ look, view, before = null, trail = [], underlay = true, levels 
  * The trip's lines, and the handmade places that rise in front of the ones passing behind them. Where the
  * tone lies over the whole picture these places are all there, so that each keeps its colours at any zoom.
  */
-function Lines({ look, routes, view }: { look: SceneLook; routes: SceneRoute[]; view: SceneView }) {
+function Lines({ look, routes, view, muted = 0 }: { look: SceneLook; routes: SceneRoute[]; view: SceneView; muted?: number }) {
   const baked = bakedLook(look);
   const snowLine = useSnowLine();
-  const all = useLandmarksApart(look);
+  const all = useLandmarksApart(look, muted);
   if (!routes.length) return null;
   const raised = tilesFor(view.rect, view.level, key => tileSource(baked, 'art', key, snowLine) != null)
     .filter(tile => tileSource(baked, 'front', tile.key, snowLine) != null && (all || standsBefore(tile, routes)));
@@ -839,7 +839,7 @@ function Lines({ look, routes, view }: { look: SceneLook; routes: SceneRoute[]; 
     <>
       <RouteLines look={look} routes={routes} level={view.level} rect={view.rect} />
       {raised.length ? (
-        <TintedLandmarks look={look}>
+        <TintedLandmarks look={look} muted={muted}>
           <TileLevels look={baked} snowLine={snowLine} layer="front" tiles={raised} />
         </TintedLandmarks>
       ) : null}
