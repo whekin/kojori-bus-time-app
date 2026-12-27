@@ -49,3 +49,18 @@ export function sceneLookFor(mode: AppResolvedThemeMode, winter = false): SceneL
   if (winter) return mode === 'dark' ? 'winternight' : 'winter';
   return mode === 'dark' ? 'evening' : 'day';
 }
+
+/**
+ * Zoomed out over the city the picture steps back a little, so that lines, stops and buses are seen
+ * first: a little greyer and closer to the colour of the names' glow. In dp per metre: none from
+ * `CLEAR_FROM` in, all of it from `MUTED_FROM` out, and in between by the logarithm of the zoom.
+ */
+const CLEAR_FROM = 0.8;
+const MUTED_FROM = 0.12;
+export const MUTE = { grey: 0.3, haze: 0.12 };
+
+/** How much of `MUTE` the picture takes at this zoom, from 0 to 1. */
+export function mutedAt(scale: number) {
+  if (!(scale > 0)) return 0;
+  return Math.min(Math.max(Math.log(CLEAR_FROM / scale) / Math.log(CLEAR_FROM / MUTED_FROM), 0), 1);
+}

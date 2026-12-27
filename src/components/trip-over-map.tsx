@@ -308,14 +308,26 @@ function BriefBus({ board: { next, loading, unknown, nextBusDay, start, notServe
   if (!next && without) return <Text style={themed.briefText} numberOfLines={1}>{notServed(without)}</Text>;
   if (!next) return loading ? null : <Text style={themed.briefText} numberOfLines={1}>{t(unknown ? 'homeTimesUnknown' : 'homeNoDepartures')}</Text>;
   const left = shortCountdown(next);
+  const when = [nextBusDay, clock(next)].filter(Boolean).join(' ');
+  // As on the card: a bus somebody sees is counted down first, with the clock after it.
+  if (next.live && !nextBusDay) {
+    return (
+      <View style={styles.brief}>
+        <RouteTag route={next.route} trip={trip} />
+        <Text style={themed.briefCountdown} numberOfLines={1} maxFontSizeMultiplier={1.3}>{left}</Text>
+        {isFresh(next) ? <LiveDot /> : null}
+        <Text style={[themed.briefText, styles.shrink]} numberOfLines={1} maxFontSizeMultiplier={1.3}>{when}</Text>
+      </View>
+    );
+  }
   return (
     <View style={styles.brief}>
       <RouteTag route={next.route} trip={trip} />
-      <Text style={themed.briefClock} numberOfLines={1} maxFontSizeMultiplier={1.3}>{[nextBusDay, clock(next)].filter(Boolean).join(' ')}</Text>
+      <Text style={themed.briefClock} numberOfLines={1} maxFontSizeMultiplier={1.3}>{when}</Text>
       {isFresh(next) ? <LiveDot /> : null}
       {/* The hours until tomorrow's bus help nobody, and there is room for one thing only. */}
       {nextBusDay ? null : (
-        <Text style={[themed.briefText, styles.shrink]} numberOfLines={1} maxFontSizeMultiplier={1.3}>
+        <Text style={[themed.briefLeft, styles.shrink]} numberOfLines={1} maxFontSizeMultiplier={1.3}>
           {isApproximate(next, start != null) ? t('homeApproxIn', { countdown: left }) : left}
         </Text>
       )}
@@ -342,5 +354,7 @@ const getStyles = createThemedStyles((C: AppColors) => StyleSheet.create({
   },
   grip: { width: 40, height: 5, borderRadius: 3, backgroundColor: C.textFaint },
   briefClock: { flexShrink: 0, color: C.text, fontSize: 16, lineHeight: 22, fontWeight: '800', fontVariant: ['tabular-nums'] },
+  briefCountdown: { flexShrink: 0, color: C.text, fontSize: 18, lineHeight: 22, fontWeight: '800', fontVariant: ['tabular-nums'] },
+  briefLeft: { color: C.text, fontSize: 15, lineHeight: 20, fontWeight: '700' },
   briefText: { color: C.textDim, fontSize: 14, lineHeight: 20, fontWeight: '700' },
 }));

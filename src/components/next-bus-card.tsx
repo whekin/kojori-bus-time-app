@@ -28,7 +28,7 @@ import { createThemedStyles } from '@/utils/themed-styles';
 function figureSize(parts: readonly (readonly [figure: string, unit: string])[]) {
   if (parts.length > 1) return 38;
   const { length } = parts[0]![0];
-  return length <= 3 ? 60 : parts[0]![1] ? 38 : 50;
+  return length <= 3 ? 66 : parts[0]![1] ? 38 : 50;
 }
 
 export type NextBusCardProps = {
@@ -145,7 +145,8 @@ export function NextBusCard({ dep, trip, isLoading, news, approach, passed, star
     <>
       <View style={styles.proofRow}>
         {planned ? <PlannedTime time={planned} /> : null}
-        <Text style={[styles.proof, proof.length > 12 && styles.proofLong]} numberOfLines={2} maxFontSizeMultiplier={1.4}>{proof}</Text>
+        {/* Beside a countdown the clock only backs it up, and steps back. */}
+        <Text style={[styles.proof, dep.live && styles.proofQuiet, proof.length > 12 && styles.proofLong]} numberOfLines={2} maxFontSizeMultiplier={1.4}>{proof}</Text>
         {offTimetable ? null : chevron}
       </View>
       {offTimetable ? (
@@ -260,6 +261,7 @@ const getStyles = createThemedStyles((C: AppColors) => StyleSheet.create({
   wholeRow: { maxWidth: '100%' },
   beside: { flexShrink: 1, maxWidth: 164, marginLeft: 'auto', alignItems: 'flex-end' },
   proof: { flexShrink: 1, color: C.text, fontSize: 20, lineHeight: 26, fontWeight: '700', textAlign: 'right', fontVariant: ['tabular-nums'] },
+  proofQuiet: { color: C.textDim, fontSize: 18, lineHeight: 24, fontWeight: '600' },
   proofLong: { fontSize: 16, lineHeight: 21 },
   proofRow: { flexDirection: 'row', alignItems: 'center', gap: 8 },
   offRow: { flexDirection: 'row', alignItems: 'center', gap: 2 },

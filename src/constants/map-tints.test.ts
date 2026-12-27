@@ -2,7 +2,7 @@
 import { describe, expect, it } from 'bun:test';
 
 import { contrast } from './contrast';
-import { MAP_TINTS, mapTint, toned, toneMatrix } from './map-tints';
+import { chainMatrix, MAP_TINTS, mapTint, muteMatrix, throughMatrix, toned, toneMatrix } from './map-tints';
 import { THEME_IDS, THEMES } from './palettes';
 
 const colorsOf = (mode, theme) => ({ ...THEMES[theme][mode], mode, theme });
@@ -51,6 +51,25 @@ describe('the map in the colours of a theme', () => {
       }
       expect(toneMatrix(tone)).toHaveLength(20);
       expect(toneMatrix(tone).slice(15)).toEqual([0, 0, 0, 1, 0]);
+    }
+  });
+
+  it('mutes a picture: some colour out, a little haze in', () => {
+    expect(throughMatrix('#FF0000', muteMatrix(0, '#FFFFFF', 0))).toBe('#FF0000');
+    expect(throughMatrix('#FF0000', muteMatrix(1, '#FFFFFF', 0))).toBe('#4D4D4D');
+    expect(throughMatrix('#000000', muteMatrix(0, '#FFFFFF', 0.5))).toBe('#808080');
+    // Greys keep their light.
+    expect(throughMatrix('#406080', muteMatrix(0.3, '#000000', 0))).not.toBe('#406080');
+    expect(throughMatrix('#777777', muteMatrix(0.3, '#000000', 0))).toBe('#777777');
+  });
+
+  it('chains matrices in order', () => {
+    const tone = toneMatrix('#3D7FE04d');
+    const mute = muteMatrix(0.3, '#FFF9EA', 0.12);
+    for (const hex of ['#0D6A5B', '#806040', '#1B2444']) {
+      const twice = throughMatrix(throughMatrix(hex, tone), mute);
+      const once = throughMatrix(hex, chainMatrix(tone, mute));
+      for (const at of [1, 3, 5]) expect(Math.abs(parseInt(twice.slice(at, at + 2), 16) - parseInt(once.slice(at, at + 2), 16))).toBeLessThanOrEqual(1);
     }
   });
 });
