@@ -40,6 +40,7 @@
 - In the raised sheet the list of buses fades as it scrolls in under the stop's name and buttons. The next bus's card used to be cut off right along the edge of "Board here".
 
 ### Infra
+- The home page of gzaap.whekin.dev counts visits and presses of "Open app" and "Download APK" with Umami on our own server, without cookies. The app and the other pages do not. The privacy policy says so.
 - What is known and measured about TTC's limits: `docs/ttc-limits.md`. Counting is `src/services/ttc-stats.ts`, sending `ttc-stats-store.ts`, to the new `/v1/ttc-counts` of our server, which has to be deployed first. Works without the new part of `modules/bus-follow`, so the runtime stays `kojori-native-11`.
 - `assets/ttc-network.json` holds every TTC stop and line; the bake scripts and `bun release` renew it. How the first launch decides: `docs/onboarding.md`.
 - Early buses are read on the phone (`src/transit/passed-early.ts`, how and why in `docs/passed-early.md`). The app no longer asks our server's `/v1/passed-early`, and the `EXPO_PUBLIC_GZAAP_PASSED_*` flags are gone.

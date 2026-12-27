@@ -1,6 +1,6 @@
 # Privacy Policy
 
-Last updated: December 26, 2026
+Last updated: December 27, 2026
 
 Gzaap (“the App”) shows departures, timetables and maps for TTC buses, metro and cable cars in Tbilisi. It is available as an Android and iPhone app and as a web app at gzaap.whekin.dev. This policy covers all of them.
 
@@ -47,7 +47,9 @@ One switch turns off both: Settings → About → Privacy. The phone then stops 
 
 ## 7. Analytics and advertising
 
-Apart from the anonymous counts in section 6, the App and this website do not use analytics, advertising, tracking or crash-reporting tools, and do not set cookies.
+Apart from the anonymous counts in section 6, the App does not use analytics. The home page of this website does count visits. For that it uses Umami, which runs on our own server at stats.whekin.dev: when the page was opened, which language it was in, which site linked to it, which of its buttons (“Open app”, “Download APK”) was pressed, the browser, system, kind of device, screen size and language, and roughly where from (country and city, worked out from the IP address, which is not stored). To tell one visit from another it uses a code made from the IP address and browser that changes every month. The web app under /app and the other pages are not counted, nothing is shared with anyone, and a browser that sends “Do Not Track” is left out.
+
+Neither the App nor this website uses advertising or crash-reporting tools, follows you across other sites, or sets cookies.
 
 ## 8. Children’s privacy
 

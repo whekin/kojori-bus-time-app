@@ -326,4 +326,12 @@
   } else {
     for (const node of reveals) node.classList.add('seen');
   }
+
+  /* ---------- What is pressed ---------- */
+  // Told in passing: a button works the same when the counter is slow, blocked or absent.
+  document.addEventListener('click', event => {
+    const href = event.target.closest?.('a')?.getAttribute('href') ?? '';
+    const name = href.startsWith('/app/') ? 'Open app' : href.endsWith('/releases/latest') ? 'Download APK' : '';
+    if (name) window.umami?.track(name)?.catch?.(() => {});
+  });
 })();
