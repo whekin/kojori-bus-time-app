@@ -261,13 +261,9 @@ const TBILISI_EARLY_ROUTE_STOP_IDS = [
   '1:4673',
 ];
 
-const KOJORI_EARLY_ROUTE_STOP_IDS = [
-  '1:3078',
-  '1:4186',
-  '1:2856',
-  '1:2139',
-  '1:3782',
-];
+// Only where the 380 starts in Kojori. At Kojori Center, its 17th stop, buses come minutes
+// ahead of the timetable, so a live time that says so must count there.
+const KOJORI_EARLY_ROUTE_STOP_IDS = ['1:4186', '1:2856'];
 
 // 380 terminates in Kojori, so both ends are route starts for it. 316 runs
 // Kiketi–Tbilisi: Kojori is mid-route, where buses legitimately arrive

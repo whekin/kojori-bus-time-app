@@ -429,7 +429,7 @@ describe('mergeArrivalsIntoSchedule', () => {
       [makeArrival('316', 2, 166)],
       new Date('2026-07-05T20:41:00+04:00'),
       undefined,
-      { stopId: '1:3782' },
+      { stopId: '1:4186' },
     );
 
     expect(result[0].status).toBe('live');
@@ -448,7 +448,7 @@ describe('mergeArrivalsIntoSchedule', () => {
       [makeArrival('380', 2, 11)],
       new Date('2026-07-05T20:41:00+04:00'),
       undefined,
-      { stopId: '1:3782' },
+      { stopId: '1:4186' },
     );
 
     expect(result.some(dep => dep.live)).toBe(false);

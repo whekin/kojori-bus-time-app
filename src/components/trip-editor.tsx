@@ -20,6 +20,7 @@ import { Heading, useHeadingFace } from '@/components/heading';
 import { alpha, MaxContentWidth, type AppColors } from '@/constants/theme';
 import { useAppColors } from '@/hooks/use-app-colors';
 import { useI18n } from '@/hooks/use-i18n';
+import { useNotServed } from '@/hooks/use-not-served';
 import { useLocation } from '@/hooks/use-location';
 import { capitalize } from '@/i18n/capitalize';
 import { useTransitCopy } from '@/transit/copy';
@@ -51,6 +52,7 @@ import {
   type TransitPattern,
   type TransitRoute,
 } from '@/transit/model';
+import { servedInstead } from '@/transit/detours';
 import { patternLabel, routeName } from '@/transit/kojori';
 import type { TripEditorHandle, TripEditorOptions } from '@/transit/trip-ui';
 import { RouteTag, routeColor, transitModeIcon, tripAccent, useFavoriteTitle } from '@/transit/ui';
@@ -773,6 +775,7 @@ function StopStep({
   const colors = useAppColors();
   const copy = useTransitCopy();
   const { t, resolvedLanguage, localizedStopName } = useI18n();
+  const { notServed } = useNotServed();
   const { resolvedLocation, permission, isLocating, requestLocationAccess } = useLocation(true);
   // The first pattern sets the order; stops only other routes call at follow.
   const all = patterns
@@ -782,8 +785,14 @@ function StopStep({
   const visible = all.filter(stop =>
     `${localizedStopName(stop)} ${stop.label} ${stop.id}`.toLocaleLowerCase().includes(query),
   );
+  // Stops that every chosen route calling there leaves out at present.
+  const leftOut = (stop: StopInfo) => {
+    const calling = patterns.filter(p => stopsOf(p)?.some(({ id }) => id === stop.id));
+    return calling.length && calling.every(p => servedInstead(patternKey(p), stop.id, Date.now())) ? calling[0] : undefined;
+  };
   const nearby = resolvedLocation && !query
     ? all
+        .filter(stop => !leftOut(stop))
         .map(stop => ({ stop, meters: distanceMeters(resolvedLocation, stop) }))
         .filter(n => n.meters < 2_500)
         .sort((a, b) => a.meters - b.meters)
@@ -860,6 +869,7 @@ function StopStep({
       }
       renderItem={({ item, index }) => {
         const isSaved = saved.has(item.id);
+        const without = leftOut(item);
         const isEdge = !query && (index === 0 || index === visible.length - 1);
         return (
           <Pressable
@@ -893,11 +903,14 @@ function StopStep({
                 ]}
               />
             </View>
-            <Text
-              style={[styles.timelineName, isSaved && styles.timelineSaved]}
-              numberOfLines={2}>
-              {localizedStopName(item)}
-            </Text>
+            <View style={styles.timelineCopy}>
+              <Text
+                style={[styles.timelineName, isSaved && styles.timelineSaved]}
+                numberOfLines={2}>
+                {localizedStopName(item)}
+              </Text>
+              {without ? <Text style={styles.timelineNote}>{notServed(without)}</Text> : null}
+            </View>
             {isSaved ? (
               <MaterialCommunityIcons name="check" size={18} color={accent} />
             ) : (
@@ -1444,7 +1457,9 @@ function createStyles(C: AppColors) {
     timelineLineLast: { bottom: '50%' },
     timelineDot: { width: 12, height: 12, borderRadius: 6, borderWidth: 2 },
     timelineDotEdge: { width: 16, height: 16, borderRadius: 8 },
-    timelineName: { flex: 1, color: C.text, fontSize: 15, lineHeight: 20, fontWeight: '600' },
+    timelineCopy: { flex: 1, gap: 2 },
+    timelineNote: { color: C.warning, fontSize: 13, lineHeight: 18, fontWeight: '600' },
+    timelineName: { color: C.text, fontSize: 15, lineHeight: 20, fontWeight: '600' },
     timelineSaved: { color: C.textDim },
     timelineCode: { color: C.textFaint, fontSize: 12, fontWeight: '600', fontVariant: ['tabular-nums'] },
     footer: {

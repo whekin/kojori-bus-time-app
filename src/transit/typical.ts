@@ -1,5 +1,6 @@
 import { GZAAP_CONTRACT_VERSION, type TypicalDayType, type TypicalWireSlot } from "./gzaap-contract";
-import { lookupStopId, serviceMidnight, transitDate, type Boarding } from "./model";
+import { usualSince } from "./detours";
+import { lookupStopId, patternKey, serviceMidnight, transitDate, type Boarding } from "./model";
 import { withTimeout } from "@/services/fetch-timeout";
 import { TYPICAL_BAKED } from "@/assets/typical-baked";
 
@@ -23,7 +24,15 @@ export function typicalBoardingEnabled(boarding: Boarding) {
 
 export type TypicalSlot = Omit<TypicalWireSlot, "dayType" | "scheduled">;
 /** Slots keyed by `${dayType}/${minutes after service midnight}`. */
-export type TypicalModel = { modelKey: string; slots: Map<string, TypicalSlot>; validUntil: number };
+export type TypicalModel = {
+  modelKey: string;
+  slots: Map<string, TypicalSlot>;
+  validUntil: number;
+  /** Where it was learned, for a line that has changed since; see detours.ts. */
+  place?: { line: string; stopId: string };
+};
+
+const placeOf = (boarding: Boarding) => ({ line: patternKey(boarding), stopId: lookupStopId(boarding) });
 
 const finite = (v: unknown): v is number => typeof v === "number" && Number.isFinite(v);
 
@@ -69,7 +78,7 @@ export function decodeTypical(value: unknown, boarding: Boarding, receivedAt: nu
   }
   // Never trust a server deadline beyond an hour of the phone's own clock.
   const lifetime = Math.min(v.validUntil - v.serverTime, 3_600_000);
-  return { modelKey: v.modelKey, slots, validUntil: receivedAt + lifetime };
+  return { modelKey: v.modelKey, slots, validUntil: receivedAt + lifetime, place: placeOf(boarding) };
 }
 
 export async function fetchTypical(boarding: Boarding, signal?: AbortSignal): Promise<TypicalModel | null> {
@@ -131,9 +140,16 @@ export function bakedTypical(boarding: Boarding): TypicalModel | null {
       });
     }
   });
-  const model = slots.size ? { modelKey: "baked", slots, validUntil: Infinity } : null;
+  const model = slots.size ? { modelKey: "baked", slots, validUntil: Infinity, place: placeOf(boarding) } : null;
   baked.set(key, model);
   return model;
+}
+
+/** What was learned for a minute of the timetable, and since then where the line has changed. */
+export function typicalSlotAt(model: TypicalModel, day: TypicalDayType, minutes: number, at: number) {
+  const slot = model.slots.get(`${day}/${minutes}`);
+  if (!slot) return null;
+  return (model.place && usualSince(slot, model.place.line, model.place.stopId, at)) ?? slot;
 }
 
 /**
@@ -145,7 +161,7 @@ export function typicalSlotFor(model: TypicalModel, scheduledEpochMs: number) {
   const previous = transitDate(scheduledEpochMs - 86_400_000);
   for (const serviceDate of [date, previous]) {
     const minutes = Math.round((scheduledEpochMs - serviceMidnight(serviceDate)) / 60_000);
-    const slot = model.slots.get(`${dayType(serviceDate)}/${minutes}`);
+    const slot = typicalSlotAt(model, dayType(serviceDate), minutes, scheduledEpochMs);
     if (slot) return slot;
   }
   return null;

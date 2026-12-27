@@ -21,6 +21,7 @@ import { alpha, TripFonts, type AppColors } from '@/constants/theme';
 import { useAppColors } from '@/hooks/use-app-colors';
 import { useFarEnd, useTripStart } from '@/hooks/use-far-end';
 import { useI18n } from '@/hooks/use-i18n';
+import { useNotServed } from '@/hooks/use-not-served';
 import { capitalize } from '@/i18n/capitalize';
 import { useReducedMotion } from '@/hooks/use-reduced-motion';
 import { useStopNames } from '@/hooks/use-stop-names';
@@ -159,6 +160,7 @@ function fullDepartureCountdown(
 function CardSchedule({
   departures,
   without,
+  notServed,
   overdue,
   gone,
   stopName,
@@ -167,6 +169,8 @@ function CardSchedule({
   departures: ServiceDeparture[];
   /** Why there may be none to list: they are still being asked for, nobody could tell, or they are over. */
   without: 'loading' | 'unknown' | 'none';
+  /** Said instead: buses leave this stop out at present. */
+  notServed: string | null;
   /** The most recent bus that may still come; it takes the second line. */
   overdue: { route: TransitRoute; time: string } | null;
   /** A bus that left before its time; told before the next one, in place of the one after it. */
@@ -203,7 +207,7 @@ function CardSchedule({
         {overdueLine}
         {without === 'loading' ? <ActivityIndicator color={colors.textDim} style={styles.scheduleWaiting} /> : (
           <Text style={styles.scheduleEmpty} numberOfLines={2}>
-            {t(without === 'unknown' ? 'homeTimesUnknown' : 'homeNoDepartures')}
+            {notServed ?? t(without === 'unknown' ? 'homeTimesUnknown' : 'homeNoDepartures')}
           </Text>
         )}
       </View>
@@ -294,7 +298,9 @@ function TripCard({
   const data = useFavoriteDepartures(trip, true, now, { places: false });
   const departures = data.rows.slice(0, 2)
     .map(dep => toServiceDeparture(dep, now));
-  const without = data.loading ? 'loading' : data.hasSchedule && !data.missingSchedules ? 'none' : 'unknown';
+  const words = useNotServed();
+  const notServed = !departures.length && data.notServed[0] ? words.notServed(data.notServed[0]) : null;
+  const without = notServed ? 'none' : data.loading ? 'loading' : data.hasSchedule && !data.missingSchedules ? 'none' : 'unknown';
   // A bus that may still come is not silently replaced by the next one.
   const lastOverdue = data.overdue[data.overdue.length - 1];
   const overdue = lastOverdue
@@ -344,7 +350,7 @@ function TripCard({
       departures: visible.map(dep => `${dep.route.shortName} ${dep.time}`).join(', '),
     })
     : t('startGoTo', { place });
-  const label = gone ? `${goTo}. ${gone}` : goTo;
+  const label = [goTo, gone, notServed].filter(Boolean).join('. ');
   // Separate tap targets keep the way back out of the trip button on the web.
   const pick = (
     <Pressable
@@ -423,7 +429,7 @@ function TripCard({
               {t('homeOverdueTitle', { route: overdue.route.shortName, time: overdue.time })}
             </Text> : null}
             {!primary && without !== 'loading' ? <Text style={styles.rowNotice}>
-              {t(without === 'unknown' ? 'homeTimesUnknown' : 'homeNoDepartures')}
+              {notServed ?? t(without === 'unknown' ? 'homeTimesUnknown' : 'homeNoDepartures')}
             </Text> : null}
           </View>
         ) : null}
@@ -466,7 +472,7 @@ function TripCard({
           accessibilityElementsHidden
           importantForAccessibility="no-hide-descendants"
           style={flipStyle}>
-          <CardSchedule departures={departures} without={without} overdue={overdue} gone={gone} stopName={stopName} trip={trip} />
+          <CardSchedule departures={departures} without={without} notServed={notServed} overdue={overdue} gone={gone} stopName={stopName} trip={trip} />
         </Animated.View>
       </View>
       {other ? (
