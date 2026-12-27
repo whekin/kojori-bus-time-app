@@ -5,8 +5,10 @@ import { AppState, PermissionsAndroid, Platform } from 'react-native';
 
 import BusFollow from '../../modules/bus-follow';
 import { SIGNS } from '@/constants/theme';
+import { useDetours } from '@/hooks/use-detours';
 import { useI18n } from '@/hooks/use-i18n';
 import { scheduleQuery, stopsQuery } from '@/transit/data';
+import { detourOf } from '@/transit/detours';
 import { followPlan, followWords, readFollowPlan, type FollowPlan } from '@/transit/follow';
 import { tripRouteAccentIndex, type Favorite } from '@/transit/model';
 import type { EstimatedDeparture } from '@/transit/our-times';
@@ -39,6 +41,7 @@ function accents(route: FollowPlan['route'], trip: Favorite): FollowPlan['colors
 export function FollowProvider({ children }: { children: React.ReactNode }) {
   const client = useQueryClient();
   const { resolvedLanguage, ttcLocale, localizedStopName } = useI18n();
+  const detours = useDetours();
   const [followed, setFollowed] = useState(() => readFollowPlan(BusFollow?.current()));
   const [allowed, setAllowed] = useState(() => BusFollow?.canNotify() ?? false);
   /** The system's question is open, so nobody has refused anything yet. */
@@ -51,7 +54,7 @@ export function FollowProvider({ children }: { children: React.ReactNode }) {
 
   /**
    * The words are made here, so another language or a new name of the stop goes to the phone as well. It also brings the
-   * bus back after somebody closed the app by force.
+   * bus back after somebody closed the app by force. Once buses drive what they left out, the phone believes TTC again.
    */
   function goOn() {
     const plan = readFollowPlan(BusFollow?.current());
@@ -62,11 +65,12 @@ export function FollowProvider({ children }: { children: React.ReactNode }) {
       return null;
     }
     const words = followWords(resolvedLanguage, plan.words.stopsAway.length - 1);
-    BusFollow.start(JSON.stringify({ ...plan, stopName: localizedStopName(plan.stop), words }), notify);
+    const skips = detourOf(`${plan.route.id}/${plan.route.pattern}`, Date.now()) ? plan.skips : null;
+    BusFollow.start(JSON.stringify({ ...plan, skips, stopName: localizedStopName(plan.stop), words }), notify);
     return plan;
   }
   const speak = useEffectEvent(goOn);
-  useEffect(() => { speak(); }, [resolvedLanguage, localizedStopName]);
+  useEffect(() => { speak(); }, [detours, resolvedLanguage, localizedStopName]);
 
   // While the app was away the bus may have gone, or the rider may have allowed notifications.
   const back = useEffectEvent(() => {

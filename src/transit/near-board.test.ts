@@ -5,8 +5,12 @@ import file from '@/assets/ttc-network.json';
 import catalog from '@/assets/ttc-routes.json';
 import type { ArrivalTime, SchedulePeriod } from '@/services/ttc';
 
+import { setDrivenAgain } from './detours';
 import type { TransitRoute } from './model';
-import { askedStopId, boardOrder, canCatch, directTo, leavingAround, linesTo, nextInTime, nextOf, plannedAndSeen, walkMinutes, type BoardRow } from './near-board';
+import {
+  AROUND_STOP_M, askedStopId, boardNearest, boardOrder, canCatch, directTo, leavingAround, leftOutAt, linesTo, nextInTime, nextOf, plannedAndSeen, walkMinutes,
+  type BoardRow,
+} from './near-board';
 import { boardingOf, readNetwork, type NetworkFile } from './network';
 
 const network = readNetwork(file as unknown as NetworkFile, catalog.routes as TransitRoute[]);
@@ -165,5 +169,45 @@ describe('the way to a place', () => {
     const rows = linesTo(network, at(41.6876, 44.8086), 520);
     expect(rows[0]!.way.route.mode).toBe('GONDOLA');
     expect(new Set(rows.map(({ way }) => way.route.id)).size).toBe(rows.length);
+  });
+});
+
+describe('stops the 380 leaves out in Kojori, see detours.ts', () => {
+  const left = ['1:4576', '1:4185', '1:4580', '1:3679', '1:3680', '1:3467', '1:4579', '1:4184', '1:4183'];
+  const stop = (id: string) => network.stopById.get(id)!;
+  const toTbilisi = network.waysOf('1:R97505').find(({ patternSuffix }) => patternSuffix === '1:01')!;
+
+  it('sends nobody there who stands beside one', () => {
+    for (const id of left) {
+      const { lat, lon } = stop(id);
+      const rows = leavingAround(network, at(lat, lon));
+      expect(rows.length).toBeGreaterThan(0);
+      expect(rows.some(row => left.includes(row.stop.id))).toBe(false);
+      expect(left).not.toContain(boardNearest(network, toTbilisi, at(lat, lon))!.stop.id);
+    }
+    // From stop 5 it is the one where the bus turns off, 180 m away.
+    const { lat, lon } = stop('1:4576');
+    expect(boardNearest(network, toTbilisi, at(lat, lon))!.stop.id).toBe('1:3539');
+  });
+  it('says so at the stop itself, where nothing else leaves', () => {
+    const { lat, lon } = stop('1:4576');
+    expect(leavingAround(network, at(lat, lon), AROUND_STOP_M)).toEqual([]);
+    expect(leftOutAt(network, stop('1:4576')).map(({ key }) => key)).toEqual(['1:R97505/1:01']);
+    expect(leftOutAt(network, stop('1:3078'))).toEqual([]);
+  });
+  it('lets nobody get off there, and does not count its stops', () => {
+    const { lat, lon } = stop('1:3680');
+    const rows = directTo(network, LIBERTY, at(lat, lon), 600).rows;
+    expect(rows.some(row => left.includes(row.off.id))).toBe(false);
+    const ride = directTo(network, at(41.6514, 44.6957), LIBERTY, 520).rows.find(row => row.ways.some(({ route }) => route.shortName === '380'))!;
+    const { ways, stop: from, off, stopsBetween } = ride;
+    const ids = ways[0]!.stops.map(({ id }) => id);
+    expect(stopsBetween).toBe(ids.indexOf(off.id) - ids.indexOf(from.id) - (ids.indexOf(from.id) < ids.indexOf('1:4576') ? left.length : 0));
+  });
+  it('has them back once buses drive there', () => {
+    setDrivenAgain({ 'kojori-loop': { at: Date.now(), past: 0 } });
+    const { lat, lon } = stop('1:4576');
+    expect(leavingAround(network, at(lat, lon), AROUND_STOP_M).map(row => row.stop.id)).toEqual(['1:4576']);
+    setDrivenAgain({});
   });
 });

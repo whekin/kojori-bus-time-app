@@ -35,6 +35,7 @@ import { useBackStep } from '@/hooks/use-back-step';
 import { findPlace, type RiderPlace } from '@/services/rider-place';
 import { getClosestStopCandidate } from '@/hooks/use-closest-stop';
 import { markTold } from '@/hooks/use-hints';
+import { useDetours } from '@/hooks/use-detours';
 import { useI18n } from '@/hooks/use-i18n';
 import { capitalize } from '@/i18n/capitalize';
 import { useOnScreen } from '@/hooks/use-on-screen';
@@ -57,6 +58,7 @@ import { isPlainBus, nextLineStart, patternKey, transitTime, tripStops, type Fav
 import { hasCoordinates } from '@/transit/trip-stops';
 import { patternLabel } from '@/transit/kojori';
 import { routeColor, transitModeIcon } from '@/transit/ui';
+import { servedInstead, skippedBetween } from '@/transit/detours';
 import { estimateVehicleEtaMinutes, vehiclePassedStop } from '@/transit/vehicle-motion';
 import { createThemedStyles } from '@/utils/themed-styles';
 
@@ -188,6 +190,7 @@ function MountedMap({ trip, isActive, suspended = false, cover }: TripMapPanePro
   }, [gone, isActive, mapReady]);
 
   const now = useTransitNow(isActive);
+  useDetours();
   const schedules = useQueries({
     queries: routes.map(({ boarding: line }) => ({ ...scheduleQuery(line), enabled: isActive })),
     combine: combineData<SchedulePeriod[]>,
@@ -197,10 +200,13 @@ function MountedMap({ trip, isActive, suspended = false, cover }: TripMapPanePro
   const buses = useMemo(() => vehicles.map(({ key, route, fix, track, waiting, nextStopId }) => {
     const boards = trip.boardings.some(item => item.stop.id === boarding.id && patternKey(item) === route.key);
     // How far away it is says nothing before it sets off.
-    const etaMinutes = boards && !waiting ? estimateVehicleEtaMinutes(fix, track, boarding) : null;
+    const leftOut = servedInstead(route.key, boarding.id, now) != null;
+    const byRoad = boards && !waiting && !leftOut ? estimateVehicleEtaMinutes(fix, track, boarding) : null;
     // Counted in stops, as on the card: minutes guessed from the distance would argue with TTC's.
     const mine = route.stops.findIndex(({ id }) => id === boarding.id), heading = route.stops.findIndex(({ id }) => id === nextStopId);
-    const stopsAway = heading >= 0 ? mine - heading : -1;
+    const skipped = heading >= 0 ? skippedBetween(route.key, route.stops, heading, mine, now) : { stops: 0, saved: 0 };
+    const stopsAway = heading >= 0 ? Math.max(0, mine - heading - skipped.stops) : -1;
+    const etaMinutes = byRoad == null ? null : Math.max(1, byRoad - skipped.saved);
     const { route: line, pattern } = route.boarding;
     const leavesAt = waiting ? nextLineStart(route.boarding, schedules[routes.indexOf(route)] ?? [], now) : null;
     const marker: TripMapVehicle = {
@@ -217,7 +223,7 @@ function MountedMap({ trip, isActive, suspended = false, cover }: TripMapPanePro
         : etaMinutes != null ? t('mapVehicleEta', { minutes: etaMinutes })
         : leavesAt != null ? t('mapVehicleLeaves', { time: transitTime(leavesAt) })
         : waiting ? t('mapVehicleWaiting')
-        : t(boards && vehiclePassedStop(fix, track, boarding) ? 'mapVehiclePassed' : 'mapVehicleNoTime'),
+        : t(boards && !leftOut && vehiclePassedStop(fix, track, boarding) ? 'mapVehiclePassed' : 'mapVehicleNoTime'),
     };
     return { marker, etaMinutes };
   }), [boarding, colors, formatCount, now, routes, schedules, t, trip, vehicles]);

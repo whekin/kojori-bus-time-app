@@ -14,6 +14,7 @@ import {
   periodForDate,
   plannedDrive,
   requiresVehicleEvidence,
+  roadDrive,
   scheduledDepartures,
   startsAtBoarding,
   transitDate,
@@ -21,7 +22,7 @@ import {
   type ApproachingVehicle,
   type Boarding,
 } from './model';
-import { skippedAhead, skippedIn } from './detours';
+import { reallyNext, skippedBetween, skippedIn, stopBehind, type Skipped } from './detours';
 import { plannedWindow, type EstimatedDeparture } from './our-times';
 import { earlyPlan } from './passed-early';
 import { expectedSlots, MAX_DRIVEN_MIN, SLOTS_AROUND_MS } from './passed-stop';
@@ -142,12 +143,7 @@ export type FollowPlan = {
    * Where buses leave out a part of the line before the rider's stop, how TTC's live times are set right: see
    * withoutSkipped and lateAtStart. Null everywhere else.
    */
-  skips: {
-    minutes: number;
-    past: number;
-    ahead: number;
-    /** What buses that are not past the place yet drive to. */
-    before: string[];
+  skips: Skipped & {
     /** When buses leave the first stop, and for one that drives to a stop how long ago it left by the timetable. */
     starts: number[];
     driven: { id: string; minutes: number }[];
@@ -241,17 +237,17 @@ function skipsBefore(boarding: Boarding, periods: SchedulePeriod[], at: number):
   const first = period?.stops[0];
   if (!period || !first) return null;
   const { stops } = period;
-  const drive = (from: number, to: number) => plannedDrive(stops, from, to);
-  const skipped = skippedIn(patternKey(boarding), stops, stops.findIndex(({ id }) => id === lookupStopId(boarding)), drive, at);
+  const line = patternKey(boarding);
+  const skipped = skippedIn(
+    line, stops, stops.findIndex(({ id }) => id === lookupStopId(boarding)), (from, to) => plannedDrive(stops, from, to), at,
+  );
   if (!skipped) return null;
-  const { minutes, past, ahead } = skipped;
   return {
-    minutes, past, ahead,
-    before: stops.slice(0, skipped.first + 1).map(({ id }) => id),
+    ...skipped,
     starts: scheduledDepartures({ ...boarding, stop: { id: first.id, label: first.name } }, periods, at - SLOTS_AROUND_MS, at + SLOTS_AROUND_MS)
       .map(({ epochMs }) => epochMs),
     driven: stops.flatMap(({ id }, index) => {
-      const driven = index < 2 ? null : drive(0, index - 1);
+      const driven = index < 2 ? null : roadDrive(boarding, stops, 0, stopBehind(line, stops, index, at), at);
       return driven == null ? [] : [{ id, minutes: driven }];
     }),
   };
@@ -268,7 +264,9 @@ function stopsAround(
   const mine = resolve(boarding.stop.id);
   const selected = ids.indexOf(mine);
   if (selected < 0) return { before: [], after: [] };
-  const drive = (from: number, to: number) => plannedDrive(period.stops, from, to);
+  const line = patternKey(boarding);
+  const drive = (from: number, to: number) => roadDrive(boarding, period.stops, from, to, at);
+  const behind = (index: number) => stopBehind(line, period.stops, index, at);
   const places = new Map(lineStops.map(({ id, lat, lon }) => [resolve(id), { lat, lon }]));
   // A stop the line passes twice counts where it is passed first, as TTC does not say which time it means.
   const first = ids.flatMap((id, index) => (ids.indexOf(id) === index ? [{ id, index }] : []));
@@ -276,16 +274,15 @@ function stopsAround(
   const once = ids.filter(id => id === mine).length === 1;
   return {
     before: first.filter(({ index }) => index <= selected).map(({ id, index }) => {
-      const [from, to] = [drive(index, selected), drive(Math.max(0, index - 1), selected)];
-      const skipped = skippedAhead(patternKey(boarding), period.stops, index, selected, at);
-      const shorter = (minutes: number) => Math.max(0, minutes - (skipped?.minutes ?? 0));
+      const [from, to] = [drive(index, selected), drive(behind(index), selected)];
       return {
-        id, away: Math.max(0, selected - index - (skipped?.stops ?? 0)), ...places.get(ids[skipped?.next ?? index]!),
-        drive: from == null || to == null ? null : { from: shorter(from), to: shorter(to) },
+        id, away: Math.max(0, selected - index - skippedBetween(line, period.stops, index, selected, at).stops),
+        ...places.get(ids[reallyNext(line, period.stops, index, at)]!),
+        drive: from == null || to == null ? null : { from, to },
       };
     }),
     after: !once ? [] : first.filter(({ index }) => index > selected).flatMap(({ id, index }) => {
-      const [least, most] = [drive(selected, index - 1), drive(selected, index)];
+      const [least, most] = [drive(selected, Math.max(selected, behind(index))), drive(selected, index)];
       return least == null || most == null || least > MAX_DRIVEN_MIN ? [] : [{ id, nth: index - selected, least, most }];
     }),
   };

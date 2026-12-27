@@ -10,6 +10,7 @@ import { alpha, TripFonts, type AppColors } from '@/constants/theme';
 import { useAppColors } from '@/hooks/use-app-colors';
 import type { Connection } from '@/hooks/use-connection';
 import { useI18n } from '@/hooks/use-i18n';
+import { useNotServed } from '@/hooks/use-not-served';
 import { PANEL_WIDTH, useLayoutClass } from '@/hooks/use-layout';
 import type { useNearTimes } from '@/hooks/use-near-times';
 import { useOnboardingText } from '@/hooks/use-onboarding-text';
@@ -274,6 +275,7 @@ function Results({ index, typed, onLine, onStop, onDestination, map }: Pick<Reac
   const say = useOnboardingText();
   const copy = useTransitCopy();
   const { resolvedLanguage } = useI18n();
+  const { notServed } = useNotServed();
   const found = searchNetwork(index, INITIAL_ROUTES, DESTINATIONS, typed, resolvedLanguage);
   const picture = (name: IconName) => <View style={styles.picture}><MaterialCommunityIcons name={name} size={22} color={colors.primary} /></View>;
 
@@ -308,8 +310,8 @@ function Results({ index, typed, onLine, onStop, onDestination, map }: Pick<Reac
     <React.Fragment key="stops">
       <SectionTitle>{say('getOnHere')}</SectionTitle>
       <Rows>
-        {found.stops.map(({ stop, name, lines: count }, row) => {
-          const note = say('lineCount', { n: count });
+        {found.stops.map(({ stop, name, lines: count, notServed: without }, row) => {
+          const note = without ? notServed({ route: without }) : say('lineCount', { n: count });
           return <Row key={stop.id} first={!row} left={picture(STOP_ICON[stop.mode] ?? 'bus-stop')} title={name} note={note} label={`${name}. ${note}`} onPress={() => onStop(stop)} testID={`stop-${stop.id}`} />;
         })}
       </Rows>

@@ -4,6 +4,7 @@ import { StyleSheet, Text, View } from 'react-native';
 import { DepartureRows } from '@/components/departure-rows';
 import { FollowedStrip, FollowRefusedNote } from '@/components/followed-strip';
 import { NextBusCard } from '@/components/next-bus-card';
+import { NotServedNotice } from '@/components/not-served-notice';
 import { OverdueNotice } from '@/components/overdue-notice';
 import { RetryButton } from '@/components/retry-button';
 import { alpha, type AppColors } from '@/constants/theme';
@@ -33,7 +34,7 @@ export function DepartureBoard({ board, trip, passing = false, timeFirst = passi
   const styles = getStyles(useAppColors());
   const { t } = useI18n();
   const copy = useTransitCopy();
-  const { next, laterToday, nextDay, missing } = board;
+  const { next, laterToday, nextDay, missing, notServed } = board;
   // What failed here failed for the map too: its line and stops are asked for along with the times.
   const { refreshTtcStatus } = useTtcStatusRefresh();
   const card = useRef({ top: 0, strip: 0, answer: 0 });
@@ -57,27 +58,35 @@ export function DepartureBoard({ board, trip, passing = false, timeFirst = passi
         {/* Its height tells where the card starts: on the web a move alone is not reported. */}
         <View onLayout={({ nativeEvent }) => measured({ top: nativeEvent.layout.height })}>
           {board.stopsChanged ? <View style={styles.before}><Banner message={copy('stopsChanged')} /></View> : null}
+          {next && notServed.length ? <View style={styles.before}><NotServedNotice boardings={notServed} /></View> : null}
           {doubts ? <View style={styles.before}><OverdueNotice deps={board.overdue} /></View> : null}
         </View>
         <FollowedStrip board={board} opened={opened} onHeight={strip => measured({ strip })} />
       </View>
       <View style={styles.now}>
-        <NextBusCard
-          key={place}
-          dep={next}
-          trip={trip}
-          isLoading={board.loading}
-          news={board.news}
-          approach={board.approach}
-          passed={board.passed}
-          start={board.start}
-          unseen={board.unseen}
-          onRetry={board.unknown ? refreshTtcStatus : undefined}
-          onAnswer={answer => measured({ answer })}
-          // A hint makes the card longer: not while the rider reads what stands below.
-          hints={hints && !doubts && !board.stopsChanged && opened == null}
-          passing={passing}
-        />
+        {/* Not "no more buses today": none comes here on any day. */}
+        {!next && notServed.length ? (
+          <View onLayout={({ nativeEvent }) => measured({ answer: nativeEvent.layout.height })}>
+            <NotServedNotice boardings={notServed} />
+          </View>
+        ) : (
+          <NextBusCard
+            key={place}
+            dep={next}
+            trip={trip}
+            isLoading={board.loading}
+            news={board.news}
+            approach={board.approach}
+            passed={board.passed}
+            start={board.start}
+            unseen={board.unseen}
+            onRetry={board.unknown ? refreshTtcStatus : undefined}
+            onAnswer={answer => measured({ answer })}
+            // A hint makes the card longer: not while the rider reads what stands below.
+            hints={hints && !doubts && !board.stopsChanged && opened == null}
+            passing={passing}
+          />
+        )}
         <FollowRefusedNote gap={GAP} />
         {timeFirst ? <OverdueNotice deps={board.overdue} /> : null}
         {missing ? (

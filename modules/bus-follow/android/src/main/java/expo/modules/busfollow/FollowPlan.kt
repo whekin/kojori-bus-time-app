@@ -17,7 +17,12 @@ internal class Skips(json: JSONObject) {
   val minutes: Double = json.getDouble("minutes")
   val past: Double = json.getDouble("past")
   val ahead: Double = json.getDouble("ahead")
-  val before: Set<String> = json.getJSONArray("before").let { ids -> (0 until ids.length()).map(ids::getString).toSet() }
+  /** The least TTC's live time can be for a bus with the place still ahead of it, by the stop it drives to. */
+  val before: Map<String, Double> = json.getJSONObject("before").let { by -> by.keys().asSequence().associateWith(by::getDouble) }
+  /** From and to how long it is for a bus that does drive there. */
+  val inside: Map<String, ClosedFloatingPointRange<Double>> = json.getJSONObject("inside").let { by ->
+    by.keys().asSequence().associateWith { id -> by.getJSONArray(id).let { it.getDouble(0)..it.getDouble(1) } }
+  }
   val starts: List<Long> = json.getJSONArray("starts").let { starts -> (0 until starts.length()).map(starts::getLong) }
   val driven: Map<String, Int> = json.getJSONArray("driven").objects().associate { it.getString("id") to it.getInt("minutes") }
 }

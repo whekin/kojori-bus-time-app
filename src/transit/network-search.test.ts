@@ -57,3 +57,12 @@ describe('one field for a number, a stop or a place', () => {
     expect(plain('  «Руставели», ул. Ёлки ')).toBe('руставели ул елки');
   });
 });
+
+describe('a stop its only line leaves out at present', () => {
+  it('is found, and told as what it is', () => {
+    const [found] = find('Kojori Nikoloz Baratashvili St #102').stops;
+    expect(found).toMatchObject({ lines: 0, notServed: { shortName: '380' } });
+    expect(find('Kojori Center').stops[0]).toMatchObject({ notServed: null });
+    expect(find('Kojori Center').stops[0]!.lines).toBeGreaterThan(1);
+  });
+});

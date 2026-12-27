@@ -33,6 +33,7 @@ import { useTripStart } from '@/hooks/use-far-end';
 import { afterHistorySteps, useHistoryStep } from '@/hooks/use-history-step';
 import { useLocation } from '@/hooks/use-location';
 import { SettingsProvider, useSettings } from '@/hooks/use-settings';
+import { loadDetours } from '@/services/detour-memory';
 import { placeForHint, type RiderPlace } from '@/services/rider-place';
 import { cardKey, readTurn, TURNED_BY_HAND_MS } from '@/transit/card-turns';
 import { FavoritesProvider, useFavorites } from '@/transit/favorites';
@@ -94,6 +95,8 @@ function AppReady() {
   const launchedFromWidget =
     Boolean(widgetFavoriteId) || widgetMode === 'kojori' || widgetMode === 'tbilisi';
   const news = useWhatsNew(isLoaded, !launchedFromWidget && !deepLinked);
+
+  useEffect(() => { void loadDetours(); }, []);
 
   useEffect(() => {
     focusManager.setFocused(AppState.currentState === 'active');

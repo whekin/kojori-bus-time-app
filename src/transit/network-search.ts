@@ -3,7 +3,7 @@ import { russianName } from '@/i18n/russian-names';
 import { localizedStopName, type OwnStopNames } from '@/i18n/stop-names';
 
 import { distanceMeters, type TransitRoute } from './model';
-import { compareRoutes } from './near-board';
+import { compareRoutes, isLeftOut } from './near-board';
 import { lineEnds, networkStopInfo, type Network, type NetworkStop } from './network';
 
 /** Somewhere to go to, by the name people use. */
@@ -17,7 +17,13 @@ export type Destination = {
 };
 export type LineResult = { route: TransitRoute; ends: string[] };
 /** The stops of one name in one place: both sides of a street, or a metro station and the bus stop over it. */
-export type StopResult = { stop: NetworkStop; name: string; lines: number };
+export type StopResult = {
+  stop: NetworkStop;
+  name: string;
+  lines: number;
+  /** The line that leaves the stop out at present, when there is no other. */
+  notServed: TransitRoute | null;
+};
 export type SearchResults = { lines: LineResult[]; stops: StopResult[]; places: Destination[]; placesFirst: boolean };
 
 const LANGUAGES: ResolvedLanguage[] = ['en', 'ka', 'ru'];
@@ -99,14 +105,16 @@ export function searchNetwork(
   const found = /^\d+$/.test(query) ? [] : network.stops
     .map(stop => ({ stop, score: Math.max(...languages.map(item => match(stopNames(stop, item), query))) }))
     .filter(({ score }) => score);
-  const stops: (StopResult & { score: number; routeIds: Set<string> })[] = [];
+  // By line, so that a stop only some of its lines leave out keeps the others.
+  const calling = (stop: NetworkStop) => stop.routeIds.filter(id => network.waysOf(id).some(way => way.stops.includes(stop) && !isLeftOut(way, stop)));
+  const stops: (Omit<StopResult, 'notServed'> & { score: number; routeIds: Set<string> })[] = [];
   for (const { stop, score } of found.sort((a, b) => b.stop.routeIds.length - a.stop.routeIds.length)) {
     const name = localizedStopName(networkStopInfo(stop, language === 'ka' ? 'ka' : 'en'), language, undefined, own);
     const same = stops.find(other => other.name === name && distanceMeters(other.stop.lat, other.stop.lon, stop.lat, stop.lon) <= ONE_PLACE_M);
     if (same) {
-      stop.routeIds.forEach(id => same.routeIds.add(id));
+      calling(stop).forEach(id => same.routeIds.add(id));
       same.score = Math.max(same.score, score);
-    } else stops.push({ stop, name, lines: 0, score, routeIds: new Set(stop.routeIds) });
+    } else stops.push({ stop, name, lines: 0, score, routeIds: new Set(calling(stop)) });
   }
   const ranked = stops.sort((a, b) => b.score - a.score || b.routeIds.size - a.routeIds.size);
   // One stop of each street or settlement first: "Airport Settlement, …" six times over would hide the airport.
@@ -127,7 +135,9 @@ export function searchNetwork(
 
   return {
     lines,
-    stops: best.map(({ stop, name, routeIds }) => ({ stop, name, lines: routeIds.size })),
+    stops: best.map(({ stop, name, routeIds }) => ({
+      stop, name, lines: routeIds.size, notServed: routeIds.size ? null : network.waysOf(stop.routeIds[0]!)[0]?.route ?? null,
+    })),
     places: places.map(({ place }) => place),
     placesFirst: places.some(({ score }) => score === 2),
   };

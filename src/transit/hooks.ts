@@ -11,6 +11,8 @@ import { AppState } from "react-native";
 import { earlyToShow, passedEarly, rememberEarly, type PassedEarly } from "./passed-early";
 import { arrivalSource, backendRows, fetchBackendDepartures } from "./backend";
 import { useI18n } from "@/hooks/use-i18n";
+import { useDetours } from "@/hooks/use-detours";
+import { servedInstead } from "./detours";
 import { useOneRowPerBus } from "./use-one-row-per-bus";
 import {
   arrivalsQuery,
@@ -92,6 +94,7 @@ export function useFavoriteDepartures(
   { places = true }: { places?: boolean } = {},
 ) {
   const { ttcLocale } = useI18n();
+  useDetours();
   const boardings = favorite ? activeBoardings(favorite) : [];
   const patterns = boardings.filter(
     (b, i, all) =>
@@ -120,7 +123,10 @@ export function useFavoriteDepartures(
   const scheduleFor = (boarding: Boarding) =>
     schedules[patterns.findIndex((b) => patternKey(b) === patternKey(boarding))]?.data ?? [];
   const startBoardings = boardings.filter((b) => startsAtBoarding(b, scheduleFor(b), now));
-  const contexts = boardings
+  // Stops buses leave out at present: TTC's timetable and live times go on naming them, and promise a bus that does not come.
+  const isServed = (boarding: Boarding) => servedInstead(patternKey(boarding), lookupStopId(boarding), now) == null;
+  const served = boardings.filter(isServed);
+  const contexts = served
     .map((boarding) => {
       const schedule =
         schedules[
@@ -262,7 +268,7 @@ export function useFavoriteDepartures(
   // The bus that has gone is on the map: a departure whose bus TTC shows driving
   // away from the stop is over, neither next nor "not confirmed". Remembered, so
   // a later gap in the feed does not bring it back.
-  const seen = boardings.flatMap((boarding) => {
+  const seen = served.flatMap((boarding) => {
     const query = positionsFor(boarding);
     if (!query?.data || query.isError || now - query.dataUpdatedAt > 90_000) return [];
     return [{ boarding, schedule: scheduleFor(boarding), vehicles: query.data, seenAt: query.dataUpdatedAt }];
@@ -331,6 +337,7 @@ export function useFavoriteDepartures(
     tripStarts,
     passedEarly: earlyToShow(early, boardings.map((boarding) => ({ boarding, schedule: scheduleFor(boarding) })), [...rows, ...overdue]),
     missingStops,
+    notServed: boardings.filter((boarding) => !isServed(boarding)),
     loading: schedules.some((query) => query.isLoading),
     refreshing: [...schedules, ...sourceQueries].some((query) => query.isFetching),
     hasSchedule: schedules.some((query) => Boolean(query.data?.length)),

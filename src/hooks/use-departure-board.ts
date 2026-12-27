@@ -51,7 +51,7 @@ export function useDepartureBoard(trip: Favorite | null, isActive: boolean, now:
   // Tonight is over: the card opens the next service day.
   const opensNextDay = today.length === 0 && firstCarryOver != null;
   // Hidden, it asks for nothing yet, which must not pass for there being no buses.
-  const loading = !trip || (!next && (data.loading || !isActive));
+  const loading = !trip || (!next && !data.notServed.length && (data.loading || !isActive));
   // Only the whole timetable can say that a bus is the last one, or that there are no more.
   const complete = data.hasSchedule && !data.loading && data.missingSchedules === 0;
 
@@ -72,6 +72,8 @@ export function useDepartureBoard(trip: Favorite | null, isActive: boolean, now:
     overdue: data.overdue,
     passed: data.passedEarly,
     stopsChanged: data.missingStops.length > 0,
+    /** Routes that leave this stop out at present, whatever the timetable says. */
+    notServed: data.notServed,
     loading,
     /** Nobody knows when the next bus comes, which is not the same as there being none. */
     unknown: !next && !loading && !complete,

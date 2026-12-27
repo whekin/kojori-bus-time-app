@@ -1,5 +1,7 @@
 // @ts-expect-error Bun provides the test module at runtime.
 import { describe, expect, it } from "bun:test";
+import { BAKED_SCHEDULES } from "@/assets/ttc-baked";
+import type { SchedulePeriod } from "@/services/ttc";
 
 import type { Boarding, Favorite } from "./model";
 import { buildFavoritesWidget } from "./widget";
@@ -88,5 +90,26 @@ describe("widget times", () => {
     expect(build(week.slice(0, 3)).periodGroups[0]!.periods).toHaveLength(1);
     expect(build(week, "1:999").periodGroups[0]!.periods[0]!.minutes).toEqual([16 * 60 + 48, 16 * 60 + 50]);
     expect(build(week, "1:999").periodGroups[0]!.periods[0]!.waits).toBeUndefined();
+  });
+});
+
+describe("a stop the buses leave out at present", () => {
+  it("gets no times in the widget, and is told why", () => {
+    const now = Date.parse("2026-12-28T12:00:00+04:00");
+    const trip = (stopId: string) => ({
+      id: "t", title: "", boardings: [{
+        route: { id: "1:R97505", shortName: "380", longName: "", mode: "BUS" }, pattern: { patternSuffix: "1:01", headsign: "Tbilisi" }, stop: { id: stopId, label: stopId },
+      }],
+    });
+    const colors = { text: ["#000000"], fills: ["#000000"] };
+    const widget = (stopId: string, at = now) => buildFavoritesWidget(
+      [trip(stopId)], new Map([["1:R97505/1:01", BAKED_SCHEDULES["380_toTbilisi"] as unknown as SchedulePeriod[]]]), "en", { dark: colors, light: colors }, {}, "device", at,
+    ).directions.t!;
+    expect(widget("1:4576")).toMatchObject({ status: "empty", items: [], periodGroups: [], message: "The 380 does not come to this stop at present" });
+    // Kojori Center has its times, from when buses come since then: the 12:32 from 12:25.
+    expect(widget("1:3078").status).toBe("ready");
+    expect(widget("1:3078").items[0]!.time).toBe("12:25");
+    // As long as buses did come there, it had them too.
+    expect(widget("1:4576", Date.parse("2026-12-17T12:00:00+04:00")).periodGroups).toHaveLength(1);
   });
 });

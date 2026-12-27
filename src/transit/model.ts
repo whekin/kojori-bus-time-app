@@ -5,7 +5,7 @@ import type {
   VehiclePosition,
 } from "@/services/ttc";
 import { maxEarlyLiveMinutes, mergeArrivalsIntoSchedule } from "@/services/ttc";
-import { skippedAhead, skippedIn, withoutSkipped } from "./detours";
+import { reallyNext, skippedBetween, skippedIn, stopBehind, withoutSkipped } from "./detours";
 import type { UsualAt } from "./typical";
 
 export type TransitRoute = {
@@ -112,7 +112,7 @@ export function upstreamVehicleCount(
       .map((position) => position.vehicleId),
   ).size;
   // Where buses take a shorter way the usual time has long begun when one sets off late, and only TTC's live time tells.
-  const shorter = skippedAhead(patternKey(boarding), period.stops, 0, selected, now) != null;
+  const shorter = skippedBetween(patternKey(boarding), period.stops, 0, selected, now).minutes > 0;
   return onTheWay + (shorter && lateAtStart(boarding, periods, positions, now) ? 1 : 0);
 }
 
@@ -165,6 +165,12 @@ export function plannedDrive(stops: SchedulePeriod["stops"], from: number, to: n
   return left == null || reached == null || reached < left ? null : reached - left;
 }
 
+/** The same by the road buses take at present: without what they leave out of their line, see detours.ts. */
+export function roadDrive(boarding: Pick<Boarding, "route" | "pattern">, stops: SchedulePeriod["stops"], from: number, to: number, at: number) {
+  const drive = plannedDrive(stops, from, to);
+  return drive == null ? null : Math.max(0, drive - skippedBetween(patternKey(boarding), stops, from, to, at).minutes);
+}
+
 /**
  * Every vehicle still heading to the boarding stop, closest first, read from
  * the stop TTC reports each is driving to. At the first stop of a pattern
@@ -190,19 +196,18 @@ export function approachingVehicles(
     const next = indexOf(position.nextStopId);
     if (!position.vehicleId || next < 0 || next > selected) continue;
     // What the bus leaves out is neither a stop before the rider's nor a part of its way.
-    const skipped = skippedAhead(patternKey(boarding), period.stops, next, selected, now);
-    const stopsAway = selected - next - (skipped?.stops ?? 0);
+    const line = patternKey(boarding);
+    const stopsAway = Math.max(0, selected - next - skippedBetween(line, period.stops, next, selected, now).stops);
     const current = found.get(position.vehicleId);
     if (current && current.stopsAway <= stopsAway) continue;
-    const stop = period.stops[skipped?.next ?? next]!;
-    const from = plannedDrive(period.stops, next, selected);
-    const to = plannedDrive(period.stops, Math.max(0, next - 1), selected);
-    const shorter = (minutes: number) => Math.max(0, minutes - (skipped?.minutes ?? 0));
+    const stop = period.stops[reallyNext(line, period.stops, next, now)]!;
+    const from = roadDrive(boarding, period.stops, next, selected, now);
+    const to = roadDrive(boarding, period.stops, stopBehind(line, period.stops, next, now), selected, now);
     found.set(position.vehicleId, {
       vehicleId: position.vehicleId,
-      stopsAway: Math.max(0, stopsAway),
+      stopsAway,
       nextStop: { id: stop.id, name: stop.name },
-      drive: from == null || to == null ? null : { from: shorter(from), to: shorter(to) },
+      drive: from == null || to == null ? null : { from, to },
     });
   }
   return [...found.values()].sort((a, b) => a.stopsAway - b.stopsAway);
@@ -286,7 +291,7 @@ export function departedFromStart(
     const next = position.vehicleId ? indexOf(position.nextStopId) : -1;
     // Heading to the second stop or beyond: it has left the first one.
     if (next < 2) return false;
-    const driven = plannedDrive(period!.stops, 0, next - 1);
+    const driven = roadDrive(boarding, period!.stops, 0, stopBehind(patternKey(boarding), period!.stops, next, now), now);
     return driven != null && driven <= elapsed + EARLY_START_MIN;
   });
 }
@@ -753,7 +758,7 @@ export function arrivalsByRoad(
   if (!skipped) return arrivals;
   const heading = positions.flatMap(({ vehicleId, nextStopId }) => {
     const next = nextStopId ? indexOf(nextStopId) : -1;
-    return vehicleId && next <= selected && (next >= 0 || !nextStopId) ? [next] : [];
+    return vehicleId && next <= selected && (next >= 0 || !nextStopId) ? [nextStopId ?? ""] : [];
   });
   const elapsed = Math.max(0, (now - updatedAt) / 60_000);
   return arrivals.map((arrival) =>

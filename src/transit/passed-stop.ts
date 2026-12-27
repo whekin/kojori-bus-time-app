@@ -2,13 +2,15 @@ import type { SchedulePeriod, VehiclePosition } from "@/services/ttc";
 
 import {
   distanceMeters,
+  patternKey,
   periodForDate,
-  plannedDrive,
   requiresVehicleEvidence,
+  roadDrive,
   scheduledDepartures,
   transitDate,
   type Boarding,
 } from "./model";
+import { stopBehind } from "./detours";
 import { typicalSlotFor, type TypicalModel } from "./typical";
 
 const MINUTE_MS = 60_000;
@@ -110,6 +112,8 @@ export function passedDepartures(
   const line = stopOnLine(boarding, periods, now);
   if (!line) return [];
   const { stops, selected } = line;
+  const drive = (from: number, to: number) => roadDrive(boarding, stops, from, to, now);
+  const behind = (next: number) => stopBehind(patternKey(boarding), stops, next, now);
   const slots = slotsAround(boarding, periods, now, usual)
     .map((slot) => ({ ...slot, live: lastLive[slot.key] ?? null }));
 
@@ -119,7 +123,7 @@ export function passedDepartures(
     const next = line.nextOf(position);
     if (selected === 0 || next < 1 || next > selected + 1 || hasLeftStop(boarding, selected, next, position)) return [];
     if (next > selected) return [now];
-    const [least, most] = [plannedDrive(stops, next, selected), plannedDrive(stops, next - 1, selected)];
+    const [least, most] = [drive(next, selected), drive(behind(next), selected)];
     return [least == null || most == null ? null : now + ((least + most) / 2) * MINUTE_MS];
   });
 
@@ -127,8 +131,8 @@ export function passedDepartures(
   for (const position of positions) {
     const next = line.nextOf(position);
     if (!hasLeftStop(boarding, selected, next, position)) continue;
-    const least = plannedDrive(stops, selected, next - 1);
-    const most = plannedDrive(stops, selected, next);
+    const least = drive(selected, Math.max(selected, behind(next)));
+    const most = drive(selected, next);
     if (least == null || most == null || least > MAX_DRIVEN_MIN) continue;
     const at = now - ((least + most) / 2) * MINUTE_MS;
 

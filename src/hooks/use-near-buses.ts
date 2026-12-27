@@ -3,6 +3,7 @@ import { useMemo, useState } from 'react';
 import { useI18n } from '@/hooks/use-i18n';
 import { useTripRoutes, useTripVehicles } from '@/hooks/use-trip-map';
 import type { CityLine, CityVehicle } from '@/scene/city-scene';
+import { skippedBetween } from '@/transit/detours';
 import type { Favorite } from '@/transit/model';
 import type { BoardRow, RowTime } from '@/transit/near-board';
 import { boardingOf } from '@/transit/network';
@@ -40,7 +41,10 @@ export function useNearBuses(rows: BoardRow[], timeOf: (row: BoardRow) => RowTim
     const order = ways[0]!.stops.map(({ id }) => id);
     const mine = order.indexOf(stop.id);
     const next = vehicles.filter(vehicle => vehicle.route.key === key)
-      .map(vehicle => ({ vehicle, away: mine - order.indexOf(vehicle.nextStopId) }))
+      .map(vehicle => {
+        const heading = order.indexOf(vehicle.nextStopId);
+        return { vehicle, away: mine - heading - skippedBetween(ways[0]!.key, ways[0]!.stops, heading, mine, Date.now()).stops };
+      })
       .filter(({ vehicle, away }) => order.includes(vehicle.nextStopId) && away >= 0 && away <= STOPS_AWAY)
       .sort((a, b) => a.away - b.away)[0];
     return next ? [{ key: next.vehicle.key, line: ways[0]!.route.shortName, routeKey: key, fix: next.vehicle.fix }] : [];

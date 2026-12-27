@@ -4,6 +4,7 @@ import { KOJORI_TRIP_IDS, readyKojoriTrips } from './legacy';
 import {
   boardingKey, distanceMeters, lookupStopId, patternKey, reverseTrip, tripPatterns, tripRoutes, tripStops, type Boarding, type Favorite,
 } from './model';
+import { isLeftOut } from './near-board';
 import { boardingOf, type Network, type NetworkStop, type Way } from './network';
 
 /** Two lines that end this near to each other go to the same place. */
@@ -29,7 +30,7 @@ export function otherWay(network: Network, trip: Favorite): Way | null {
 
 /** Where a way is boarded for a stop: there, or at the nearest one it has. The last stop is no place to board. */
 function boardAt(way: Way, stop: NetworkStop): NetworkStop | null {
-  const stops = way.stops.slice(0, -1);
+  const stops = way.stops.slice(0, -1).filter(candidate => !isLeftOut(way, candidate));
   if (stops.includes(stop)) return stop;
   const near = [...stops].sort((a, b) => apart(a, stop) - apart(b, stop))[0];
   return near && apart(near, stop) <= OTHER_STOP_M ? near : null;

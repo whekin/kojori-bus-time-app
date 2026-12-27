@@ -22,6 +22,7 @@ import {
   type VehiclePosition,
 } from "@/services/ttc";
 import { reportTtcFailure } from "@/hooks/use-ttc-health";
+import { noteBuses } from "@/services/detour-memory";
 import { siteTimetable } from "@/services/site-timetable";
 import type { TtcQueryKind } from "@/services/ttc-query-log";
 import {
@@ -536,6 +537,8 @@ export function positionsQuery(
       // be attributed to this boarding. Upload never blocks the TTC query.
       void submitPositionObservations(boarding.route.id, boarding.pattern.patternSuffix,
         data[boarding.pattern.patternSuffix] ?? [], Date.now());
+      // Whether buses drive what they left out until now shows here and nowhere else.
+      await noteBuses(patternKey(boarding), data[boarding.pattern.patternSuffix] ?? [], Date.now());
       return Object.values(data)
         .flat()
         .filter(

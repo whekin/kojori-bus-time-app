@@ -83,9 +83,13 @@ internal object FollowRules {
   private fun withoutSkipped(plan: FollowPlan, minutes: Double, vehicles: List<Vehicle>, elapsed: Double): Double {
     val skips = plan.skips ?: return minutes
     val heading = vehicles.filter { it.id.isNotEmpty() }.map { it.nextStopId }.filter { id -> id.isEmpty() || plan.before.any { it.id == id } }
-    val onlyPast = heading.isNotEmpty() && heading.none { it.isEmpty() || it in skips.before }
-    if (minutes <= skips.past || (minutes < skips.ahead && onlyPast)) return minutes
-    return max(minutes - skips.minutes, elapsed + 1)
+    val shorter = max(minutes - skips.minutes, elapsed + 1)
+    if (minutes <= skips.past) return minutes
+    val start = skips.before.values.max()
+    if (heading.any { id -> minutes >= if (id.isEmpty()) start else skips.before[id] ?: return@any false }) return shorter
+    if (heading.any { id -> skips.inside[id]?.contains(minutes) == true }) return minutes
+    if (minutes >= skips.ahead) return shorter
+    return if (heading.isNotEmpty() && heading.none { it.isEmpty() || it in skips.before }) minutes else shorter
   }
 
   /** As lateAtStart in src/transit/model.ts, which counts it only where buses leave a part of the line out. */

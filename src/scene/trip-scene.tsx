@@ -6,6 +6,7 @@ import type { TripMapProps, TripMapStop } from '@/components/trip-map';
 import { VehicleCallout } from '@/components/vehicle-callout';
 import { useI18n } from '@/hooks/use-i18n';
 import { useScreenSize } from '@/hooks/use-layout';
+import { servedInstead } from '@/transit/detours';
 import { tripStopId } from '@/transit/model';
 
 import { calloutRoom } from './callout-stand';
@@ -78,7 +79,8 @@ export function TripScene({
       const { x, y, scale, width: across, height: down } = camera;
       const half = { x: across / 2 / scale, y: down / scale };
       const seen = signsInView(signs, { level: 0, scale, rect: { left: x - half.x, right: x + half.x, top: y - half.y, bottom: y + half.y } });
-      const spots = seen.filter(({ rank }) => rank > 0)
+      // Not over one that buses leave out at present: it is there to show what a stop tells.
+      const spots = seen.filter(({ id, rank }) => rank > 0 && !routes.some(({ key }) => servedInstead(key, id, Date.now()) != null))
         .map(sign => ({ x: across / 2 + (sign.x - x) * scale, y: down * focus + (sign.y - y) * scale }))
         .filter(spot => spot.x > NOTE_ROOM.side && spot.x < across - NOTE_ROOM.side
           && spot.y > insets.top + NOTE_ROOM.above + (fontScale > 1.15 ? LARGE_NOTE : 0) && spot.y < down - insets.bottom - NOTE_ROOM.below);

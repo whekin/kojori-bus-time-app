@@ -3,15 +3,18 @@ import { StyleSheet, Text, View } from 'react-native';
 import Animated, { useAnimatedStyle, useSharedValue, withRepeat, withTiming } from 'react-native-reanimated';
 
 import { Heading } from '@/components/heading';
+import { NotServedNotice } from '@/components/not-served-notice';
 import type { AppColors } from '@/constants/theme';
 import { useAppColors } from '@/hooks/use-app-colors';
 import type { Connection } from '@/hooks/use-connection';
 import { useI18n } from '@/hooks/use-i18n';
+import { useNotServed } from '@/hooks/use-not-served';
 import type { useNearTimes } from '@/hooks/use-near-times';
 import { useOnboardingText } from '@/hooks/use-onboarding-text';
 import { useReducedMotion } from '@/hooks/use-reduced-motion';
 import { patternLabel } from '@/transit/kojori';
-import { boardOrder, type BoardRow, type DirectRow, type linesTo } from '@/transit/near-board';
+import type { Boarding } from '@/transit/model';
+import { boardOrder, isLeftOut, type BoardRow, type DirectRow, type linesTo } from '@/transit/near-board';
 import { networkStopInfo, type NetworkStop, type Way } from '@/transit/network';
 import { createThemedStyles } from '@/utils/themed-styles';
 
@@ -90,7 +93,8 @@ export function NearHead({ connection, count, query, onQuery, onFocus }: {
   const say = useOnboardingText();
   return (
     <View style={styles.head}>
-      <Heading accessibilityRole="header" style={styles.headTitle}>{say('tapYours')}</Heading>
+      {/* A stop that all its lines leave out has nothing to tap. */}
+      {count ? <Heading accessibilityRole="header" style={styles.headTitle}>{say('tapYours')}</Heading> : null}
       <MissingNote connection={connection} />
       {count > MANY_ROWS ? <SearchInput quiet digits value={query} onChange={onQuery} hint={say('findNumber')} onFocus={onFocus} testID="near-filter" /> : null}
     </View>
@@ -98,8 +102,10 @@ export function NearHead({ connection, count, query, onQuery, onFocus }: {
 }
 
 /** What leaves from around the rider, or around a stop. */
-export function NearList({ rows, times, here, query, onTake, onSearch }: {
+export function NearList({ rows, without, times, here, query, onTake, onSearch }: {
   rows: BoardRow[];
+  /** Lines that leave the stop out at present, whatever TTC says. */
+  without: Boarding[];
   times: Times;
   here?: string;
   query: string;
@@ -112,6 +118,7 @@ export function NearList({ rows, times, here, query, onTake, onSearch }: {
   const shown = typed ? ordered.filter(({ ways }) => ways.some(({ route }) => route.shortName.includes(typed))) : ordered;
   return (
     <>
+      {without.length ? <View style={{ marginBottom: 10 }}><NotServedNotice boardings={without} /></View> : null}
       {shown.length ? (
         <Rows>
           {shown.map((row, index) => <LeavingRow key={row.key} row={row} times={times} here={here} first={!index} onPress={() => onTake(row)} />)}
@@ -182,22 +189,24 @@ export function StopsList({ way, color, metersOf, onPick }: {
 }) {
   const stopLabel = useStopLabel();
   const { t } = useI18n();
+  const { notServed } = useNotServed();
   const walkOf = useWalk();
   // Nobody boards where the line ends. A stop passed twice is one stop.
   const stops = way.stops.slice(0, -1).filter((stop, index, all) => all.indexOf(stop) === index);
-  const near = metersOf ? [...stops].sort((a, b) => metersOf(a) - metersOf(b)).slice(0, 3).filter(stop => metersOf(stop) < 2_500) : [];
+  const near = metersOf ? [...stops].sort((a, b) => metersOf(a) - metersOf(b)).filter(stop => !isLeftOut(way, stop)).slice(0, 3).filter(stop => metersOf(stop) < 2_500) : [];
   const row = (stop: NetworkStop, index: number, all: NetworkStop[], onLine: boolean) => {
     const walk = metersOf ? walkOf(metersOf(stop)) : null;
     const name = stopLabel(stop);
+    const without = isLeftOut(way, stop) ? notServed(way) : null;
     return (
       <Row
         key={stop.id}
         first={!index}
         title={name}
-        note={walk?.text}
-        noteIcon={walk?.onFoot ? 'walk' : undefined}
+        note={without ?? walk?.text}
+        noteIcon={!without && walk?.onFoot ? 'walk' : undefined}
         rail={onLine ? { first: !index, last: index === all.length - 1, color } : undefined}
-        label={[name, walk?.spoken].filter(Boolean).join('. ')}
+        label={[name, without ?? walk?.spoken].filter(Boolean).join('. ')}
         onPress={() => onPick(stop)}
         testID={`board-${stop.id}`}
       />

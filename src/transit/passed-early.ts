@@ -2,6 +2,7 @@ import type { SchedulePeriod, VehiclePosition } from "@/services/ttc";
 
 import {
   boardingKey,
+  patternKey,
   periodForDate,
   scheduledDepartures,
   serviceMidnight,
@@ -10,9 +11,10 @@ import {
   transitDate,
   type Boarding,
 } from "./model";
+import { skippedBetween, stopBehind } from "./detours";
 import type { EstimatedDeparture } from "./our-times";
 import { expectedSlots, hasLeftStop, MAX_DRIVEN_MIN, SLOTS_AROUND_MS, stopOnLine } from "./passed-stop";
-import { bakedTypical, typicalSlotFor, usualLead, type TypicalModel } from "./typical";
+import { bakedTypical, learnedSlotFor, typicalSlotFor, usualLead, type TypicalModel } from "./typical";
 
 const MINUTE_MS = 60_000;
 
@@ -97,10 +99,18 @@ function tripClock(boarding: Boarding, { stops, selected }: Line, scheduledAt: n
       if (time == null || index === 0) return time;
       const { id, name } = stops[index]!;
       const model = bakedTypical({ ...boarding, stop: { id, label: name } });
-      const slot = model && typicalSlotFor(model, time);
+      const slot = model && learnedSlotFor(model, time);
       return slot ? time + slot.offsetMs : null;
     };
-    return { planned, usual };
+    const line = patternKey(boarding);
+    return {
+      planned,
+      usual,
+      /** The stop a bus that drives to stop `next` has just been at. */
+      behind: (next: number) => stopBehind(line, stops, next, scheduledAt),
+      /** Minutes buses save between two stops by what they leave out at present, see detours.ts. */
+      saved: (from: number, to: number) => skippedBetween(line, stops, from, to, scheduledAt).saved,
+    };
   }
   return null;
 }
@@ -109,7 +119,7 @@ function tripClock(boarding: Boarding, { stops, selected }: Line, scheduledAt: n
 function driveRange(clock: NonNullable<ReturnType<typeof tripClock>>, near: [from: number, to: number], far: [from: number, to: number]) {
   const minutes = (time: (index: number) => number | null, [from, to]: [number, number]) => {
     const [left, reached] = [time(from), time(to)];
-    return left == null || reached == null ? null : Math.max(0, (reached - left) / MINUTE_MS);
+    return left == null || reached == null ? null : Math.max(0, (reached - left) / MINUTE_MS - clock.saved(from, to));
   };
   const usual = [minutes(clock.usual, near), minutes(clock.usual, far)];
   if (usual[0] != null && usual[1] != null) {
@@ -132,13 +142,13 @@ function slotsWithClocks(boarding: Boarding, periods: SchedulePeriod[], line: Li
 
 /** How many minutes ago a bus that now drives to stop `next` was at the rider's, going by a departure's own trip. */
 function drivenSince({ clock }: Slot, selected: number, next: number) {
-  const drive = clock && driveRange(clock, [selected, next - 1], [selected, next]);
+  const drive = clock && driveRange(clock, [selected, Math.max(selected, clock.behind(next))], [selected, next]);
   return drive && drive.least <= MAX_DRIVEN_MIN ? drive : null;
 }
 
 /** In how many minutes a bus that now drives to stop `next` is at the rider's. */
 function stillToDrive({ clock }: Slot, selected: number, next: number) {
-  const drive = clock && driveRange(clock, [next, selected], [next - 1, selected]);
+  const drive = clock && driveRange(clock, [next, selected], [clock.behind(next), selected]);
   return drive && (drive.least + drive.most) / 2;
 }
 

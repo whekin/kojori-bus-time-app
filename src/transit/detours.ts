@@ -6,6 +6,8 @@
 export type Detour = {
   /** `route/pattern`, as patternKey gives it. */
   line: string;
+  /** What is left out, by a name of its own: one bus that drives it again ends the detour for every line that has it. */
+  place: string;
   /**
    * The stops buses do not come to, in the order of the line, each with the
    * nearest one they do come to. TTC goes on naming the first of them as the
@@ -16,6 +18,8 @@ export type Detour = {
   since: number;
   /** How many minutes too many TTC's live time has for as long as the bus is not past the place. */
   ttcAdds: number;
+  /** How many minutes sooner buses really are at the other end of it than when they drove it. */
+  saves: number;
   /**
    * When buses come to the stops after it, seen since then: minutes from the
    * timetable (window start, middle, window end) and in how many trips. `any` is
@@ -33,12 +37,14 @@ export const DETOURS: readonly Detour[] = [
     // 380 to Tbilisi stays out of the loop through Baratashvili and Mazniashvili streets in Kojori:
     // it turns off by 1:3539, where the loop comes back to the road.
     line: "1:R97505/1:01",
+    place: "kojori-loop",
     leavesOut: {
       "1:4576": "1:3539", "1:4185": "1:3539", "1:4580": "1:3078", "1:3679": "1:3782", "1:3680": "1:3782",
       "1:3467": "1:3782", "1:4579": "1:3078", "1:4184": "1:3539", "1:4183": "1:3539",
     },
     since: Date.parse("2026-12-18T11:30:00+04:00"),
     ttcAdds: 8,
+    saves: 6,
     // 18 to 23 December 2026. Nineteen buses in twenty came inside the window, on a day it had not seen 85 in a hundred.
     usual: {
       ...any(85, {
@@ -65,12 +71,14 @@ export const DETOURS: readonly Detour[] = [
     // The same loop on the way to Kojori, three stops before the end of the line. How far buses run
     // from the timetable there depends on the hour, so what was learned before is moved.
     line: "1:R97505/0:01",
+    place: "kojori-loop",
     leavesOut: {
       "1:4576": "1:4552", "1:4185": "1:3784", "1:4580": "1:3436", "1:3679": "1:3781", "1:3680": "1:3781",
       "1:3467": "1:3781", "1:4579": "1:3436", "1:4184": "1:3784", "1:4183": "1:4552",
     },
     since: Date.parse("2026-12-18T11:30:00+04:00"),
     ttcAdds: 8,
+    saves: 6,
     usual: {
       "1:4552": { moved: [-5, -4, -3], trips: 81 },
       "1:3787": { moved: [-4.5, -3.5, -2.5], trips: 71 },
@@ -80,9 +88,30 @@ export const DETOURS: readonly Detour[] = [
   },
 ];
 
+/** The left-out places that buses were seen to drive again: when, and how many went past since that day; see detour-watch.ts. */
+export type Driven = Readonly<Record<string, { at: number; past: number }>>;
+let driven: Driven = {};
+const listeners = new Set<() => void>();
+
+export const drivenAgain = () => driven;
+
+export function setDrivenAgain(next: Driven) {
+  if (next === driven) return;
+  driven = next;
+  listeners.forEach((listener) => listener());
+}
+
+export function onDrivenAgain(listener: () => void) {
+  listeners.add(listener);
+  return () => {
+    listeners.delete(listener);
+  };
+}
+
 /** The detour buses of a line drive at a time, or null while they drive the whole of it. */
 export function detourOf(line: string, at: number): Detour | null {
-  return DETOURS.find((detour) => detour.line === line && at >= detour.since) ?? null;
+  const detour = DETOURS.find((candidate) => candidate.line === line && at >= candidate.since);
+  return detour && driven[detour.place] == null ? detour : null;
 }
 
 /** The left-out part of a line in its list of stops. Null once TTC's own timetable leaves it out too. */
@@ -100,19 +129,26 @@ export function servedInstead(line: string, stopId: string, at: number): string 
 }
 
 /**
- * What to take off the way of a bus that drives to stop `next` and has the
- * left-out part still ahead of it before the rider's stop. Null for any other,
- * also for one that TTC sends to the inner stops: that bus does drive there.
+ * How much is left out between two stops of a line, given by their numbers: the
+ * minutes TTC counts too many, those buses really save, and the stops.
  */
-export function skippedAhead(line: string, stops: readonly { id: string }[], next: number, selected: number, at: number) {
+export function skippedBetween(line: string, stops: readonly { id: string }[], from: number, to: number, at: number) {
   const gap = gapIn(line, stops, at);
-  if (!gap || next > gap.first || selected <= gap.last) return null;
-  return {
-    stops: gap.last - gap.first + 1,
-    minutes: gap.detour.ttcAdds,
-    /** Where a bus really drives to when TTC names a stop it leaves out. */
-    next: next === gap.first ? gap.last + 1 : next,
-  };
+  return gap && from <= gap.first && to > gap.last
+    ? { minutes: gap.detour.ttcAdds, saved: gap.detour.saves, stops: gap.last - gap.first + 1 }
+    : { minutes: 0, saved: 0, stops: 0 };
+}
+
+/** The stop a bus has behind it that drives to stop `next`: one before the place, once it has left that out. */
+export function stopBehind(line: string, stops: readonly { id: string }[], next: number, at: number) {
+  const gap = gapIn(line, stops, at);
+  return Math.max(0, gap && next === gap.last + 1 ? gap.first - 1 : next - 1);
+}
+
+/** Where a bus really drives to when TTC names a stop: it goes on naming the first one left out long after the bus has turned off. */
+export function reallyNext(line: string, stops: readonly { id: string }[], next: number, at: number) {
+  const gap = gapIn(line, stops, at);
+  return gap && next === gap.first ? gap.last + 1 : next;
 }
 
 /** TTC's live minutes follow its timetable from where the bus is, give or take this much. */
@@ -126,8 +162,10 @@ export type Skipped = {
   past: number;
   /** and only one that is not has one from this on: TTC plans the left-out part itself in between. */
   ahead: number;
-  /** The place, as a number in the line's list of stops: buses that drive to a later one are past it. */
-  first: number;
+  /** The least that TTC's live time can be for a bus with the place still ahead of it, by the stop it drives to. */
+  before: Readonly<Record<string, number>>;
+  /** From and to how long it is for a bus that TTC sends to the inner stops: that one does drive there. */
+  inside: Readonly<Record<string, readonly [least: number, most: number]>>;
 };
 
 export function skippedIn(
@@ -138,29 +176,45 @@ export function skippedIn(
 ): Skipped | null {
   const gap = gapIn(line, stops, at);
   if (!gap || selected <= gap.last) return null;
-  const [after, before] = [drive(gap.last, selected), drive(gap.first, selected)];
-  return after == null || before == null ? null
-    : { minutes: gap.detour.ttcAdds, past: after + TTC_SLACK_MIN, ahead: before - TTC_SLACK_MIN, first: gap.first };
+  const left = stops.slice(0, selected + 1).map((_, index) => drive(index, selected));
+  const [after, ahead] = [left[gap.last], left[gap.first]];
+  if (after == null || ahead == null) return null;
+  const known = <T>(from: number, to: number, value: (minutes: number, index: number) => T) =>
+    Object.fromEntries(stops.slice(from, to + 1).flatMap(({ id }, nth) => {
+      const minutes = left[from + nth];
+      return minutes == null ? [] : [[id, value(minutes, from + nth)]];
+    }));
+  return {
+    minutes: gap.detour.ttcAdds,
+    past: after + TTC_SLACK_MIN,
+    ahead: ahead - TTC_SLACK_MIN,
+    before: known(0, gap.first, (minutes) => minutes - TTC_SLACK_MIN),
+    inside: known(gap.first + 1, gap.last, (minutes, index) => [minutes - 1, (left[index - 1] ?? minutes) + 1]),
+  };
 }
 
 /**
  * A live time of TTC with the left-out part taken out of it. It does not say
- * whose it is, but mostly its length tells whether that bus is past the place.
- * In the gap between, where the buses are does, and in doubt the earlier time
- * is right: to wait three minutes is better than to miss the bus.
+ * whose it is, but its length and where the buses are tell whether that bus is
+ * past the place. In doubt the earlier time is right: to wait three minutes is
+ * better than to miss the bus.
  */
 export function withoutSkipped(
   minutes: number,
-  skipped: Skipped,
-  /** The stops buses drive to, up to the rider's; -1 for one that stands at its first stop. */
-  heading: readonly number[],
+  { minutes: skipped, past, ahead, before, inside }: Skipped,
+  /** The stops buses drive to, up to the rider's; empty for one that stands at its first stop. */
+  heading: readonly string[],
   /** Minutes since TTC gave the time. */
   elapsed: number,
 ) {
-  const onlyPast = heading.length > 0 && heading.every((next) => next > skipped.first);
-  if (minutes <= skipped.past || (minutes < skipped.ahead && onlyPast)) return minutes;
   // The bus is still to come: never less than a minute, or the row would go.
-  return Math.max(minutes - skipped.minutes, elapsed + 1);
+  const shorter = Math.max(minutes - skipped, elapsed + 1);
+  if (minutes <= past) return minutes;
+  const start = Math.max(...Object.values(before));
+  if (heading.some((next) => minutes >= (next ? before[next] ?? Infinity : start))) return shorter;
+  if (heading.some((next) => inside[next] && minutes >= inside[next][0] && minutes <= inside[next][1])) return minutes;
+  if (minutes >= ahead) return shorter;
+  return heading.length && heading.every((next) => next && before[next] == null) ? minutes : shorter;
 }
 
 /** Where a departure's bus usually comes since the detour, from what was learned before it. */

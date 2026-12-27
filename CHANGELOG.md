@@ -26,6 +26,9 @@
 
 ### Fixed
 - The 380 comes when the app says so again. Since 18 December it no longer drives the loop through Baratashvili and Mazniashvili streets in Kojori, but TTC still counts the loop in, so at Kojori Center and every stop after it the live time was some eight minutes too long until the bus had passed the turn, and then it jumped. Now the loop is taken out from the start, also in the notification of a bus you follow, and the usual times after it come from the days since the change.
+- At the stops of that loop the app no longer promises a 380. Buses, the start screen, the Timetable and the widget say "The 380 does not come to this stop at present", with the nearest stop where it does come. The first launch, "near you" and the lists of stops do not send anybody there either. TTC's timetable itself is shown as TTC has it.
+- If the 380 drives the loop again, the app notices it from where the buses are and goes back to TTC's times and stops by itself.
+- At the stops before the loop the app no longer says that a bus went early when it did not, and on the map a bus is as many stops away as it really has left.
 - A 380 that is late at its first stop in Kojori shows its live time at the stops after the loop, with how late it is. The app used to go by the timetable there.
 - When TTC mixes up two buses, a departure still ahead no longer takes the time of the bus after it while its own is already on the road.
 - 380 and 316 show TTC's live time much more often. The app used to throw a live time away when it was more than 10 minutes ahead of the timetable, and at Kojori Center more than 2, yet these buses often do run that far ahead of it. Now a live time is measured by when that bus usually comes.

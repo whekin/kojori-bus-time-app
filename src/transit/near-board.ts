@@ -1,7 +1,8 @@
 import type { ArrivalTime, SchedulePeriod } from '@/services/ttc';
 
+import { servedInstead, skippedBetween } from './detours';
 import { kojoriPatternDirection, type KojoriDirection } from './kojori';
-import { distanceMeters, isMinibus, lookupStopId, mergeTransitArrivals, scheduledDepartures, transitTime, type Boarding, type TransitDeparture } from './model';
+import { arrivalsByRoad, distanceMeters, isMinibus, lookupStopId, mergeTransitArrivals, scheduledDepartures, transitTime, type Boarding, type TransitDeparture } from './model';
 import { networkStopInfo, type Network, type NetworkStop, type Way } from './network';
 
 export type Place = { latitude: number; longitude: number };
@@ -60,6 +61,16 @@ export function canCatch(minutes: number, meters: number) {
   return meters <= AT_THE_STOP_M || Math.floor(minutes) >= walkMinutes(meters);
 }
 
+/** Whether buses of a line leave out a stop of it at present, so that nobody boards or gets off there; see detours.ts. */
+export function isLeftOut(way: Way, stop: NetworkStop) {
+  return servedInstead(way.key, stop.id, Date.now()) != null;
+}
+
+/** The ways that take one somewhere from a stop by TTC's lists, and leave it out at present. */
+export function leftOutAt(network: Network, stop: NetworkStop): Way[] {
+  return network.ways.filter(way => isLeftOut(way, stop) && leadsAway(way, way.stops.findIndex(({ id }) => id === stop.id)));
+}
+
 /** Whether a line takes one anywhere from there. */
 function leadsAway(way: Way, index: number) {
   const from = placeOf(way.stops[index]!);
@@ -76,7 +87,7 @@ function nearestStop(way: Way, distances: Map<string, number>, reach: number, fi
   let best: { index: number; meters: number } | null = null;
   for (let index = 0; index < way.stops.length - 1; index += 1) {
     const meters = distances.get(way.stops[index]!.id) ?? Infinity;
-    if (meters <= reach && (!best || meters < best.meters) && fits(index)) best = { index, meters };
+    if (meters <= reach && (!best || meters < best.meters) && fits(index) && !isLeftOut(way, way.stops[index]!)) best = { index, meters };
   }
   return best;
 }
@@ -96,7 +107,7 @@ function joinKojori<T extends BoardRow>(rows: T[], distances: Map<string, number
     const mine = all.filter(row => row.kojori === direction).sort((a, b) => a.meters - b.meters);
     const [first, second] = mine;
     if (!first || !second) return all;
-    const calls = (way: Way, stop: NetworkStop) => way.stops.some(({ id }) => id === stop.id);
+    const calls = (way: Way, stop: NetworkStop) => way.stops.some(({ id }) => id === stop.id) && !isLeftOut(way, stop);
     const shared = first.ways[0]!.stops
       .filter(stop => calls(second.ways[0]!, stop) && (distances.get(stop.id) ?? Infinity) <= first.meters + BOTH_WORTH_M)
       .sort((a, b) => distances.get(a.id)! - distances.get(b.id)!)[0];
@@ -140,7 +151,7 @@ function direct(network: Network, from: Place, to: Place, reach: number, walk: n
   const arriving = distancesFrom(network, to, reach);
   const rows = network.ways.flatMap((way): DirectRow[] => {
     const goal = (after: number) => way.stops.reduce((best, stop, index) => {
-      const meters = index > after ? arriving.get(stop.id) ?? Infinity : Infinity;
+      const meters = index > after && !isLeftOut(way, stop) ? arriving.get(stop.id) ?? Infinity : Infinity;
       return meters < best.meters ? { index, meters } : best;
     }, { index: -1, meters: Infinity }).index;
     const near = nearestStop(way, distances, walk, index => goal(index) >= 0);
@@ -148,7 +159,7 @@ function direct(network: Network, from: Place, to: Place, reach: number, walk: n
     const off = goal(near.index);
     return [{
       key: way.key, ways: [way], stop: way.stops[near.index]!, meters: near.meters, kojori: directionOf(way),
-      off: way.stops[off]!, stopsBetween: off - near.index,
+      off: way.stops[off]!, stopsBetween: off - near.index - skippedBetween(way.key, way.stops, near.index, off, Date.now()).stops,
     }];
   });
   // A line that gets there either way round is told once, by the shorter one.
@@ -170,7 +181,7 @@ export function linesTo(network: Network, to: Place, reach: number, most = 8) {
   const rows = network.ways.flatMap(way => {
     let off = -1;
     way.stops.forEach((stop, index) => {
-      if (index && arriving.has(stop.id) && (off < 0 || arriving.get(stop.id)! < arriving.get(way.stops[off]!.id)!)) off = index;
+      if (index && arriving.has(stop.id) && !isLeftOut(way, stop) && (off < 0 || arriving.get(stop.id)! < arriving.get(way.stops[off]!.id)!)) off = index;
     });
     return off > 0 ? [{ way, off: way.stops[off]!, left: way.stops.length - 1 - off }] : [];
   }).sort((a, b) => a.left - b.left || compareRoutes(a.way, b.way));
@@ -224,7 +235,8 @@ export function nextInTime(row: BoardRow, told: { arrivals: ArrivalTime[]; at: n
  */
 export function plannedAndSeen(boarding: Boarding, plan: SchedulePeriod[], told: { arrivals: ArrivalTime[]; at: number } | undefined, now: number) {
   const planned = scheduledDepartures(boarding, plan, now - LATE_MS, now + 86_400_000);
-  return mergeTransitArrivals(boarding, planned, told?.arrivals ?? [], now, told?.at ?? 0);
+  const { arrivals, at } = told ?? { arrivals: [], at: 0 };
+  return mergeTransitArrivals(boarding, planned, arrivalsByRoad(boarding, plan, arrivals, [], now, at), now, at);
 }
 
 /** The next bus of a row out of these, as above. */

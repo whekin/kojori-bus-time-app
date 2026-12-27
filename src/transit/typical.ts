@@ -167,11 +167,23 @@ export function typicalSlotAt(model: TypicalModel, day: TypicalDayType, minutes:
  * the next day's "00:40" or the previous day's "24:40", so both are tried.
  */
 export function typicalSlotFor(model: TypicalModel, scheduledEpochMs: number) {
+  return slotFor(scheduledEpochMs, (day, minutes) => typicalSlotAt(model, day, minutes, scheduledEpochMs));
+}
+
+/**
+ * The same as it was learned, though the line has changed since: how long buses
+ * take from stop to stop is known better from a month than from a few days.
+ */
+export function learnedSlotFor(model: TypicalModel, scheduledEpochMs: number) {
+  return slotFor(scheduledEpochMs, (day, minutes) => model.slots.get(`${day}/${minutes}`) ?? null);
+}
+
+function slotFor(scheduledEpochMs: number, slotAt: (day: TypicalDayType, minutes: number) => TypicalSlot | null) {
   const date = transitDate(scheduledEpochMs);
   const previous = transitDate(scheduledEpochMs - 86_400_000);
   for (const serviceDate of [date, previous]) {
     const minutes = Math.round((scheduledEpochMs - serviceMidnight(serviceDate)) / 60_000);
-    const slot = typicalSlotAt(model, dayType(serviceDate), minutes, scheduledEpochMs);
+    const slot = slotAt(dayType(serviceDate), minutes);
     if (slot) return slot;
   }
   return null;

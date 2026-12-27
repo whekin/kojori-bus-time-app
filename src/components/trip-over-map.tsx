@@ -27,6 +27,7 @@ import { useBackStep } from '@/hooks/use-back-step';
 import { useCountdown } from '@/hooks/use-countdown';
 import type { DepartureBoard as Board } from '@/hooks/use-departure-board';
 import { useI18n } from '@/hooks/use-i18n';
+import { useNotServed } from '@/hooks/use-not-served';
 import { MEDIUM_COLUMN_WIDTH, ScreenSizeProvider, useBottomTabInset, useScreenSize } from '@/hooks/use-layout';
 import { useReducedMotion } from '@/hooks/use-reduced-motion';
 import { useStopBoard } from '@/hooks/use-stop-board';
@@ -299,10 +300,12 @@ function Fade({ color, up = false }: { color: string; up?: boolean }) {
 }
 
 /** The next bus in one line, for the lowered sheet. */
-function BriefBus({ board: { next, loading, unknown, nextBusDay, start }, trip }: { board: Board; trip: Favorite }) {
+function BriefBus({ board: { next, loading, unknown, nextBusDay, start, notServed: [without] }, trip }: { board: Board; trip: Favorite }) {
   const themed = getStyles(useAppColors());
   const { t } = useI18n();
   const { shortCountdown } = useCountdown();
+  const { notServed } = useNotServed();
+  if (!next && without) return <Text style={themed.briefText} numberOfLines={1}>{notServed(without)}</Text>;
   if (!next) return loading ? null : <Text style={themed.briefText} numberOfLines={1}>{t(unknown ? 'homeTimesUnknown' : 'homeNoDepartures')}</Text>;
   const left = shortCountdown(next);
   return (

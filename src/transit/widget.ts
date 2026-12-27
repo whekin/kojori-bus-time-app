@@ -15,6 +15,7 @@ import {
   type Boarding,
   type Favorite,
 } from "./model";
+import { servedInstead } from "./detours";
 import { bakedTypical, dayType, typicalSlotAt, typicalSlotFor, usualEnd, usualLead } from "./typical";
 
 export const FAVORITES_WIDGET_SCHEMA = 3;
@@ -73,7 +74,9 @@ export function buildFavoritesWidget(
   now = Date.now(),
 ) {
   const snapshots = favorites.map((favorite) => {
-    const periodGroups = favorite.boardings.map((boarding) => ({
+    const served = favorite.boardings.filter((b) => servedInstead(patternKey(b), lookupStopId(b), now) == null);
+    const [without] = served.length ? [] : favorite.boardings;
+    const periodGroups = served.map((boarding) => ({
       id: boardingKey(boarding),
       routeId: boarding.route.id,
       bus: boarding.route.shortName,
@@ -94,7 +97,7 @@ export function buildFavoritesWidget(
           .filter((minutes) => minutes >= 0),
       }, now)),
     }));
-    const items = favorite.boardings
+    const items = served
       .flatMap((boarding) =>
         scheduledDepartures(
           boarding,
@@ -143,7 +146,7 @@ export function buildFavoritesWidget(
       stopLabel: stopLabels(language),
       syncedAtEpochMs: now,
       status: items.length ? "ready" : "empty",
-      message: translate(language, "widgetNoDepartures"),
+      message: without ? translate(language, "stopNotServed", { route: without.route.shortName }) : translate(language, "widgetNoDepartures"),
       items,
       periodGroups,
       iosStop: {

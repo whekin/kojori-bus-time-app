@@ -23,7 +23,7 @@ import { useTransitNow } from '@/transit/hooks';
 import { readyKojoriTrips } from '@/transit/legacy';
 import { kojoriPatternDirection, type KojoriDirection } from '@/transit/kojori';
 import { distanceMeters, type Favorite, type TransitRoute } from '@/transit/model';
-import { AROUND_STOP_M, boardNearest, directTo, leavingAround, linesTo, type BoardRow } from '@/transit/near-board';
+import { AROUND_STOP_M, boardNearest, directTo, isLeftOut, leavingAround, leftOutAt, linesTo, type BoardRow } from '@/transit/near-board';
 import { boardingOf, type Network, type NetworkStop, type Way } from '@/transit/network';
 import type { Destination } from '@/transit/network-search';
 import { useNetwork } from '@/transit/use-network';
@@ -256,7 +256,7 @@ function Steps({ start, from, network, isActive, onFound, onWayBack, onClose }: 
         const view: CityView = me && step.way.stops.some(stop => metersTo(stop) < 2_500)
           ? { key: `stop/${step.way.key}/${centered}`, at: me, zoom: 0.75 }
           : { key: `stop/${step.way.key}`, all: (middle.length > 2 ? middle : step.way.stops).map(latLon) };
-        const stops = new Set(step.way.stops.slice(0, -1));
+        const stops = new Set(step.way.stops.slice(0, -1).filter(stop => !isLeftOut(step.way, stop)));
         return {
           ...base, line, view, onTapStop: stop => take([step.way], stop),
           signs: [...stops].map((stop, index) => ({ stop, kind: 'saved', rank: 1 + (index % 4) })),
@@ -312,7 +312,7 @@ function Steps({ start, from, network, isActive, onFound, onWayBack, onClose }: 
           tall: board.length < FEW_ROWS ? 'short' : 'list',
           sheet: {
             head: <NearHead connection={missing} count={board.length} query={filter} onQuery={setFilter} onFocus={() => setRaise(count => count + 1)} />,
-            body: <NearList key={here ?? 'me'} rows={board} times={times} here={here} query={filter} onTake={(row: BoardRow) => take(row.ways, row.stop)} onSearch={query => go({ name: 'search', query })} />,
+            body: <NearList key={here ?? 'me'} without={step.name === 'board' ? leftOutAt(network.network, step.stop).map(way => boardingOf(way, step.stop, ttcLocale)) : []} rows={board} times={times} here={here} query={filter} onTake={(row: BoardRow) => take(row.ways, row.stop)} onSearch={query => go({ name: 'search', query })} />,
           },
         };
       }

@@ -1,6 +1,24 @@
 # Buses that leave out a part of their line
 
-`src/transit/detours.ts` is the only place that knows of them: the line, the stops left out, since when, how many minutes TTC counts too many, and when buses come to the stops after it since then. The next one is an entry in `DETOURS`; the end of one is taking its entry out, over the air. Once TTC's own timetable no longer lists the stops, an entry does nothing.
+`src/transit/detours.ts` is the only place that knows of them: the line, the stops left out and the nearest served one to each, since when, how many minutes TTC counts too many, and when buses come to the stops after it since then. The next one is an entry in `DETOURS`; the end of one is taking its entry out, over the air. Once TTC's own timetable no longer lists the stops, an entry does nothing.
+
+What goes by it:
+
+- **Live times** (`arrivalsByRoad`): the left-out part is taken out of TTC's minutes for as long as the bus may not be past it, told by how long the time is and where the buses are. In doubt the earlier time is told.
+- **Usual times** (`usualSince`) after it, also in the widget.
+- **Stops away and drives** (`skippedBetween`, `stopBehind`): the card, the road, the bus's label on the map, buses near the rider, and when a bus was at an earlier stop (`passed-early.ts`, `passed-stop.ts`). The drives themselves come from the whole month, less what the detour saves (`saves`).
+- **The stops left out** (`servedInstead`): no times on Buses, the start screen and in the widget, but one line saying so (`NotServedNotice`, `useNotServed`). The Timetable shows TTC's timetable as it is, with that line above it. The near-you board, the way back and ways to a place never offer such a stop; lists of a line's stops and the search say it beside its name.
+- **The notification**: `skips`, `before`, `after` and `early` in the follow plan, see [agents/architecture.md](agents/architecture.md).
+
+## It ends by itself
+
+`detour-watch.ts` sees every answer of TTC about where the buses of the line are (`noteBuses` in `src/services/detour-memory.ts`, kept on the phone). A bus that TTC sends to the far end of the left-out part, the middle third of its stops, and that is seen in there twice, ends the detour for both ways: from then on TTC is taken at its word and the stops have their buses back.
+
+- The stops near the turn prove nothing: TTC names the first of them for buses that go past, the last ones lie across the street from it, and on 19 December at 22:49 a bus drove in as far as the second one and came back.
+- Once ended it stays so for the service day whatever single buses do, and on later days until two buses are seen going past, so nobody has to see it anew every morning.
+- The month as one phone would have seen it: ended on 24 November with the first bus, never begun again until two buses had gone past on the morning of 19 December, and not ended by the bus of that evening. Each of the 25 days with the loop is recognised on its own, all but one by 07:48.
+- Each phone has to see it for itself. Five minutes with the app open at a random moment catch it in about one case of six; looking while a bus is at the far end does it. Until then a bus before the loop is told up to 8 minutes too early, and one inside the loop is told right.
+- The version of 26 December (`kojori-native-10`) cannot do this: there the entry has to be taken out over the air.
 
 ## 380 in Kojori, since 18 December 2026
 
@@ -15,4 +33,4 @@ Until 17 December every 380 drove the loop through Baratashvili and Mazniashvili
 
 What it does not mend: farther down the line TTC's live times are too late with or without the loop, as buses drive faster than planned (at Tabakhmela by some 6 minutes).
 
-The rules of the notification get the same as `skips` in the follow plan, see [agents/architecture.md](agents/architecture.md).
+The website's departure board (`site/landing.js`) shows TTC's own minutes and does not know of any of this.

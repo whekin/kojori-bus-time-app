@@ -88,3 +88,10 @@ describe('a trip that is there already', () => {
     expect(sameLines({ ...tripOn('337', '1:815'), id: 'new' }, [mine])).toBeUndefined();
   });
 });
+
+it('boards the way back where the bus comes at present', () => {
+  // A trip of one's own on the 380 to Kojori, back from a stop it leaves out: the one 180 m away.
+  const trip = tripOn('380', '1:853');
+  const back = wayBackOf(network, trip, network.stopById.get('1:4576')!, 'en', 'trip:back');
+  expect(back.boardings.map(({ stop }) => stop.id)).toEqual(['1:3539']);
+});

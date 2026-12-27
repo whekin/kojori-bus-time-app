@@ -47,6 +47,7 @@ import { useAppColors } from "@/hooks/use-app-colors";
 import { useClosestTripStop } from "@/hooks/use-closest-stop";
 import { useI18n } from "@/hooks/use-i18n";
 import { useMapFocus } from "@/hooks/use-map-focus";
+import { useNotServed } from "@/hooks/use-not-served";
 import { capitalize } from "@/i18n/capitalize";
 import { formatDate, type DateLanguage } from "@/i18n/dates";
 import { useReducedMotion } from "@/hooks/use-reduced-motion";
@@ -285,7 +286,7 @@ function StopName({ stops, stopId, note, closestStopId, onSelect }: {
           {many ? "\u00A0" : null}
           {many ? <MaterialCommunityIcons name={open ? "chevron-up" : "chevron-down"} size={22} color={colors.textDim} /> : null}
         </Heading>
-        {note ? <Text style={styles.stopNote} numberOfLines={2}>{note}</Text> : null}
+        {note ? <Text style={styles.stopNote} numberOfLines={4}>{note}</Text> : null}
       </Pressable>
       {open && many ? (
         <View style={styles.stopList} accessibilityRole="radiogroup">
@@ -406,6 +407,7 @@ export default function TimetableScreen({
   const { t, formatDuration, formatRelativeDuration, localizedStopName } =
     useI18n();
   const copy = useTransitCopy();
+  const { notServed, servedNearest } = useNotServed();
   const insets = useSafeAreaInsets();
   const tabInset = useBottomTabInset();
   const { selected: trip, setStop } = useFavorites();
@@ -488,12 +490,15 @@ export default function TimetableScreen({
   const date = plan.dates.includes(nearest) ? nearest : plan.dates[0];
 
   const rows = rowsOn(date);
+  // The timetable is TTC's and stays as it is, yet none of its times here is a bus to wait for.
+  const leftOut = (row: TimetableRow) => live.notServed.some((b) => patternKey(b) === patternKey(row.boarding));
+  const without = live.notServed.find((b) => !filter || b.route.id === filter);
   const hours = groupByHour(rows);
   const nextLive = date === today && !over
     ? live.rows.find((row) => !filter || row.boarding.route.id === filter)
     : undefined;
   const nextRow = date !== nearest ? undefined
-    : (nextLive && rows.find((row) => row.key === nextLive.key)) ?? (nextLive ? undefined : rows.find((row) => !isPast(row)));
+    : (nextLive && rows.find((row) => row.key === nextLive.key)) ?? (nextLive ? undefined : rows.find((row) => !isPast(row) && !leftOut(row)));
   const nextBus = nextLive ? riderDeparture(nextLive, now) : null;
   const nextMinsUntil = nextBus ? nextBus.minsUntil : nextRow ? Math.round((nextRow.epochMs - now) / MINUTE_MS) : null;
   const nextHint =
@@ -501,7 +506,9 @@ export default function TimetableScreen({
   const nextTime = nextBus?.fromTime ?? (nextRow ? transitTime(nextRow.epochMs) : null);
   const planned = nextBus?.scheduledTime;
   const until = nextBus && waitUntil(nextBus);
-  const note = until
+  const note = without && !nextTime
+    ? [notServed(without), servedNearest(without)].filter(Boolean).join(". ")
+    : until
     ? `${capitalize(t("homeDueNow"))}, ${t("homeUntil", { time: until })}`
     : nextTime
       ? over

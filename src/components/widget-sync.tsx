@@ -6,6 +6,7 @@ import { DEFAULT_THEME, THEMES } from "@/constants/palettes";
 import { SIGNS } from "@/constants/theme";
 import { useDevicePalettesOrNull } from "@/hooks/use-app-colors";
 import { useTripStart } from "@/hooks/use-far-end";
+import { useDetours } from "@/hooks/use-detours";
 import { useI18n } from "@/hooks/use-i18n";
 import { useSettings } from "@/hooks/use-settings";
 import { SCENE_INK, sceneLookFor } from "@/scene/scene-look";
@@ -22,6 +23,7 @@ export function WidgetSync() {
   const { resolvedLanguage } = useI18n();
   const { settings: { stopNames, colorSource } } = useSettings();
   const hasDeviceColors = useDevicePalettesOrNull() !== null;
+  const detours = useDetours();
   const client = useQueryClient();
   const fromStart = useTripStart();
   const queue = useRef(Promise.resolve());
@@ -106,6 +108,6 @@ export function WidgetSync() {
       unsubscribe();
       subscription.remove();
     };
-  }, [client, isLoaded, state.favorites, resolvedLanguage, stopNames, colorSource, hasDeviceColors]);
+  }, [client, detours, isLoaded, state.favorites, resolvedLanguage, stopNames, colorSource, hasDeviceColors]);
   return null;
 }
