@@ -13,6 +13,8 @@ import { reverseTrip, type Favorite } from '@/transit/model';
 import { writeTrips } from '@/transit/trip-address';
 import { webPath } from '@/utils/web-base';
 
+export { ReminderSettings } from './reminder-lead.web';
+
 const DISMISSED_KEY = 'pwa-install-tip-dismissed';
 
 type InstallPromptEvent = Event & { prompt: () => Promise<void>; userChoice: Promise<unknown> };

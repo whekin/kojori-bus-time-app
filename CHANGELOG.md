@@ -2,7 +2,7 @@
 
 ## [UNRELEASED]
 ### New
-- Where web reminders are available, tap the bell on the next bus, under “Later” or in the timetable. Choose one departure for up to two alerts, about 5 and 2 minutes ahead. Each shows whether the time comes from TTC, the usual arrival or the timetable. On iPhone, first add Gzaap to the Home Screen and open it from there.
+- Where web reminders are available, tap the bell on the next bus, under “Later” or in the timetable. Get one reminder, 10 minutes ahead by default. Pick 5, 10, 15, 20, 30, 45 or 60 minutes in Settings. Once you’ve set your first reminder, one tap sets or cancels the next one. Switching buses asks for confirmation. On iPhone, first add Gzaap to the Home Screen and open it from there.
 
 ## v2026.12.29
 ### New

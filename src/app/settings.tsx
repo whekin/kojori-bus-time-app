@@ -1,6 +1,6 @@
 import { Heading } from '@/components/heading';
 import { WidgetSizeCards } from '@/components/widget-size-cards';
-import { PwaInstallCard } from '@/components/pwa-support';
+import { PwaInstallCard, ReminderSettings } from '@/components/pwa-support';
 import { Asset } from 'expo-asset';
 import MaterialCommunityIcons from '@expo/vector-icons/MaterialCommunityIcons';
 import Constants from 'expo-constants';
@@ -1131,6 +1131,7 @@ export default function SettingsScreen({ isActive = true, onSubmenuChange }: {
             ] as SectionRow[][]).map((group, index) => (
               <View key={index} style={styles.rootGroup}>
                 {group.map(renderSectionRow)}
+                {Platform.OS === 'web' && index === 0 && <ReminderSettings />}
               </View>
             ))}
           </>

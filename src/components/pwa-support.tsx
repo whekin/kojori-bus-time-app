@@ -3,6 +3,7 @@ import type { StyleProp, ViewStyle } from 'react-native';
 import type { Favorite } from '@/transit/model';
 
 export function PwaSupport() { return null; }
+export function ReminderSettings() { return null; }
 export function PwaInstallCard(_: { style?: StyleProp<ViewStyle> }) { return null; }
 
 export type InstallOffer = {

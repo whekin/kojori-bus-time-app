@@ -1,14 +1,16 @@
 import React, { useEffect, useRef, useState } from 'react';
 
 import { explain, onApple } from '@/components/pwa-support.web';
-import { ReminderDialog } from '@/components/reminder-dialog.web';
+import { ReminderSettingsContext } from '@/components/reminder-lead.web';
+import { ReminderDialog, type ReminderChoice } from '@/components/reminder-dialog.web';
 import { useI18n, type TranslationKey } from '@/hooks/use-i18n';
 import { runsAsIcon } from '@/services/carried-trip.web';
 import { webPath } from '@/utils/web-base';
 import { FollowContext, useMakeFollowPlan } from './follow-state';
 import {
-  configuration, eligible, finishReminder, reconcile, REMINDER, reminderFor, savedReminder, startReminder, stopReminder,
-  type PushReady, type Reminder,
+  configuration, confirmed, DEFAULT_LEAD, eligible, finishReminder, hasTime, LEAD, LEADS, reconcile, REMINDER,
+  reminderFor, savedLead, savedReminder, startReminder, stopReminder,
+  type LeadMinutes, type PushReady, type Reminder,
 } from './web-push';
 
 export { FollowDemoProvider, useFollow } from './follow-state';
@@ -40,7 +42,8 @@ export function FollowProvider({ children }: { children: React.ReactNode }) {
   // Offline, keep the rider's existing bell so they know cancellation still needs a connection.
   const active = available && available !== 'install' ? saved.active : undefined;
   const supported = !!available && available !== 'offline';
-  const [choice, setChoice] = useState<Reminder | null>(null);
+  const [lead, setLead] = useState<LeadMinutes>(DEFAULT_LEAD);
+  const [choice, setChoice] = useState<ReminderChoice | null>(null);
   const [error, setError] = useState<TranslationKey | null>(null);
   const [busy, setBusy] = useState(false);
   const writing = useRef(false);
@@ -52,13 +55,23 @@ export function FollowProvider({ children }: { children: React.ReactNode }) {
     return () => clearTimeout(expiry);
   }, [saved]);
 
+  function updateLead(minutes: LeadMinutes) {
+    try {
+      localStorage.setItem(LEAD, String(minutes));
+      setLead(minutes);
+    } catch {
+      setError('pushError');
+    }
+  }
+
   useEffect(() => {
     let generation = 0;
     async function refresh() {
       if (document.hidden || writing.current) return;
       const mine = ++generation;
-      const next = await support().catch(() => 'offline' as const);
+      const next = !navigator.onLine ? 'offline' : await support().catch(() => 'offline' as const);
       if (generation !== mine) return;
+      setLead(savedLead());
       setAvailable(next);
       setSaved(savedReminder());
       if (!next || next === 'install' || next === 'offline' || writing.current) return;
@@ -66,6 +79,7 @@ export function FollowProvider({ children }: { children: React.ReactNode }) {
       if (generation === mine) setSaved(savedReminder());
     }
     const changed = (event: StorageEvent) => {
+      if (!event.key || event.key === LEAD) setLead(savedLead());
       if (!event.key || event.key === REMINDER) setSaved(savedReminder());
     };
     const finished = (event: MessageEvent) => {
@@ -77,30 +91,32 @@ export function FollowProvider({ children }: { children: React.ReactNode }) {
     navigator.serviceWorker?.addEventListener('message', finished);
     document.addEventListener('visibilitychange', refresh);
     window.addEventListener('online', refresh);
+    window.addEventListener('offline', refresh);
     window.addEventListener('storage', changed);
     return () => {
       generation++;
       navigator.serviceWorker?.removeEventListener('message', finished);
       document.removeEventListener('visibilitychange', refresh);
       window.removeEventListener('online', refresh);
+      window.removeEventListener('offline', refresh);
       window.removeEventListener('storage', changed);
     };
   }, []);
 
-  async function change(stopId?: string) {
+  async function change(action: Reminder | string) {
     if (writing.current) return;
     writing.current = true;
     setBusy(true);
     try {
-      if (stopId) await stopReminder(stopId);
-      else if (choice && available && typeof available !== 'string') setError(await startReminder(available, choice));
+      if (typeof action === 'string') await stopReminder(action);
+      else if (available && typeof available !== 'string') setError(await startReminder(available, action));
       else setError('pushError');
     } catch {
       // Confirm ambiguous network failures without retrying a mutation.
       const restored = await reconcile().catch(() => undefined);
-      if (stopId) {
-        if (restored === undefined || restored?.id === stopId) setError('pushStopError');
-      } else if (!restored || restored.bus.key !== choice?.bus.key) {
+      if (typeof action === 'string') {
+        if (restored === undefined || restored?.id === action) setError('pushStopError');
+      } else if (!restored || restored.bus.key !== action.bus.key) {
         setError(window.Notification?.permission === 'denied' ? 'pushDenied' : 'pushError');
       }
     } finally {
@@ -119,13 +135,29 @@ export function FollowProvider({ children }: { children: React.ReactNode }) {
         if (available === 'install') return explain(trip, true);
         if (!eligible(dep)) return setError('pushExpired');
         if (Notification.permission === 'denied') return setError('pushDenied');
-        setChoice(reminderFor(makePlan(dep, trip), resolvedLanguage));
+        const reminder = reminderFor(makePlan(dep, trip), resolvedLanguage, lead);
+        const options = LEADS.filter(minutes => hasTime(reminder.plan, minutes));
+        const longest = options.at(-1);
+        if (!longest) return setError('pushExpired');
+        const temporary = lead > longest;
+        const first = !confirmed();
+        if (!first && !temporary && !active && !saved.pending) return void change(reminder);
+        if (temporary) reminder.plan.leadMinutes = longest;
+        setChoice({ reminder, options, temporary, first });
       },
       stop() { if (active) void change(active.id); },
     }}>
-      {children}
-      {(choice || error) && <ReminderDialog choice={choice} error={error} replacing={!!active} busy={busy}
-        confirm={() => void change()} close={() => { setChoice(null); setError(null); }} />}
+      <ReminderSettingsContext.Provider value={available && available !== 'install'
+        ? { lead, update: updateLead, active: !!active } : null}>
+        {children}
+      </ReminderSettingsContext.Provider>
+      {(choice || error) && <ReminderDialog choice={choice} error={error} replacing={!!active || !!saved.pending} busy={busy}
+        confirm={minutes => {
+          if (!choice) return;
+          if (!choice.temporary && minutes !== lead) updateLead(minutes);
+          const { reminder } = choice;
+          void change({ ...reminder, plan: { ...reminder.plan, leadMinutes: minutes } });
+        }} close={() => { setChoice(null); setError(null); }} />}
     </FollowContext.Provider>
   );
 }

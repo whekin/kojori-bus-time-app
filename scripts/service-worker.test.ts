@@ -187,18 +187,26 @@ test('web push is never cached and renders only typed local copy, even without a
     }
   }
   const alert = {
-    version: 1, id: 'trip-a', route: '380', minutes: 2, stage: 2, arrivalAt: Date.parse('2026-12-28T11:42:00Z'),
+    version: 1, id: 'trip-a', route: '380', minutes: 8, stage: 10, arrivalAt: Date.parse('2026-12-28T11:42:00Z'),
     url: 'https://other.test', title: 'ignored',
   };
   for (const [lang, basis, body] of [['ka', 'live', 'TTC-ის პროგნოზი'], ['ru', 'typical', 'Обычное время'], ['en', 'timetable', 'Timetable']]) {
     await app.lifecycle('push', { data: { json: () => ({ ...alert, lang, basis }) } });
     const shown = app.notifications.at(-1)!;
-    expect(shown.title.startsWith('380 · ≈ 2 ')).toBe(true);
+    expect(shown.title.startsWith('380 · ≈ 8 ')).toBe(true);
     expect(app.messages.at(-1)).toEqual({ type: 'gzaap-reminder-finished', id: 'trip-a' });
     expect(shown.options).toEqual({ body: body + ' · 15:42', lang, data: { id: 'trip-a' }, tag: 'gzaap-trip-a', renotify: true, icon: '/app/icons/icon-192.png' });
   }
+  for (const stage of [5, 10, 15, 20, 30, 45, 60]) {
+    const count = app.messages.length;
+    await app.lifecycle('push', { data: { json: () => ({ ...alert, stage, lang: 'ru', basis: 'live' }) } });
+    expect(app.notifications.at(-1)?.title).toBe('380 · ≈ 8 мин');
+    expect(app.messages.length).toBe(count + 1);
+    expect(app.messages.at(-1)).toEqual({ type: 'gzaap-reminder-finished', id: 'trip-a' });
+  }
   const count = app.messages.length;
-  await app.lifecycle('push', { data: { json: () => ({ ...alert, stage: 5, minutes: 5, lang: 'ru', basis: 'live' }) } });
+  await app.lifecycle('push', { data: { json: () => ({ ...alert, stage: 2, lang: 'ru', basis: 'live' }) } });
+  expect(app.notifications.at(-1)?.title).toBe('Gzaap');
   expect(app.messages.length).toBe(count);
   await app.lifecycle('push', { data: { json() { throw new Error('invalid'); } } });
   expect(app.notifications.at(-1)?.title).toBe('Gzaap');

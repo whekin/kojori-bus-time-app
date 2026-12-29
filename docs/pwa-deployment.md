@@ -83,12 +83,22 @@ omit cookies and referrers, reject redirects and bypass HTTP and worker caches.
 
 On [iOS 16.4 and later](https://webkit.org/blog/13878/web-push-for-web-apps-on-ios-and-ipados/)
 the browser bell explains installation. Open the Home Screen icon, select a bus and confirm to
-request permission. No native iOS changes. The web client sends an allow-listed selection,
-not the native plan. One local random token manages replacement, status and cancellation.
-On launch and foreground it checks the active ID and expiry. A notification tap uses only a
-local ID to find the saved trip. The service worker always displays a notification, with
-Tbilisi time and the source of the estimate. Without recent observations only estimates
-or timetable times are available.
+request permission. After the first successful registration, a tap sets or cancels a reminder.
+Changing buses requires confirmation. If permission resets, the browser asks again on confirmation.
+The setting on this device applies to new reminders only. An earlier bus can use a shorter
+interval for that departure without changing the preference.
+
+The web client sends an allow-listed selection with numeric `plan.leadMinutes` (5, 10, 15, 20,
+30, 45 or 60, default 10). Both the earliest planned time and any live estimate must be at
+least that far ahead, including after the permission prompt. One random local token manages
+replacement, status and cancellation. On launch, foreground and reconnection the app checks
+the active ID and expiry. A lost registration response is checked via `/status` before the app
+reports success. Cancellation requires a connection.
+
+The server sends one alert. Its `stage` is the selected interval and `minutes` is the current
+estimate. The worker displays the arrival time in Tbilisi and its source, then clears the
+matching bell. A notification tap uses the local ID to reopen the trip, even after the alert.
+Without recent observations only usual or timetable times are available.
 
 Local smoke test with Chrome and the existing `scripts/miniature` Playwright dependencies:
 
@@ -99,4 +109,5 @@ NODE_ENV=production bun scripts/check-web-push.ts
 
 The script serves the export on loopback, disables usage reporting, blocks external traffic
 and fakes the API, browser subscription and notification UI. It exercises the built worker.
+Set `PUSH_SHOTS` to a directory to save screenshots of the question, settings and replacement.
 Rebuild without the test API override for deployment.

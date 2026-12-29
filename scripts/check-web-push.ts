@@ -24,7 +24,7 @@ const browser = await chromium.launch({ channel: 'chrome', args: ['--host-resolv
 try {
   const { toTbilisi } = readyKojoriTrips();
   const date = BAKED_SCHEDULES['380_toTbilisi'][0].serviceDates[0];
-  const now = Date.parse(`${date}T13:55:00+04:00`);
+  const now = Date.parse(`${date}T13:34:00+04:00`);
   let clock = now;
   const context = await browser.newContext({
     viewport: { width: 390, height: 844 }, locale: 'ru-RU', timezoneId: 'Asia/Tbilisi', isMobile: true, hasTouch: true,
@@ -33,8 +33,9 @@ try {
   let enabled = false;
   let active: { id: string; expiresAt: number } | null = null;
   let follows = 0, checks = 0, usage = 0;
+  const leads: number[] = [];
   let token: string | null = null;
-  let rejectStop = false, offline = false, loseReceipt = false;
+  let rejectFollow = false, rejectStop = false, offline = false, loseReceipt = false;
   const headers = { 'Access-Control-Allow-Origin': origin, 'Access-Control-Allow-Headers': 'content-type' };
   await context.route('**/*', async route => {
     const req = route.request();
@@ -64,9 +65,14 @@ try {
     assert.equal(body.version, 1);
     assert.equal(body.plan.lang, 'ru');
     assert.deepEqual(Object.keys(body.plan).sort(),
-      ['routeId', 'route', 'pattern', 'stopId', 'scheduledAt', 'from', 'to', 'basis', 'lang', 'liveAt', 'slots', 'skips'].sort());
+      ['routeId', 'route', 'pattern', 'stopId', 'scheduledAt', 'from', 'to', 'basis', 'lang', 'leadMinutes', 'liveAt', 'slots', 'skips'].sort());
     assert(body.plan.slots.some((s: { at: number }) => s.at === body.plan.scheduledAt));
     assert.deepEqual(Object.keys(body.subscription).sort(), ['endpoint', 'keys']);
+    const { leadMinutes, from, liveAt } = body.plan;
+    assert([5, 10, 15, 20, 30, 45, 60].includes(leadMinutes));
+    assert(Math.min(from, liveAt ?? Infinity) >= clock + leadMinutes * 60_000);
+    if (rejectFollow) return route.fulfill({ status: 400, headers });
+    leads.push(leadMinutes);
     active = { id: `test-${++follows}`, expiresAt: clock + 45 * 60_000 };
     if (loseReceipt) return route.abort();
     return route.fulfill({ json: active, headers });
@@ -79,7 +85,7 @@ try {
     Object.defineProperty(Notification, 'permission', { get: () => sessionStorage.allowed ?? 'default' });
     Object.defineProperty(Notification, 'requestPermission', { value: async () => {
       if (!navigator.userActivation.isActive) throw new Error('Missing user gesture');
-      sessionStorage.asked = 'yes';
+      sessionStorage.asked = String(Number(sessionStorage.asked || 0) + 1);
       return sessionStorage.allowed = sessionStorage.refuse ? 'denied' : 'granted';
     } });
     Object.defineProperty(PushManager.prototype, 'subscribe', { value: async (options: PushSubscriptionOptionsInit) => {
@@ -91,6 +97,15 @@ try {
   page.setDefaultTimeout(12_000);
   await page.clock.setFixedTime(now);
   const id = (name: string) => page.getByTestId(name);
+  const capture = async (name: string) => {
+    if (!process.env.PUSH_SHOTS) return;
+    await page.evaluate(() => document.fonts.ready);
+    await page.screenshot({ path: resolve(process.env.PUSH_SHOTS, name + '.png'), animations: 'disabled' });
+  };
+  const dialog = id('reminder-dialog');
+  const settings = id('reminder-settings');
+  const tab = (index: number) => page.getByRole('tab').nth(index).click();
+  const stop = id('stop-following').first();
   const bell = id('next-bus').getByTestId('follow-bus');
   await page.goto(origin + '/app/');
   await id('next-bus').waitFor();
@@ -108,106 +123,182 @@ try {
   await page.reload();
   await bell.click();
   assert(await page.evaluate(() => !sessionStorage.asked));
+  await dialog.getByText('Напомнить за 10 минут?').waitFor();
+  await capture('first');
+  await id('reminder-data').click();
+  await dialog.getByText(/временно хранит/).waitFor();
+  await dialog.getByTestId('lead-5').click();
+  await dialog.getByText('Напомнить за 5 минут?').waitFor();
+  await id('close-reminder').click();
+  await bell.click();
+  await dialog.getByText('Напомнить за 10 минут?').waitFor();
   await id('confirm-reminder').click();
-  await page.getByRole('alert').waitFor();
+  await dialog.getByRole('alert').waitFor();
   assert.equal(follows, 0);
   await id('close-reminder').click();
   await page.evaluate(() => { delete sessionStorage.refuse; delete sessionStorage.allowed; });
+  // Permission alone is insufficient. A failed first registration must still ask next time.
+  rejectFollow = true;
   await bell.click();
-  await id('confirm-reminder').dblclick();
-  await id('stop-following').first().waitFor();
-  assert.equal(follows, 1);
-  const checked = page.waitForResponse(r => r.url().endsWith('/status'));
-  await page.reload();
-  await id('stop-following').first().waitFor();
-  await checked;
-  await id('later-bus').first().click();
-  await id('follow-bus').last().click();
-  assert((await id('reminder-dialog').innerText()).includes('заменит'));
   await id('confirm-reminder').click();
-  await id('reminder-dialog').waitFor({ state: 'hidden' });
-  assert.equal(follows, 2);
-  await page.getByRole('tab').nth(1).click();
-  await id('timetable-minutes').nth(3).click();
-  await id('timetable-bus').getByTestId('follow-bus').click();
-  await id('confirm-reminder').click();
-  await id('reminder-dialog').waitFor({ state: 'hidden' });
-  assert.equal(follows, 3);
-  const [worker] = context.serviceWorkers();
-  await worker.evaluate(async () => {
-    const sw = self as unknown as ServiceWorkerGlobalScope;
-    // A synthetic notification click has no OS focus grant. Keep the actual WindowClient.postMessage.
-    const matchAll = sw.clients.matchAll.bind(sw.clients);
-    // Navigation during the test replaces WindowClient instances.
-    sw.clients.matchAll = async () => (await matchAll({ type: 'window' })).map(client => ({
-      url: client.url, focus: async () => client, postMessage: message => client.postMessage(message),
-    }));
-    sw.registration.showNotification = async (title, options) => {
-      if (title !== '380 · ≈ 5 мин' || !options?.body?.includes('Расписание')) throw new Error('Wrong notification');
-      const click = Object.assign(new Event('notificationclick'), {
-        notification: { data: options.data, close() {} }, waitUntil: (promise: Promise<void>) => promise,
-      });
-      sw.dispatchEvent(click);
-    };
-    sw.dispatchEvent(Object.assign(new Event('push'), {
-      data: { json: () => ({ version: 1, id: 'test-3', route: '380', minutes: 5, stage: 5, arrivalAt: Date.now(), lang: 'ru', basis: 'timetable' }) },
-      waitUntil: (promise: Promise<void>) => promise,
-    }));
-  });
-  await page.waitForURL(url => /^\/app\/?$/.test(url.pathname));
-  rejectStop = true;
-  await id('stop-following').first().click();
-  await page.getByRole('alert').waitFor();
+  await dialog.getByRole('alert').waitFor();
   await id('close-reminder').click();
-  rejectStop = false;
-  await id('stop-following').first().click();
-  await id('stop-following').first().waitFor({ state: 'hidden' });
-  assert.equal(active, null);
-  // The server accepted the follow but its response never reached the browser.
+  rejectFollow = false;
   const before = checks;
   loseReceipt = true;
   await bell.click();
-  await id('confirm-reminder').click();
-  await id('stop-following').first().waitFor();
-  assert.equal(follows, 4);
+  await dialog.getByTestId('lead-5').click();
+  await id('confirm-reminder').dblclick();
+  await stop.waitFor();
   assert(checks > before);
-  assert.equal(await id('reminder-dialog').count(), 0);
+  assert.deepEqual(leads, [5]);
+  loseReceipt = false;
+  await tab(2);
+  await settings.getByText('Напомнить за 5 минут').waitFor();
+  await settings.getByTestId('lead-15').click();
+  await settings.getByText(/только новых напоминаний/).waitFor();
+  await capture('settings');
+  assert.equal(follows, 1);
+  await tab(0);
+  await page.waitForURL(url => /^\/app\/?$/.test(url.pathname));
+  const checked = page.waitForResponse(r => r.url().endsWith('/status'));
+  await page.reload();
+  await checked;
+  await stop.waitFor();
+  rejectStop = true;
+  await stop.click();
+  await dialog.getByRole('alert').waitFor();
+  await id('close-reminder').click();
+  rejectStop = false;
+  await stop.click();
+  await stop.waitFor({ state: 'hidden' });
+  assert.equal(active, null);
+  // One tap, even after a lost first receipt and a reload. The new preference persisted.
+  await bell.click();
+  await stop.waitFor();
+  assert.deepEqual(leads, [5, 15]);
+  assert.equal(await dialog.count(), 0);
+  assert.equal(await page.evaluate(() => sessionStorage.asked), '2');
+  await id('later-bus').first().click();
+  const later = id('follow-bus').last();
+  await later.click();
+  await dialog.getByText('Заменить напоминание?').waitFor();
+  await capture('replace');
+  await id('close-reminder').click();
+  assert.equal(follows, 2);
+  await later.click();
+  await id('confirm-reminder').click();
+  await dialog.waitFor({ state: 'hidden' });
+  assert.equal(follows, 3);
+  await tab(1);
+  await id('timetable-minutes').nth(3).click();
+  await id('timetable-bus').getByTestId('follow-bus').click();
+  await id('confirm-reminder').click();
+  await dialog.waitFor({ state: 'hidden' });
+  assert.deepEqual(leads, [5, 15, 15, 15]);
+  const [worker] = context.serviceWorkers();
+  // A late message for the replaced ID must leave this bell alone.
+  await worker.evaluate(async () => {
+    const sw = self as unknown as ServiceWorkerGlobalScope;
+    sw.registration.showNotification = async () => {};
+    await new Promise<void>((resolve, reject) => sw.dispatchEvent(Object.assign(new Event('push'), {
+      data: { json: () => ({ version: 1, id: 'test-3', route: '380', minutes: 14, stage: 15, arrivalAt: Date.now(), lang: 'ru', basis: 'typical' }) },
+      waitUntil: (promise: Promise<void>) => promise.then(resolve, reject),
+    })));
+  });
+  assert.equal(await page.evaluate(() => JSON.parse(localStorage.getItem('@gzaap_push_v1')!).active.id), 'test-4');
+  active = null;
+  await worker.evaluate(async () => {
+    const sw = self as unknown as ServiceWorkerGlobalScope;
+    // A synthetic click has no OS focus grant. Keep the actual WindowClient.postMessage.
+    const matchAll = sw.clients.matchAll.bind(sw.clients);
+    sw.clients.matchAll = async () => (await matchAll({ type: 'window' })).map(client => ({
+      url: client.url, focus: async () => client, postMessage: message => client.postMessage(message),
+    }));
+    let shown = 0;
+    let data;
+    sw.registration.showNotification = async (title, options) => {
+      shown++;
+      if (title !== '380 · ≈ 13 мин' || !options?.body?.includes('Расписание')) throw new Error('Wrong notification');
+      data = options.data;
+    };
+    await new Promise<void>((resolve, reject) => sw.dispatchEvent(Object.assign(new Event('push'), {
+      data: { json: () => ({ version: 1, id: 'test-4', route: '380', minutes: 13, stage: 15, arrivalAt: Date.now(), lang: 'ru', basis: 'timetable' }) },
+      waitUntil: (promise: Promise<void>) => promise.then(resolve, reject),
+    })));
+    if (shown !== 1) throw new Error('Expected one notification');
+    sw.dispatchEvent(Object.assign(new Event('notificationclick'), {
+      notification: { data, close() {} }, waitUntil: (promise: Promise<void>) => promise,
+    }));
+  });
+  await page.waitForURL(url => /^\/app\/?$/.test(url.pathname));
+  await stop.waitFor({ state: 'hidden' });
+  assert.equal(await page.evaluate(() => JSON.parse(localStorage.getItem('@gzaap_push_v1')!).last.id), 'test-4');
+  // A long preference never silently registers an already missed reminder.
+  await tab(2);
+  await settings.getByTestId('lead-60').click();
+  await tab(0);
+  await bell.click();
+  await dialog.getByText(/только для текущего рейса/).waitFor();
+  assert.equal(await dialog.getByTestId('lead-60').count(), 0);
+  assert.equal(follows, 4);
+  // The decision is rechecked at confirmation even if the question has been open for too long.
+  clock = now + 24 * 60_000;
+  await page.clock.setFixedTime(clock);
+  await id('confirm-reminder').click();
+  await dialog.getByRole('alert').waitFor();
+  assert.equal(follows, 4);
+  await id('close-reminder').click();
+  clock = now;
+  await page.clock.setFixedTime(clock);
+  await page.reload();
+  await bell.click();
+  await dialog.getByTestId('lead-5').click();
+  await id('confirm-reminder').click();
+  await stop.waitFor();
+  assert.equal(leads.at(-1), 5);
+  await tab(2);
+  await settings.getByText('Напомнить за 60 минут').waitFor();
+  await settings.getByTestId('lead-10').click();
+  await tab(0);
+  await stop.click();
+  await stop.waitFor({ state: 'hidden' });
+  await page.evaluate(() => { delete sessionStorage.allowed; });
+  await bell.click();
+  await dialog.getByText('Напомнить за 10 минут?').waitFor();
+  await id('confirm-reminder').click();
+  await stop.waitFor();
+  assert.equal(await page.evaluate(() => sessionStorage.asked), '3');
+  assert.deepEqual(leads, [5, 15, 15, 15, 5, 10]);
+  offline = true;
+  await context.setOffline(true);
+  await page.reload();
+  await stop.click();
+  await dialog.getByRole('alert').waitFor();
+  await id('close-reminder').click();
+  await stop.waitFor();
+  assert.equal(await id('follow-bus').count(), 0);
+  offline = false;
+  const reconnect = page.waitForResponse(r => r.url().endsWith('/status'));
+  await context.setOffline(false);
+  await reconnect;
   enabled = false;
   await page.reload();
   await id('next-bus').waitFor();
   assert.equal(await id('stop-following').count() + await id('follow-bus').count(), 0);
   enabled = true;
-  // At 14:41 the next bus may already be here by its usual time. At 14:55
-  // the 15:06 still has time for an alert, and the previous subscription expired.
   clock = now + 60 * 60_000;
   await page.clock.setFixedTime(clock);
   await page.reload();
-  await bell.waitFor();
+  await id('next-bus').waitFor();
+  await page.waitForFunction(() => !localStorage.getItem('@gzaap_push_v1'));
   assert.equal(await id('stop-following').count(), 0);
-  assert(await page.evaluate(() => !localStorage.getItem('@gzaap_push_v1')));
-  loseReceipt = false;
-  await bell.click();
-  await id('confirm-reminder').click();
-  await id('stop-following').first().waitFor();
-  assert.equal(follows, 5);
-  await worker.evaluate(async () => {
-    const sw = self as unknown as ServiceWorkerGlobalScope;
-    sw.registration.showNotification = async () => {};
-    for (const id of ['test-4', 'test-5']) {
-      await new Promise<void>((resolve, reject) => sw.dispatchEvent(Object.assign(new Event('push'), {
-        data: { json: () => ({ version: 1, id, route: '380', minutes: 2, stage: 2, arrivalAt: Date.now(), lang: 'ru', basis: 'typical' }) },
-        waitUntil: (promise: Promise<void>) => promise.then(resolve, reject),
-      })));
-    }
-  });
-  await id('stop-following').first().waitFor({ state: 'hidden' });
-  assert.equal(await page.evaluate(() => JSON.parse(localStorage.getItem('@gzaap_push_v1')!).last.id), 'test-5');
-  assert.equal(usage, 0);
   offline = true;
   await context.setOffline(true);
   await page.reload();
   await id('next-bus').waitFor();
   assert.equal(await id('follow-bus').count(), 0);
+  assert.equal(usage, 0);
   console.log('Web Push smoke passed, including offline reload');
 } finally {
   await browser.close();

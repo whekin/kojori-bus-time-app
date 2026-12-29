@@ -124,11 +124,10 @@ function reminder(event) {
     if (version !== 1 || typeof id !== 'string' || !/^[\w-]{1,64}$/.test(id)
       || !['ru', 'ka', 'en'].includes(lang) || !['live', 'typical', 'timetable'].includes(basis)
       || typeof route !== 'string' || !/^[\p{L}\d-]{1,12}$/u.test(route)
-      || ![2, 5].includes(stage) || !Number.isSafeInteger(minutes) || minutes < 0 || !Number.isSafeInteger(arrivalAt)) return null;
+      || ![5, 10, 15, 20, 30, 45, 60].includes(stage) || !Number.isSafeInteger(minutes) || minutes < 0 || !Number.isSafeInteger(arrivalAt)) return null;
     const words = reminderWords[lang];
     const time = new Intl.DateTimeFormat('en-GB', { timeZone: 'Asia/Tbilisi', hour: '2-digit', minute: '2-digit' }).format(arrivalAt);
     return {
-      finished: stage === 2,
       title: `${route} · ≈ ${minutes} ${words.minutes}`,
       options: { lang, body: `${words[basis]} · ${time}`, tag: `gzaap-${id}`, renotify: true, data: { id } },
     };
@@ -139,10 +138,10 @@ function reminder(event) {
 
 self.addEventListener('push', event => {
   // Even malformed pushes must produce a visible notification.
-  const { title, options, finished } = reminder(event) ?? { title: 'Gzaap', options: {} };
+  const { title, options } = reminder(event) ?? { title: 'Gzaap', options: {} };
   event.waitUntil((async () => {
     await self.registration.showNotification(title, { icon: `${BASE}/icons/icon-192.png`, ...options });
-    if (finished) {
+    if (options.data) {
       const windows = await self.clients.matchAll({ type: 'window' });
       for (const client of windows) client.postMessage({ type: 'gzaap-reminder-finished', id: options.data.id });
     }

@@ -5,24 +5,48 @@ import type { FollowedBus } from './follow-state';
 import { plannedWindow, type EstimatedDeparture } from './our-times';
 
 const MAX_AHEAD = 26 * 60 * 60_000;
+const CONFIRMED = '@gzaap_push_confirmed_v1';
+export const LEAD = '@gzaap_push_lead_v1';
+export const LEADS = [5, 10, 15, 20, 30, 45, 60] as const;
+export type LeadMinutes = typeof LEADS[number];
+export const DEFAULT_LEAD: LeadMinutes = 10;
 const TOKEN = '@gzaap_push_token_v1';
 export const REMINDER = '@gzaap_push_v1';
 const ROUTE = /^[a-zA-Z0-9-]{1,12}$/;
 const PROVIDERS = ['web.push.apple.com', 'fcm.googleapis.com', 'updates.push.services.mozilla.com'];
 
-// The worker needs at least 45 seconds to send, plus one 15-second tick.
-// It cannot rely on the browser's live estimate if the server loses TTC.
-function hasTime(from: number, to: number, liveAt: number | null, now: number) {
-  return Math.min(from, liveAt ?? Infinity) >= now + 60_000 && Math.max(to, liveAt ?? 0) <= now + MAX_AHEAD;
+export function savedLead(): LeadMinutes {
+  try {
+    const value = localStorage.getItem(LEAD);
+    return LEADS.find(minutes => String(minutes) === value) ?? DEFAULT_LEAD;
+  } catch {
+    return DEFAULT_LEAD;
+  }
 }
 
+// Permission alone doesn't mean the rider has ever registered a reminder here.
+export function confirmed() {
+  try {
+    return Notification.permission === 'granted' && localStorage.getItem(CONFIRMED) === '1';
+  } catch {
+    return false;
+  }
+}
+
+type Timing = { from: number; to: number; liveAt: number | null };
+
+// TTC can disappear after registration. Both the fallback and live arrival must have enough time.
+export function hasTime({ from, to, liveAt }: Timing, lead: LeadMinutes, now = Date.now()) {
+  return Math.min(from, liveAt ?? Infinity) >= now + lead * 60_000 && Math.max(to, liveAt ?? 0) <= now + MAX_AHEAD;
+}
+
+// Keep the bell if the rider can still choose a shorter interval.
 export function eligible(dep: EstimatedDeparture, now = Date.now()) {
-  const { from, to } = plannedWindow(dep);
-  return hasTime(from, to, dep.ttcLiveMs, now) && ROUTE.test(dep.boarding.route.shortName);
+  return hasTime({ ...plannedWindow(dep), liveAt: dep.ttcLiveMs }, LEADS[0], now) && ROUTE.test(dep.boarding.route.shortName);
 }
 
 // Allow-list even nested fields. FollowPlan includes coordinates, stop names and a TTC key.
-export function reminderFor(p: FollowPlan, lang: ResolvedLanguage) {
+export function reminderFor(p: FollowPlan, lang: ResolvedLanguage, leadMinutes: LeadMinutes) {
   const { key, boardingKey, tripId, stop, scheduledAt, from, to, basis, liveAt, skips } = p;
   const { id: routeId, shortName: route, pattern } = p.route;
   const bus: FollowedBus = { key, boardingKey, tripId, stop, from, route: { shortName: route } };
@@ -30,7 +54,7 @@ export function reminderFor(p: FollowPlan, lang: ResolvedLanguage) {
     .sort((a, b) => Math.abs(a.at - scheduledAt) - Math.abs(b.at - scheduledAt))
     .slice(0, 16).sort((a, b) => a.at - b.at);
   const plan = {
-    routeId, route, pattern, stopId: p.lookupStopId, scheduledAt, from, to, basis, lang, liveAt, slots,
+    routeId, route, pattern, stopId: p.lookupStopId, scheduledAt, from, to, basis, lang, leadMinutes, liveAt, slots,
     skips: skips && { minutes: skips.minutes, past: skips.past, ahead: skips.ahead },
   };
   return { bus, plan };
@@ -39,7 +63,7 @@ export function reminderFor(p: FollowPlan, lang: ResolvedLanguage) {
 export type Reminder = ReturnType<typeof reminderFor>;
 type Receipt = { id: string; expiresAt: number };
 type Active = Receipt & { bus: FollowedBus };
-// After the final alert the server can already have forgotten the bus when the rider taps it.
+// After the alert the server can already have forgotten the bus when the rider taps it.
 type Saved = { active?: Active; last?: Active; pending?: { bus: FollowedBus; expiresAt: number } };
 
 function valid(receipt: Receipt | null): receipt is Receipt {
@@ -105,6 +129,11 @@ export function savedReminder(now = Date.now()): Saved {
   }
 }
 
+function register(active: Active, last?: Active) {
+  save({ active, last });
+  localStorage.setItem(CONFIRMED, '1');
+}
+
 export async function reconcile() {
   const saved = savedReminder();
   if (!saved.active && !saved.pending) return;
@@ -120,14 +149,14 @@ export async function reconcile() {
   const bus = active.id === saved.active?.id ? saved.active?.bus : saved.pending?.bus;
   if (!bus) return save({});
   const restored = { id: active.id, expiresAt: active.expiresAt, bus };
-  save({ active: restored });
+  register(restored, saved.last);
   return restored;
 }
 
 export async function stopReminder(id: string) {
   await request('stop', { token: token(), id });
   const saved = savedReminder();
-  if (saved.active?.id === id) save({ pending: saved.pending });
+  if (saved.active?.id === id) save({ pending: saved.pending, last: saved.last });
 }
 
 export function finishReminder(id: string) {
@@ -139,9 +168,9 @@ export function finishReminder(id: string) {
 export type PushReady = { manager: PushManager; key: Uint8Array<ArrayBuffer> };
 
 export async function startReminder({ manager, key }: PushReady, { bus, plan }: Reminder) {
-  const ahead = () => hasTime(plan.from, plan.to, plan.liveAt, Date.now());
+  const ahead = () => hasTime(plan, plan.leadMinutes);
   if (!ahead() || !plan.slots.some(s => s.at === plan.scheduledAt)) return 'pushExpired';
-  // Called directly by the confirmation button. No await before asking the system.
+  // Called directly by the bell or confirmation button. No await before asking the system.
   const permission = Notification.permission === 'default' ? await Notification.requestPermission() : Notification.permission;
   if (permission !== 'granted') return 'pushDenied';
   const value = token();
@@ -160,6 +189,6 @@ export async function startReminder({ manager, key }: PushReady, { bus, plan }: 
   save({ ...saved, pending: { bus, expiresAt: Math.max(plan.to, plan.liveAt ?? 0) + 30 * 60_000 } });
   const result = await request('follow', { version: 1, token: value, plan, subscription });
   if (!valid(result)) throw new Error('Invalid reminder receipt');
-  save({ active: { id: result.id, expiresAt: result.expiresAt, bus } });
+  register({ id: result.id, expiresAt: result.expiresAt, bus }, saved.last);
   return null;
 }
