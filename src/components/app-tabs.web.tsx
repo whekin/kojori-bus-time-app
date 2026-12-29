@@ -24,6 +24,7 @@ import { MapFocusProvider } from "@/hooks/use-map-focus";
 import { OnScreenContext } from "@/hooks/use-on-screen";
 import { useReducedMotion } from "@/hooks/use-reduced-motion";
 import { TabNavProvider, type TabRoute } from "@/hooks/use-tab-nav";
+import { ReminderLink } from "@/components/reminder-link.web";
 import { MapBeside } from "@/components/map-beside";
 import { mapAlwaysShown as mapShownFor, paneFrame, paneShown, TabRail, type PaneRoute } from "@/components/tab-rail";
 import { scheduleIdleTask } from "@/utils/idle-task";
@@ -51,6 +52,7 @@ const HREFS = {
 
 type AppTabsProps = {
   backEnabled?: boolean;
+  onReminder?: () => void;
   /** The start screen is over the tabs: only the first one gets ready, and nothing on it moves. */
   covered?: boolean;
   onLeave?: () => void;
@@ -73,7 +75,7 @@ export default function AppTabs(props: AppTabsProps) {
  * mounted once visited, so switching tabs is a visibility flip rather than a
  * route load. The URL follows the active tab, and browser back walks tabs.
  */
-function Tabs({ covered = false }: AppTabsProps) {
+function Tabs({ covered = false, onReminder }: AppTabsProps) {
   const router = useRouter();
   const pathname = usePathname();
   const { t } = useI18n();
@@ -147,6 +149,7 @@ function Tabs({ covered = false }: AppTabsProps) {
   return (
     <MapFocusProvider>
       <TabNavProvider value={navigate}>
+        <ReminderLink onOpen={onReminder} />
         <TabChromeProvider value={{ bottomInset: hasRail ? 0 : BottomTabInset, mapBeside: mapAlwaysShown }}>
         <View style={styles.root}>
           {panes.map(route => {

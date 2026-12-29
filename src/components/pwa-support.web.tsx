@@ -34,13 +34,15 @@ if (typeof window !== 'undefined') {
 }
 
 /** On an iPhone or an iPad every browser is Safari, and only the rider can put the icon up. */
-const onApple = typeof navigator !== 'undefined' && (/iPhone|iPad|iPod/.test(navigator.userAgent)
+export const onApple = typeof navigator !== 'undefined' && (/iPhone|iPad|iPod/.test(navigator.userAgent)
   || (navigator.userAgent.includes('Macintosh') && navigator.maxTouchPoints > 1));
 
 /** The trip the steps are shown for, while they are. */
 let explained: Favorite | null = null;
+let forReminder = false;
 const explainListeners = new Set<() => void>();
-function explain(trip: Favorite | null) {
+export function explain(trip: Favorite | null, reminder = false) {
+  forReminder = reminder;
   explained = trip;
   explainListeners.forEach(listener => listener());
 }
@@ -104,7 +106,7 @@ export function PwaSupport() {
   useEffect(() => {
     if (code) carryInAddress(code);
   }, [code]);
-  return trip ? <InstallSheet onClose={() => explain(null)} /> : null;
+  return trip ? <InstallSheet reminder={forReminder} onClose={() => explain(null)} /> : null;
 }
 
 /**

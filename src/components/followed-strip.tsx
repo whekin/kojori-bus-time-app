@@ -1,6 +1,6 @@
 import MaterialCommunityIcons from '@expo/vector-icons/MaterialCommunityIcons';
 import React, { useEffect, useEffectEvent, useState } from 'react';
-import { Linking, Pressable, StyleSheet, Text, View } from 'react-native';
+import { Linking, Platform, Pressable, StyleSheet, Text, View } from 'react-native';
 
 import { FollowedMark } from '@/components/follow-button';
 import { Unfold, useUnfold } from '@/components/unfold';
@@ -44,7 +44,7 @@ export function FollowedStrip({ board, opened, onHeight }: {
     if (gone && silent) letGo();
   }, [gone, silent]);
 
-  const shown = followed != null && !gone && followed.key !== board.next?.key && followed.key !== opened;
+  const shown = followed != null && (!gone || Platform.OS === 'web') && followed.key !== board.next?.key && followed.key !== opened;
   const unfolding = useUnfold(shown, { onHeight });
   const trip = state.favorites.find(({ id }) => id === followed?.tripId);
   function open() {

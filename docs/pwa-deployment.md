@@ -64,7 +64,7 @@ timetables. Unsupported proxy paths must return `400`.
 
 Deploy client and server atomically. Roll back by redeploying the previous
 source commit in Coolify; keep its image until the new deployment is verified.
-An installed PWA activates a downloaded update after all its windows close.
+Once the new shell is fully cached, the worker activates and reloads windows running the previous build.
 
 On a real iPhone, open the URL in Safari and use Share → Add to Home Screen.
 Verify standalone launch, saved trips, and airplane-mode reopening after a
@@ -72,3 +72,31 @@ successful online visit.
 
 Check the `gzaap-pwa` application in Coolify for the current deployment status
 and deployed commit.
+
+## Web Push reminders
+
+The existing worker at `/app/sw.js` controls `/app/`. The old root worker only retires itself.
+The bell requires an enabled `GET /v1/web-push/config` at the configured Gzaap API and a ready
+registration. The server defaults to disabled. Allow the app origin in API CORS and, if adding
+a CSP at the proxy, allow the API origin in `connect-src` and self in `worker-src`. API calls
+omit cookies and referrers, reject redirects and bypass HTTP and worker caches.
+
+On [iOS 16.4 and later](https://webkit.org/blog/13878/web-push-for-web-apps-on-ios-and-ipados/)
+the browser bell explains installation. Open the Home Screen icon, select a bus and confirm to
+request permission. No native iOS changes. The web client sends an allow-listed selection,
+not the native plan. One local random token manages replacement, status and cancellation.
+On launch and foreground it checks the active ID and expiry. A notification tap uses only a
+local ID to find the saved trip. The service worker always displays a notification, with
+Tbilisi time and the source of the estimate. Without recent observations only estimates
+or timetable times are available.
+
+Local smoke test with Chrome and the existing `scripts/miniature` Playwright dependencies:
+
+```sh
+EXPO_PUBLIC_GZAAP_API_URL=http://localhost:18769 bun run web:build
+NODE_ENV=production bun scripts/check-web-push.ts
+```
+
+The script serves the export on loopback, disables usage reporting, blocks external traffic
+and fakes the API, browser subscription and notification UI. It exercises the built worker.
+Rebuild without the test API override for deployment.

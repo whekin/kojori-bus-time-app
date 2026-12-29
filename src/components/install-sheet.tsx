@@ -6,12 +6,14 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { Heading } from '@/components/heading';
 import type { AppColors } from '@/constants/theme';
 import { useAppColors } from '@/hooks/use-app-colors';
+import { useI18n } from '@/hooks/use-i18n';
 import { useOnboardingText } from '@/hooks/use-onboarding-text';
 import { useReducedMotion } from '@/hooks/use-reduced-motion';
 import { createThemedStyles } from '@/utils/themed-styles';
 
 /** How the web app gets onto an iPhone's Home Screen, and the honest reason to do it. */
-export function InstallSheet({ onClose }: { onClose: () => void }) {
+export function InstallSheet({ onClose, reminder }: { onClose: () => void; reminder?: boolean }) {
+  const { t } = useI18n();
   const colors = useAppColors();
   const styles = getStyles(colors);
   const say = useOnboardingText();
@@ -31,7 +33,7 @@ export function InstallSheet({ onClose }: { onClose: () => void }) {
         <View style={styles.sheet} testID="install-steps" accessibilityViewIsModal>
           <ScrollView contentContainerStyle={{ padding: 20, paddingBottom: insets.bottom + 20 }}>
             <Heading accessibilityRole="header" style={styles.title} maxFontSizeMultiplier={1.25}>{say('putHome')}</Heading>
-            <Text style={styles.why}>{say('safariForgets')}</Text>
+            <Text style={styles.why}>{reminder ? t('pushInstall') : say('safariForgets')}</Text>
             {step(1, say('tapShare'), 'export-variant')}
             {step(2, say('chooseAdd'), 'plus-box-outline')}
             <Pressable accessibilityRole="button" onPress={onClose} testID="install-close" style={({ pressed }) => [styles.go, pressed && { opacity: 0.8 }]}>

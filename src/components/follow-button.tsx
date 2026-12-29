@@ -1,6 +1,6 @@
 import MaterialCommunityIcons from '@expo/vector-icons/MaterialCommunityIcons';
 import React, { useEffect } from 'react';
-import { Pressable, StyleSheet } from 'react-native';
+import { Platform, Pressable, StyleSheet } from 'react-native';
 import Animated, { interpolateColor, useAnimatedStyle, useSharedValue, withSequence, withTiming } from 'react-native-reanimated';
 
 import { useAppColors } from '@/hooks/use-app-colors';
@@ -14,8 +14,9 @@ import type { RiderDeparture } from '@/transit/rider-departure';
 
 /** Whether a departure gets a bell: it can be followed, or is. */
 export function useHasBell() {
-  const { supported, followed } = useFollow();
-  return (dep: RiderDeparture) => supported && (dep.toFollow != null || followed?.key === dep.key);
+  const { supported, followed, eligible } = useFollow();
+  return (dep: RiderDeparture) => followed?.key === dep.key
+    || (supported && dep.toFollow != null && (!eligible || eligible(dep.toFollow)));
 }
 
 /** Degrees and milliseconds of the short swing it answers with. */
@@ -33,7 +34,7 @@ export function FollowBell({ dep, trip, offered = false }: {
   const colors = useAppColors();
   const { t } = useI18n();
   const reduceMotion = useReducedMotion();
-  const { followed, follow, stop } = useFollow();
+  const { followed, follow, stop, busy } = useFollow();
   const hasBell = useHasBell();
   const on = followed?.key === dep.key;
   const lit = useSharedValue(on ? 1 : 0);
@@ -55,7 +56,7 @@ export function FollowBell({ dep, trip, offered = false }: {
     if (!reduceMotion) angle.set(swinging());
     follow(dep.toFollow!, trip);
   }
-  useIsFollowable(offered && !on && hasBell(dep) ? toggle : null);
+  useIsFollowable(Platform.OS !== 'web' && offered && !on && hasBell(dep) ? toggle : null);
   const spokenOf = useHintStands('follow') && offered;
   useEffect(() => {
     if (spokenOf && !reduceMotion) angle.set(swinging());
@@ -67,8 +68,9 @@ export function FollowBell({ dep, trip, offered = false }: {
   return (
     <Pressable
       accessibilityRole="switch"
-      accessibilityLabel={t('followBus')}
-      accessibilityState={{ checked: on }}
+      accessibilityLabel={t(Platform.OS === 'web' ? on ? 'followStop' : 'pushTitle' : 'followBus')}
+      accessibilityState={{ checked: on, busy }}
+      disabled={busy}
       onPress={toggle}
       onPressIn={() => pressed.set(withTiming(1, { duration: 60 }))}
       onPressOut={() => pressed.set(withTiming(0, { duration: 180 }))}

@@ -243,6 +243,7 @@ function AppReady() {
             <AppTabs
               backEnabled={!showStart && !editor}
               covered={showStart}
+              onReminder={handleStartDone}
               onLeave={opensOnStart ? () => openStart('back') : undefined}
             />
           </UnderCover>
@@ -339,11 +340,11 @@ export default function RootLayout() {
       <QueryClientProvider client={queryClient}>
         <SettingsProvider>
           <FavoritesProvider>
-            <FollowProvider>
-              <AppColorsProvider>
+            <AppColorsProvider>
+              <FollowProvider>
                 <AppThemeShell />
-              </AppColorsProvider>
-            </FollowProvider>
+              </FollowProvider>
+            </AppColorsProvider>
           </FavoritesProvider>
         </SettingsProvider>
       </QueryClientProvider>

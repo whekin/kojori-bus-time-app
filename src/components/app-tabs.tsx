@@ -202,6 +202,7 @@ export default function AppTabs({
   onLeave,
 }: {
   backEnabled?: boolean;
+  onReminder?: () => void;
   /** The start screen is over the tabs: only the first one gets ready, and nothing on it moves. */
   covered?: boolean;
   /** Where Android's back goes from the first tab. Without it the app closes. */

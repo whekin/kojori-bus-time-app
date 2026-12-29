@@ -41,7 +41,7 @@ Native module `modules/bus-follow/`. A tap on the bell (`follow-button.tsx`; als
 - **Its requests are counted** ([ttc-limits.md](../ttc-limits.md)): `TtcJournal.kt` notes time, kind and result of the last 500, in memory and on disk every five minutes, and the app takes them with `takeTtcRequests()` when it opens. No stop or route is noted.
 - **The app says the same**: a bus that has not left its first stop is late and not counted down to (`notLeftYet`, `withBusesNotLeft`), and one TTC loses keeps its last live time for three minutes while it is seen driving up (`held-live.ts`). These follow `waiting` and `window` in `FollowState.kt`; change them together.
 - Unit tests: `cd android && ./gradlew :bus-follow:testDebugUnitTest`.
-- Not on the web or iPhone: nothing there keeps a bus on the lock screen without a push server, and in the open app the card says it all already.
+- The web app has separate opt-in [Web Push reminders](../pwa-deployment.md#web-push-reminders). Only the bell and plan builder are shared with Android. Native iOS has no follow service.
 
 ## Android Widget
 

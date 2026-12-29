@@ -4,6 +4,9 @@ import { runInNewContext } from 'node:vm';
 
 function worker(failInstall = false, existingCaches = ['gzaap-app-old', 'gzaap-app-test', 'unrelated-cache'], online = false) {
   const handlers: Record<string, (event: any) => void> = {};
+  const notifications: { title: string; options: object }[] = [];
+  const messages: unknown[] = [];
+  let opened = true;
   const deleted: string[] = [];
   const cached: string[] = [];
   const reloaded: string[] = [];
@@ -23,10 +26,12 @@ function worker(failInstall = false, existingCaches = ['gzaap-app-old', 'gzaap-a
     self: {
       location: { origin: 'https://app.test' },
       skipWaiting: async () => { skippedWaiting = true; },
+      registration: { showNotification: async (title: string, options: object) => { notifications.push({ title, options }); } },
       clients: {
+        openWindow: async (url: string) => { messages.push(url); },
         claim: async () => {},
-        matchAll: async () => [
-          { url: 'https://app.test/app/explore', navigate: async (url: string) => { reloaded.push(url); } },
+        matchAll: async () => !opened ? [] : [
+          { url: 'https://app.test/app/explore', focus: async () => messages.push('focused'), postMessage: (message: unknown) => messages.push(message), navigate: async (url: string) => { reloaded.push(url); } },
         ],
       },
       addEventListener: (name: string, handler: any) => { handlers[name] = handler; },
@@ -52,9 +57,9 @@ function worker(failInstall = false, existingCaches = ['gzaap-app-old', 'gzaap-a
       return { ok: true, body: `network:${request.url}`, clone: () => ({ body: `network:${request.url}` }) };
     },
   });
-  async function lifecycle(name: string) {
+  async function lifecycle(name: string, event = {}) {
     let result: Promise<void> | undefined;
-    handlers[name]({ waitUntil: (promise: Promise<void>) => { result = promise; } });
+    handlers[name]({ ...event, waitUntil: (promise: Promise<void>) => { result = promise; } });
     await result;
   }
   const kept: Promise<void>[] = [];
@@ -64,7 +69,7 @@ function worker(failInstall = false, existingCaches = ['gzaap-app-old', 'gzaap-a
       respondWith: (promise: Promise<string>) => { result = promise; }, waitUntil: (work: Promise<void>) => { kept.push(work); } });
     return result;
   }
-  return { lifecycle, request, cached, deleted, reloaded, tiles, settled: () => Promise.all(kept), skipped: () => skippedWaiting };
+  return { lifecycle, notifications, messages, closeWindow: () => { opened = false; }, request, cached, deleted, reloaded, tiles, settled: () => Promise.all(kept), skipped: () => skippedWaiting };
 }
 
 test('prepares every screen and lazy asset for offline startup', async () => {
@@ -171,4 +176,40 @@ test('keeps only the latest of the tiles that are not part of the app', async ()
   }
   expect([...app.tiles['gzaap-map']!.keys()]).toEqual(['/map/day-new/art/5_0_2.avif', '/map/day-new/art/5_0_3.avif']);
   expect(app.request('/map/day-old/art/5_0_0.avif')).toBeUndefined();
+});
+
+test('web push is never cached and renders only typed local copy, even without a page', async () => {
+  const app = worker();
+  for (const base of ['/v1/web-push', 'https://api.test/v1/web-push']) {
+    expect(app.request(base + '/config')).toBeUndefined();
+    for (const operation of ['follow', 'stop', 'status']) {
+      expect(app.request(base + '/' + operation, 'cors', 'POST')).toBeUndefined();
+    }
+  }
+  const alert = {
+    version: 1, id: 'trip-a', route: '380', minutes: 2, stage: 2, arrivalAt: Date.parse('2026-12-28T11:42:00Z'),
+    url: 'https://other.test', title: 'ignored',
+  };
+  for (const [lang, basis, body] of [['ka', 'live', 'TTC-ის პროგნოზი'], ['ru', 'typical', 'Обычное время'], ['en', 'timetable', 'Timetable']]) {
+    await app.lifecycle('push', { data: { json: () => ({ ...alert, lang, basis }) } });
+    const shown = app.notifications.at(-1)!;
+    expect(shown.title.startsWith('380 · ≈ 2 ')).toBe(true);
+    expect(app.messages.at(-1)).toEqual({ type: 'gzaap-reminder-finished', id: 'trip-a' });
+    expect(shown.options).toEqual({ body: body + ' · 15:42', lang, data: { id: 'trip-a' }, tag: 'gzaap-trip-a', renotify: true, icon: '/app/icons/icon-192.png' });
+  }
+  const count = app.messages.length;
+  await app.lifecycle('push', { data: { json: () => ({ ...alert, stage: 5, minutes: 5, lang: 'ru', basis: 'live' }) } });
+  expect(app.messages.length).toBe(count);
+  await app.lifecycle('push', { data: { json() { throw new Error('invalid'); } } });
+  expect(app.notifications.at(-1)?.title).toBe('Gzaap');
+});
+
+test('notification click focuses an app or opens a local cold start, ignoring links from payload', async () => {
+  const app = worker();
+  const notification = { data: { id: 'trip-a', url: 'https://other.test' }, close() {} };
+  await app.lifecycle('notificationclick', { notification });
+  expect(app.messages).toEqual(['focused', { type: 'gzaap-reminder', id: 'trip-a' }]);
+  app.closeWindow();
+  await app.lifecycle('notificationclick', { notification });
+  expect(app.messages.at(-1)).toBe('https://app.test/app/#reminder=trip-a');
 });

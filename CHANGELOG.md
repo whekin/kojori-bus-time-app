@@ -1,5 +1,9 @@
 # Changelog
 
+## [UNRELEASED]
+### New
+- Where web reminders are available, tap the bell on the next bus, under “Later” or in the timetable. Choose one departure for up to two alerts, about 5 and 2 minutes ahead. Each shows whether the time comes from TTC, the usual arrival or the timetable. On iPhone, first add Gzaap to the Home Screen and open it from there.
+
 ## v2026.12.29
 ### New
 - When a bus has already left your stop before its time, the app says so: "Bus 316 due 16:08 already passed" stands above the next bus on Buses and on the start screen, with when it passed ("Around 15:57–15:59, 10 min early"). It is there for someone who opens the app just after the bus has gone, too. A bus that left when it usually does, only before TTC's timetable, is told more quietly, and only on Buses ("6 min before the timetable"). The note goes away at the timetable's time, or five minutes later when the bus came earlier than the app had said. The phone works it out from where TTC shows the buses, on every route whose buses run far enough apart to tell them from each other; when in doubt it says nothing.

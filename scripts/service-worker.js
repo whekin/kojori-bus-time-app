@@ -93,7 +93,7 @@ async function seenOnce(event, name, limit = Infinity) {
 self.addEventListener('fetch', event => {
   const { request } = event;
   const url = new URL(request.url);
-  if (request.method !== 'GET' || url.origin !== self.location.origin) return;
+  if (request.method !== 'GET' || url.origin !== self.location.origin || url.pathname.startsWith('/v1/web-push/')) return;
   if (SCENE_TILES.has(url.pathname)) {
     event.respondWith(seenOnce(event, SCENE_CACHE));
     return;
@@ -108,5 +108,67 @@ self.addEventListener('fetch', event => {
   event.respondWith((async () => {
     const cache = await caches.open(CACHE);
     return (await cache.match(isPage ? pathname : url.pathname)) ?? fetch(request);
+  })());
+});
+
+// Keep the push display self-contained. It must work with the phone offline and without a running page.
+const reminderWords = {
+  en: { minutes: 'min', live: 'TTC estimate', typical: 'Usual time', timetable: 'Timetable' },
+  ru: { minutes: 'мин', live: 'Прогноз TTC', typical: 'Обычное время', timetable: 'Расписание' },
+  ka: { minutes: 'წთ', live: 'TTC-ის პროგნოზი', typical: 'ჩვეული დრო', timetable: 'განრიგი' },
+};
+
+function reminder(event) {
+  try {
+    const { version, id, lang, route, minutes, arrivalAt, basis, stage } = event.data.json();
+    if (version !== 1 || typeof id !== 'string' || !/^[\w-]{1,64}$/.test(id)
+      || !['ru', 'ka', 'en'].includes(lang) || !['live', 'typical', 'timetable'].includes(basis)
+      || typeof route !== 'string' || !/^[\p{L}\d-]{1,12}$/u.test(route)
+      || ![2, 5].includes(stage) || !Number.isSafeInteger(minutes) || minutes < 0 || !Number.isSafeInteger(arrivalAt)) return null;
+    const words = reminderWords[lang];
+    const time = new Intl.DateTimeFormat('en-GB', { timeZone: 'Asia/Tbilisi', hour: '2-digit', minute: '2-digit' }).format(arrivalAt);
+    return {
+      finished: stage === 2,
+      title: `${route} · ≈ ${minutes} ${words.minutes}`,
+      options: { lang, body: `${words[basis]} · ${time}`, tag: `gzaap-${id}`, renotify: true, data: { id } },
+    };
+  } catch {
+    return null;
+  }
+}
+
+self.addEventListener('push', event => {
+  // Even malformed pushes must produce a visible notification.
+  const { title, options, finished } = reminder(event) ?? { title: 'Gzaap', options: {} };
+  event.waitUntil((async () => {
+    await self.registration.showNotification(title, { icon: `${BASE}/icons/icon-192.png`, ...options });
+    if (finished) {
+      const windows = await self.clients.matchAll({ type: 'window' });
+      for (const client of windows) client.postMessage({ type: 'gzaap-reminder-finished', id: options.data.id });
+    }
+  })());
+});
+
+self.addEventListener('notificationclick', event => {
+  event.notification.close();
+  const id = event.notification.data?.id;
+  const app = new URL(`${BASE}/`, self.location.origin);
+  event.waitUntil((async () => {
+    const windows = await self.clients.matchAll({ type: 'window' });
+    const client = windows.find(window => {
+      const url = new URL(window.url);
+      return url.origin === app.origin && (url.pathname === BASE || url.pathname.startsWith(app.pathname));
+    });
+    if (client) {
+      try {
+        await client.focus();
+        client.postMessage({ type: 'gzaap-reminder', id });
+        return;
+      } catch {
+        // It may have closed while the system was switching apps.
+      }
+    }
+    if (typeof id === 'string' && /^[\w-]{1,64}$/.test(id)) app.hash = `reminder=${id}`;
+    await self.clients.openWindow(app.href);
   })());
 });
