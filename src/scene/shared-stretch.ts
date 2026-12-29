@@ -78,7 +78,10 @@ export function sharedStretches(road: Road, others: Road[]): Stretch[] {
       const [se, sn] = [e1 - e0, n1 - n0];
       const square = se * se + sn * sn;
       if (!square) return false;
-      const t = Math.min(Math.max(((e - e0) * se + (n - n0) * sn) / square, 0), 1);
+      // Past a terminus there is no solid line under the stripes, even when its tip is near.
+      const along = ((e - e0) * se + (n - n0) * sn) / square;
+      if ((along < 0 && i === 0) || (along > 1 && i + 2 === other.east.length)) return false;
+      const t = Math.min(Math.max(along, 0), 1);
       if (Math.hypot(e - e0 - se * t, n - n0 - sn * t) > NEAR_M) return false;
       return !heading || Math.abs((de * se + dn * sn) / (heading * Math.sqrt(square))) >= ALONG;
     });
@@ -90,8 +93,9 @@ export function sharedStretches(road: Road, others: Road[]): Stretch[] {
     if (last && at - last[1] <= GAP_M) last[1] = at;
     else stretches.push([at, at]);
   }
+  // The final sample covers the rest of the road. A tiny leftover would draw a full round cap.
   return stretches
-    .map(([from, to]): Stretch => [Math.max(from - SAMPLE_M / 2, 0), Math.min(to + SAMPLE_M / 2, length)])
+    .map(([from, to]): Stretch => [Math.max(from - SAMPLE_M / 2, 0), to + SAMPLE_M > length ? length : to + SAMPLE_M / 2])
     .filter(([from, to]) => to - from >= SHORTEST_M);
 }
 
@@ -123,25 +127,85 @@ export function drawnLength(line: RoadLine) {
   return along;
 }
 
+// A road lives as long as TTC's answer. Walking each pair once is enough for every zoom.
+const sharedWith = new WeakMap<Road, WeakMap<Road, Stretch[]>>();
+
+function between(road: Road, other: Road) {
+  let known = sharedWith.get(road);
+  if (!known) sharedWith.set(road, known = new WeakMap());
+  let found = known.get(other);
+  if (!found) known.set(other, found = sharedStretches(road, [other]));
+  return found;
+}
+
+/** In drawing order. The first route supplies the solid line. An empty list leaves the stripes to a higher route. */
+type Section = { from: number; to: number; routes: number[] };
+
+/** Split at every join and fork. Only the top route on each part lays out the colours there. */
+export function sharedSections(roads: (Road | null)[], index: number): Section[] {
+  const road = roads[index];
+  if (!road || !index) return [];
+  const overlaps = (other: Road | null, route: number) =>
+    other ? between(road, other).map(([from, to]) => ({ from, to, route })) : [];
+  const below = roads.slice(0, index).flatMap(overlaps);
+  if (!below.length) return [];
+  const above = roads.flatMap((other, route) => route > index ? overlaps(other, route) : []);
+  const ends = [...new Set([...below, ...above].flatMap(({ from, to }) => [from, to]))].sort((a, b) => a - b);
+  const sections: Section[] = [];
+  for (let i = 1; i < ends.length; i++) {
+    const from = ends[i - 1]!;
+    const to = ends[i]!;
+    const here = (part: { from: number; to: number }) => part.from <= from && to <= part.to;
+    const routes = below.filter(here).map(part => part.route);
+    if (routes.length) sections.push({ from, to, routes: above.some(here) ? [] : [...routes, index] });
+  }
+  return sections;
+}
+
+/** Reserve at least a fifth of even the shortest slot for a non-zero stroke between the caps. */
+const MAX_CAP_SHARE = 0.8;
+
+type Stripe = RoadLine & { route: number; scale: number };
+export type Pieces = { apart: RoadLine[]; stripes: Stripe[] };
+
 /**
- * A road cut where it runs along others: the pieces it has alone, drawn as always, and stripes
- * of its colour on the shared stretches, so that the line below shows between them. Stripes are
- * measured on the picture, twice as long as the line is wide with a gap of four times that, and
- * start at the beginning of each stretch, so that they meet from tile to tile. With their round
- * ends both colours come out equally long.
+ * Work in picture metres, before cutting into tiles. Each colour gets three local widths:
+ * two of stroke and two round half-width ends. The solid line shows through the last slot.
  */
-export function stripedRoad(road: Road, stretches: Stretch[], widthAt: (place: { x: number; y: number }) => number): { apart: RoadLine[]; stripes: RoadLine[] } {
-  if (!stretches.length) return { apart: [road], stripes: [] };
+export function stripedRoad(road: Road, sections: Section[], widthAt: (place: { x: number; y: number }) => number): Pieces {
+  if (!sections.length) return { apart: [road], stripes: [] };
   const along = drawnLength(road);
   const drawn = (metres: number) => interpolated(road.metres, along, metres);
+  const width = (at: number) => widthAt({ x: interpolated(along, road.x, at), y: interpolated(along, road.y, at) });
   const apart: RoadLine[] = [];
-  const stripes: RoadLine[] = [];
+  const stripes: Stripe[] = [];
   let open = 0;
-  for (const [from, to] of stretches.map(([a, b]) => [drawn(a), drawn(b)] as const)) {
+  for (const section of sections) {
+    const { routes } = section;
+    const from = drawn(section.from);
+    const to = drawn(section.to);
     if (from > open) apart.push(cut(road, along, open, from));
-    const width = widthAt({ x: interpolated(along, road.x, from), y: interpolated(along, road.y, from) });
-    for (let at = from; at + width * 2 <= to; at += width * 6) stripes.push(cut(road, along, at, at + width * 2));
     open = to;
+    if (!routes.length || to <= from) continue;
+    // Fit one cycle even when zoomed out. If the round ends alone would fill a slot,
+    // keep the full-width base over the adjoining caps and narrow only the marks on it.
+    const slot = (to - from) / routes.length;
+    if ((from > 0 || to < along.at(-1)!) && slot * MAX_CAP_SHARE < width(from)) {
+      stripes.push({ ...cut(road, along, from, to), route: routes[0]!, scale: 1 });
+    }
+    let at = from;
+    for (let i = 0; at < to; i++) {
+      const w = width(at);
+      const step = Math.min(3 * w, slot);
+      const route = routes[routes.length - 1 - (i % routes.length)]!;
+      if (route !== routes[0]) {
+        const caps = Math.min(w, step * MAX_CAP_SHARE);
+        const start = caps < w ? at + caps / 2 : at;
+        const end = start + step - caps;
+        if (end <= to) stripes.push({ ...cut(road, along, start, end), route, scale: caps / w });
+      }
+      at += step;
+    }
   }
   const end = along.at(-1)!;
   if (end > open) apart.push(cut(road, along, open, end));

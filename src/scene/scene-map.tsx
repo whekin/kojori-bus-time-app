@@ -44,10 +44,10 @@ import { SCENE_SIZE, type ScenePoint } from './projection';
 import { CLOUD_RIM, PROP_IMAGES } from './props.generated';
 import { standsBefore } from './front-ink';
 import { RouteLines } from './route-lines';
-import { mutedAt, SCENE_INK } from './scene-look';
+import { SCENE_INK } from './scene-look';
 import { useSnowLine } from './use-scene-look';
 import type { SceneRoute } from './scene-trip';
-import { Tinted, TintedLandmarks, useLandmarksApart } from './tinted';
+import { Tinted, TintedLandmarks, useLandmarksApart, useMapTone } from './tinted';
 import {
   bakedLook,
   DP_PER_PIXEL,
@@ -226,6 +226,7 @@ export function SceneMap({
   const x = useSharedValue(initial.x);
   const y = useSharedValue(initial.y);
   const scale = useSharedValue(scaleAt(initial));
+  const mapTone = useMapTone(look, scale);
   const width = useSharedValue(0);
   const height = useSharedValue(0);
   // Always the same object: a new one would start the animation of every marker anew.
@@ -692,13 +693,13 @@ export function SceneMap({
         collapsable={false}
         {...(Platform.OS === 'web' ? { tabIndex: 0 as const } : null)}>
         <View style={[StyleSheet.absoluteFill, { bottom: clipped, overflow: 'hidden' }]} pointerEvents="box-none">
-          <Tinted look={look} muted={view ? mutedAt(view.scale) : 0} style={StyleSheet.absoluteFill}>
+          <Tinted look={look} mapTone={mapTone} style={StyleSheet.absoluteFill}>
             <Animated.View style={[styles.world, worldStyle]}>
               {laidOut ? <Tiles look={look} view={resting ? null : view} before={before} trail={trail} /> : null}
             </Animated.View>
           </Tinted>
           <Animated.View style={[styles.world, worldStyle]} pointerEvents="none">
-            {laidOut && !resting && view ? <Lines look={look} routes={routes} view={view} muted={mutedAt(view.scale)} /> : null}
+            {laidOut && !resting && view ? <Lines look={look} routes={routes} view={view} mapTone={mapTone} /> : null}
           </Animated.View>
           <Animated.View style={[styles.world, markersStyle]} pointerEvents="none">{children?.(lens, view)}</Animated.View>
         </View>
@@ -828,18 +829,23 @@ function Tiles({ look, view, before = null, trail = [], underlay = true, levels 
  * The trip's lines, and the handmade places that rise in front of the ones passing behind them. Where the
  * tone lies over the whole picture these places are all there, so that each keeps its colours at any zoom.
  */
-function Lines({ look, routes, view, muted = 0 }: { look: SceneLook; routes: SceneRoute[]; view: SceneView; muted?: number }) {
+function Lines({ look, routes, view, mapTone }: {
+  look: SceneLook;
+  routes: SceneRoute[];
+  view: SceneView;
+  mapTone?: ReturnType<typeof useMapTone>;
+}) {
   const baked = bakedLook(look);
   const snowLine = useSnowLine();
-  const all = useLandmarksApart(look, muted);
-  if (!routes.length) return null;
+  const all = useLandmarksApart(look, mapTone);
+  if (!routes.length && !all) return null;
   const raised = tilesFor(view.rect, view.level, key => tileSource(baked, 'art', key, snowLine) != null)
     .filter(tile => tileSource(baked, 'front', tile.key, snowLine) != null && (all || standsBefore(tile, routes)));
   return (
     <>
-      <RouteLines look={look} routes={routes} level={view.level} rect={view.rect} />
+      {routes.length ? <RouteLines look={look} routes={routes} level={view.level} rect={view.rect} /> : null}
       {raised.length ? (
-        <TintedLandmarks look={look} muted={muted}>
+        <TintedLandmarks look={look} mapTone={mapTone}>
           <TileLevels look={baked} snowLine={snowLine} layer="front" tiles={raised} />
         </TintedLandmarks>
       ) : null}

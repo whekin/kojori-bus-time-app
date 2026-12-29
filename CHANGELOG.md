@@ -14,8 +14,8 @@
 - The phone apps count how often they ask TTC and how often TTC refuses, to learn what makes it refuse. Once a day they send the counts of finished days, as wide ranges, with the platform and app version and without any id, location, stop or trip. It is part of the anonymous count in Settings → About → Privacy: switched off, nothing is counted or sent.
 
 ### Improved
-- Where 380 and 316 go the same way, from Tbilisi to the turn in Kojori, the line on the map is striped in both colours. Before, the 380's line covered the 316's there, and a 316 seemed to drive on the 380's line.
-- Zoomed out over the city, the map is a little calmer: houses and streets are slightly greyer and paler, so the lines, stops and buses stand out. Landmarks, lit buses and the winter look stay. At the usual zoom it is barely changed, and zoomed in to the streets it is as before.
+- Where 380 and 316 share a road, the map alternates their colours. The stripes follow the width of the road from the city into the hills. Short stretches and streets shared by three or more routes show the route colours too.
+- As you zoom out, houses and streets gradually fade so routes, stops and buses stand out. On the web, landmarks keep their colours even while you look for a stop before choosing a route.
 - How long until the next bus is easier to see. In the line of the lowered sheet it comes first, before the clock. On the card a bus that TTC sees is counted down in larger figures with its clock quieter beside them; for a bus that is only planned the clock stays large and the minutes beside it are larger and bolder.
 - City buses say "late" or "early" only when they are within 15 minutes of TTC's timetable. Many lines run far off it all day, so beyond that you see just the live time. 380 and 316 are as before.
 - One city bus no longer takes two rows. TTC often counts a bus as another trip than the one it comes for, so "326 at 19:24" from the timetable, or "not confirmed", stood beside the live 326 at 19:28. Now only the live one is there. A bus you follow always stays, and the Timetable still has every minute.
@@ -28,6 +28,7 @@
 - The website shows the app as it is now: the three screens, day and evening, in each language, one screen in all six themes, and the hills with the Azeula fortress. Its departure board looks like the app's next-bus card.
 
 ### Fixed
+- Georgian letters have more room below the line in the next bus card and the bar at the bottom of the map on Android.
 - The 380 comes when the app says so again. Since 18 December it no longer drives the loop through Baratashvili and Mazniashvili streets in Kojori, but TTC still counts the loop in, so at Kojori Center and every stop after it the live time was some eight minutes too long until the bus had passed the turn, and then it jumped. Now the loop is taken out from the start, also in the notification of a bus you follow, and the usual times after it come from the days since the change.
 - At the stops of that loop the app no longer promises a 380. Buses, the start screen, the Timetable and the widget say "The 380 does not come to this stop at present"; Buses and the Timetable also name the nearest stop where it does come. The first launch, "near you" and the lists of stops do not send anybody there either. TTC's timetable itself is shown as TTC has it.
 - If the 380 drives the loop again, the app notices it from where the buses are and goes back to TTC's times and stops by itself.

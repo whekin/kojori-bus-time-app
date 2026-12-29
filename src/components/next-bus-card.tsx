@@ -269,7 +269,7 @@ const getStyles = createThemedStyles((C: AppColors) => StyleSheet.create({
   beside: { flexShrink: 1, maxWidth: 164, marginLeft: 'auto', alignItems: 'flex-end' },
   proof: { flexShrink: 1, color: C.text, fontSize: 20, lineHeight: 26, fontWeight: '700', textAlign: 'right', fontVariant: ['tabular-nums'] },
   proofQuiet: { color: C.textDim, fontSize: 18, lineHeight: 24, fontWeight: '600' },
-  proofLead: { fontSize: 26, lineHeight: 32, fontWeight: '800' },
+  proofLead: { fontSize: 26, lineHeight: 34, fontWeight: '800' },
   proofLong: { fontSize: 16, lineHeight: 21 },
   proofRow: { flexDirection: 'row', alignItems: 'center', gap: 8 },
   offRow: { flexDirection: 'row', alignItems: 'center', gap: 2 },

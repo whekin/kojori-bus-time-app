@@ -350,6 +350,6 @@ const getStyles = createThemedStyles((C: AppColors) => StyleSheet.create({
     boxShadow: `0px -3px 14px ${C.mode === 'dark' ? 'rgba(0, 0, 0, 0.45)' : 'rgba(30, 20, 10, 0.16)'}`,
   },
   grip: { width: 40, height: 5, borderRadius: 3, backgroundColor: C.textFaint },
-  briefLead: { flexShrink: 0, color: C.text, fontSize: 18, lineHeight: 22, fontWeight: '800', fontVariant: ['tabular-nums'] },
+  briefLead: { flexShrink: 0, color: C.text, fontSize: 18, lineHeight: 24, fontWeight: '800', fontVariant: ['tabular-nums'] },
   briefText: { color: C.textDim, fontSize: 14, lineHeight: 20, fontWeight: '700' },
 }));

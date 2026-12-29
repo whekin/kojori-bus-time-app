@@ -61,6 +61,8 @@ export const MUTE = { grey: 0.28, haze: 0.1 };
 
 /** How much of `MUTE` the picture takes at this zoom, from 0 to 1. */
 export function mutedAt(scale: number) {
-  if (!(scale > 0)) return 0;
-  return Math.min(Math.max(Math.log(CLEAR_FROM / scale) / Math.log(CLEAR_FROM / MUTED_FROM), 0), 1);
+  'worklet';
+  if (!(scale > 0) || scale >= CLEAR_FROM) return 0;
+  if (scale <= MUTED_FROM) return 1;
+  return Math.log(CLEAR_FROM / scale) / Math.log(CLEAR_FROM / MUTED_FROM);
 }
