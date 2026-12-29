@@ -1,7 +1,7 @@
 // @ts-expect-error Bun provides the test module at runtime.
 import { describe, expect, it } from "bun:test";
-import { BAKED_SCHEDULES } from "@/assets/ttc-baked";
-import type { ArrivalTime, SchedulePeriod } from "@/services/ttc";
+import { december380 } from "./fixtures/december-380";
+import type { ArrivalTime } from "@/services/ttc";
 
 import { DETOURS, detourOf, servedInstead } from "./detours";
 import {
@@ -18,8 +18,8 @@ const line = (patternSuffix: string, id: string, label = id): Boarding => ({
   stop: { id, label },
 });
 const kojoriCenter = line("1:01", "1:3078", "Kojori Center");
-const toTbilisi = BAKED_SCHEDULES["380_toTbilisi"] as unknown as SchedulePeriod[];
-const toKojori = BAKED_SCHEDULES["380_toKojori"] as unknown as SchedulePeriod[];
+const toTbilisi = december380("toTbilisi");
+const toKojori = december380("toKojori");
 const at = (time: string, day = "2026-12-27") => Date.parse(`${day}T${time.length === 5 ? `${time}:00` : time}+04:00`);
 const live = (minutes: number, planned: number): ArrivalTime => ({
   shortName: "380", patternSuffix: "1:01", vehicleMode: "BUS", realtime: true, color: "", headsign: "",

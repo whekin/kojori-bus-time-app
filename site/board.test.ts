@@ -29,8 +29,10 @@ function inTheApp(direction: keyof typeof STOPS, now: number) {
 }
 
 test("with TTC silent the board names the same buses at the same times as the app, all day long", () => {
+  const days = BAKED_SCHEDULES["380_toTbilisi"].flatMap(period => period.serviceDates);
+  expect(days.length).toBeGreaterThan(0);
   for (const direction of ["toKojori", "toTbilisi"] as const)
-    for (const day of ["2026-12-26", "2026-12-27", "2026-12-28"])
+    for (const day of days)
       for (let now = at("00:03", day); now < at("23:59", day); now += 13 * MIN)
         expect([now, ...told(boardRows(TIMES[direction].lines, null, now)).slice(0, 6)]).toEqual([now, ...told(inTheApp(direction, now)).slice(0, 6)]);
 });

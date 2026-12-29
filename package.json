@@ -1,7 +1,7 @@
 {
   "name": "gzaap",
   "main": "expo-router/entry",
-  "version": "2026.12.26",
+  "version": "2026.12.29",
   "scripts": {
     "start": "NODE_ENV=development expo start",
     "dev": "NODE_ENV=development expo start",

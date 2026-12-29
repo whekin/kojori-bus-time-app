@@ -1,6 +1,7 @@
 // @ts-expect-error Bun provides the test module at runtime.
 import { describe, expect, it } from "bun:test";
-import { BAKED_SCHEDULES, BAKED_STOPS } from "@/assets/ttc-baked";
+import { december380 } from "./fixtures/december-380";
+import { BAKED_STOPS } from "@/assets/ttc-baked";
 import type { SchedulePeriod, StopInfo } from "@/services/ttc";
 import { followPlan, readFollowPlan, vehicleOf } from "./follow";
 import { mergeTransitArrivals, scheduledDepartures, transitTime, type Boarding } from "./model";
@@ -19,7 +20,7 @@ const kojori: Boarding = {
   pattern: { patternSuffix: "1:01", headsign: "Tbilisi" },
   stop: { id: "1:3078", label: "Kojori Center", lat: 41.663244, lon: 44.707207 },
 };
-const periods = BAKED_SCHEDULES["380_toTbilisi"] as unknown as SchedulePeriod[];
+const periods = december380("toTbilisi");
 
 function plan(boarding: Boarding, schedule: SchedulePeriod[], stops: StopInfo[], now: number) {
   const usual = bakedTypical(boarding);
@@ -56,7 +57,7 @@ describe("the plan for a followed bus", () => {
   it("lets the rider board where the line starts, though TTC's timetable leaves that stop out", () => {
     const stop = { id: "1:2994", label: "Elene Akhvlediani Street", lat: 41.697618, lon: 44.809107 };
     const back: Boarding = { ...kojori, pattern: { patternSuffix: "0:01", headsign: "Kojori" }, stop };
-    const schedule = BAKED_SCHEDULES["380_toKojori"] as unknown as SchedulePeriod[];
+    const schedule = december380("toKojori");
     const stops = line("380_toKojori");
     const p = plan(back, schedule, stops[0]!.id === stop.id ? stops : [stop, ...stops], at("12:30"));
     expect(p).toMatchObject({ atStart: true, basis: "timetable", lookupStopId: "1:3932", needsVehicle: true, early: null });

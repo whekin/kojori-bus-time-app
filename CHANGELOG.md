@@ -1,7 +1,6 @@
 # Changelog
 
-## [UNRELEASED]
-
+## v2026.12.29
 ### New
 - When a bus has already left your stop before its time, the app says so: "Bus 316 due 16:08 already passed" stands above the next bus on Buses and on the start screen, with when it passed ("Around 15:57–15:59, 10 min early"). It is there for someone who opens the app just after the bus has gone, too. A bus that left when it usually does, only before TTC's timetable, is told more quietly, and only on Buses ("6 min before the timetable"). The note goes away at the timetable's time, or five minutes later when the bus came earlier than the app had said. The phone works it out from where TTC shows the buses, on every route whose buses run far enough apart to tell them from each other; when in doubt it says nothing.
 - Follow a bus from the lock screen (Android). Tap the bell on the next bus, or tap a bus under "Later" or a minute in the Timetable and then its bell. A silent notification then counts down to it with the app closed: the minutes left, whether TTC sees the bus or the time is only the usual one, and our little bus driving along its road to your stop. While the bus still waits at its first stop, it stands there with its doors open. The phone rings gently once, when it is time to go, and the notification goes away by itself after the bus has gone. On Android 16 and newer it is a Live Update and also shows in the status bar.

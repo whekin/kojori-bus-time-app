@@ -1,7 +1,6 @@
 // @ts-expect-error Bun provides the test module at runtime.
 import { describe, expect, it } from "bun:test";
-import { BAKED_SCHEDULES } from "@/assets/ttc-baked";
-import type { SchedulePeriod } from "@/services/ttc";
+import { december380 } from "./fixtures/december-380";
 
 import type { Boarding, Favorite } from "./model";
 import { buildFavoritesWidget } from "./widget";
@@ -103,7 +102,7 @@ describe("a stop the buses leave out at present", () => {
     });
     const colors = { text: ["#000000"], fills: ["#000000"] };
     const widget = (stopId: string, at = now) => buildFavoritesWidget(
-      [trip(stopId)], new Map([["1:R97505/1:01", BAKED_SCHEDULES["380_toTbilisi"] as unknown as SchedulePeriod[]]]), "en", { dark: colors, light: colors }, {}, "device", at,
+      [trip(stopId)], new Map([["1:R97505/1:01", december380("toTbilisi")]]), "en", { dark: colors, light: colors }, {}, "device", at,
     ).directions.t!;
     expect(widget("1:4576")).toMatchObject({ status: "empty", items: [], periodGroups: [], message: "The 380 does not come to this stop at present" });
     // Kojori Center has its times, from when buses come since then: the 12:32 from 12:25.
