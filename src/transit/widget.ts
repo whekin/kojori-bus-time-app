@@ -17,6 +17,7 @@ import {
   tripStops,
   type Boarding,
   type Favorite,
+  widgetPeriods,
 } from "./model";
 import { servedInstead } from "./detours";
 import type { RideTrouble } from "./trip-exit";
@@ -47,7 +48,9 @@ function usualPeriods(boarding: Boarding, period: WidgetPeriod, now: number): Wi
   const days = WEEK.map((_, day) => day).filter((day) =>
     first <= last ? day >= first && day <= last : day >= first || day <= last);
   const datesOn = (day: number) => period.serviceDates.filter((date) => (new Date(`${date}T12:00:00Z`).getUTCDay() + 6) % 7 === day);
-  if (period.serviceDates.length && (days.some((day) => !datesOn(day).length) ||
+  // The dates of other days only: a day repeated from them, see widgetPeriods.
+  const borrowed = period.serviceDates.length > 0 && !days.some((day) => datesOn(day).length);
+  if (period.serviceDates.length && !borrowed && (days.some((day) => !datesOn(day).length) ||
     days.flatMap(datesOn).length !== period.serviceDates.length)) return [period];
   return days.map((day) => {
     const times = period.minutes.map((minutes) => {
@@ -56,7 +59,7 @@ function usualPeriods(boarding: Boarding, period: WidgetPeriod, now: number): Wi
       return { from, wait: minutes + Math.floor(usualEnd(slot) / 60_000) - from };
     });
     return {
-      fromDay: WEEK[day]!, toDay: WEEK[day]!, serviceDates: datesOn(day),
+      fromDay: WEEK[day]!, toDay: WEEK[day]!, serviceDates: borrowed ? period.serviceDates : datesOn(day),
       minutes: times.map(({ from }) => from),
       waits: times.map(({ wait }) => wait),
     };
@@ -84,7 +87,7 @@ export function buildFavoritesWidget(
       id: boardingKey(boarding),
       routeId: boarding.route.id,
       bus: boarding.route.shortName,
-      periods: (schedules.get(patternKey(boarding)) ?? []).flatMap((period) => usualPeriods(boarding, {
+      periods: widgetPeriods(schedules.get(patternKey(boarding)) ?? []).flatMap((period) => usualPeriods(boarding, {
         fromDay: period.fromDay,
         toDay: period.toDay,
         serviceDates: period.serviceDates,

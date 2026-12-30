@@ -26,6 +26,7 @@ import {
     SchedulePeriod,
     StopInfo,
 } from '@/services/ttc';
+import { keepLastNight } from '@/transit/model';
 
 type Direction = 'toKojori' | 'toTbilisi';
 export type TtcOfflineDataset = 'schedules' | 'routeStops' | 'polylines';
@@ -733,13 +734,15 @@ async function refreshSchedules(
     requests.push({
       label: routePatternToLabel(pair.routeId, pair.patternSuffix),
       run: async () => {
-        const data = await fetchSchedule(pair.routeId, pair.patternSuffix);
+        const listed = await fetchSchedule(pair.routeId, pair.patternSuffix);
+        const transitKey = transitScheduleKey(pair.routeId, pair.patternSuffix);
+        const data = Array.isArray(listed) ? keepLastNight(listed, client.getQueryData(transitKey)) : listed;
         await writeScheduleCache(pair.routeId, pair.patternSuffix, data);
         client.setQueryData(['schedule', pair.routeId, pair.patternSuffix], data);
         // Departures, Timetable and the widget read the transit query, which
         // only ever holds a list.
         if (Array.isArray(data)) {
-          client.setQueryData(transitScheduleKey(pair.routeId, pair.patternSuffix), data);
+          client.setQueryData(transitKey, data);
         }
         anySucceeded = true;
       },

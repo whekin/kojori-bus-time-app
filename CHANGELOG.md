@@ -2,14 +2,17 @@
 
 ## [UNRELEASED]
 ### New
-- "Buses nearby" above your trips shows what leaves around you right now, without adding a trip: direction, walk to the stop, minutes, and whether they are live or from the timetable. Tap a bus for its next departures and the line with its buses on the map. Nothing is saved unless you tap "Save trip". It works without your location too, by search or map.
-- See everything that leaves from a stop. Where more lines call than your trip has, the stop's card on Buses has a switch: "My trip" and "All at this stop". It lists every bus from this very stop, not from the one across the street, with where it goes, its minutes, and whether they are live or from the timetable. Tap a bus for its next departures and its line on the map; nothing is saved unless you tap "Save trip". Buses always opens with your trip, and goes back to it when you pick another stop or tab.
-- Say where you get off, and "My trip" shows every bus that takes you there. Tap "Where to?" under your stop on Buses and find the stop by name or number, or tap "On the map" beside the search: it has only the stops you can ride to from yours without a change. Tap one to see its name, number and lines, and "Get off here" to choose it; other platforms of the same name are one tap away. You can also tap a stop on the map of Buses and then "Get off here". The app then works out by itself which lines go from the stop in front of you to that very stop, also ones your trip did not have: from Shindisi to Freedom Square that is 316, 324, 374, 380 and 382. The same goes for any other stop you look at, the Timetable, the start screen and the widget. Where none goes there, it says so instead of showing a bus that goes elsewhere; "All at this stop" still has everything. Where you board, the trip's name, its lines and its way back stay as they were, and one tap takes the stop away again. The stop you choose is not sent to anybody. Your own trips without one work as before.
-- The Tbilisi–Kojori trip now shows direct buses to the last stop shared by 380 and 316 in each direction. That's Baratashvili Bridge in Tbilisi and Zakaria Bakradze Street in Kojori. From Shindisi Center to Tbilisi you can take 316, 324, 374, 380 or 382. For the last stop before the bridge, the app suggests buses that go straight there. Choose a different stop under "Where to?" to see buses to that stop instead. Clear it to restore automatic suggestions.
-- Where web reminders are available, tap the bell on the next bus, under “Later” or in the timetable. Get one reminder, 10 minutes ahead by default. Pick 5, 10, 15, 20, 30, 45 or 60 minutes in Settings. Once you’ve set your first reminder, one tap sets or cancels the next one. Switching buses asks for confirmation. On iPhone, first add Gzaap to the Home Screen and open it from there.
+- Route 316 runs later on New Year’s Eve. The last extra bus leaves Baratashvili for Kojori at 02:30 on 1 January. The last one towards Tbilisi passes Kojori Center at 03:28.
+- Open **Buses nearby** above your trips to see what’s coming, which way it goes and how far you’ll walk. You can also search or use the map. Tap **Save trip** to keep a ride.
+- Tap **Where to?** and choose your exit by name, stop number or on the map. **My trip** shows direct buses to that stop. **All at this stop** shows the other routes from the same platform.
+- The Tbilisi–Kojori trip automatically finds buses to the last stop shared by 380 and 316. From Shindisi Center towards Tbilisi you’ll see 316, 324, 374, 380 and 382. Choose a specific exit to override this.
+- In the web app, tap the bell for one reminder before your bus arrives. The default is 10 minutes. Change it in Settings. On iPhone, first add Gzaap to the Home Screen and open it there.
 
 ### Improved
-- The village of Tsavkisi is found in Russian by "Тсавкиси" as well as "Цавкиси".
+- Search finds Tsavkisi in Russian with either “Тсавкиси” or “Цавкиси”.
+
+### Fixed
+- A timetable refresh after midnight keeps overnight departures. The special 31 December timetable won’t repeat on later Thursdays when the app is offline.
 
 ## v2026.12.29
 ### New

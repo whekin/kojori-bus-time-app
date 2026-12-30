@@ -759,6 +759,59 @@ export function departureWindow<T extends TransitDeparture>(rows: T[], nowMs: nu
   return { today, carryOver };
 }
 
+const weekdayOf = (date: string) => new Date(`${date}T12:00:00Z`).getUTCDay();
+
+function coversWeekday({ fromDay, toDay }: SchedulePeriod, weekday: number) {
+  const from = DAYS.indexOf(fromDay), to = DAYS.indexOf(toDay);
+  return from >= 0 && to >= 0 && (from <= to ? weekday >= from && weekday <= to : weekday >= from || weekday <= to);
+}
+
+/** Days with a timetable of their own. TTC calls that of New Year's Eve, with buses all night, simply "Thursday". */
+const ONE_OFF_DATES = ["2026-12-31"];
+
+/** A timetable for such a day alone, which says nothing about the same weekday of other weeks. */
+export function isOneOff({ fromDay, toDay, serviceDates }: SchedulePeriod) {
+  return fromDay === toDay && serviceDates.length > 0 && serviceDates.every((date) => ONE_OFF_DATES.includes(date));
+}
+
+/**
+ * The timetable to repeat on a weekday (Sunday is 0) after the calendar has run out. A weekday told only by a one-off
+ * day runs as the day before it, or else the day after.
+ */
+export function repeatedPeriod(periods: SchedulePeriod[], weekday: number) {
+  const on = (day: number) => periods.find((period) => !isOneOff(period) && coversWeekday(period, day % 7));
+  return on(weekday) ??
+    (periods.some((period) => coversWeekday(period, weekday)) ? on(weekday + 6) ?? on(weekday + 1) : undefined);
+}
+
+/**
+ * The same for the widgets, which know nothing of one-off days: after the calendar they repeat the first period that
+ * names the weekday. So a one-off day comes last, and before it what does repeat on its weekday. That one keeps the
+ * dates of the period it is taken from, found there first: a period without dates would mean there is no calendar.
+ */
+export function widgetPeriods(periods: SchedulePeriod[]): SchedulePeriod[] {
+  const oneOff = periods.filter(isOneOff);
+  const repeated = oneOff.flatMap(({ fromDay }) => {
+    const period = repeatedPeriod(periods, DAYS.indexOf(fromDay));
+    return period ? [{ ...period, fromDay, toDay: fromDay }] : [];
+  });
+  return [...periods.filter((period) => !isOneOff(period)), ...repeated, ...oneOff];
+}
+
+/**
+ * A new timetable with last night's buses still in it. From midnight on TTC lists no yesterday, while its 24:xx trips
+ * are still on the road; they are taken from the timetable known before, as a period for yesterday alone.
+ */
+export function keepLastNight(fresh: SchedulePeriod[], known: SchedulePeriod[] | undefined, now = Date.now()): SchedulePeriod[] {
+  const yesterday = shiftTransitDate(transitDate(now), -1);
+  // Without dates the week repeats by itself; with older ones a missing yesterday is a real gap.
+  if (!fresh.length || fresh.some(({ serviceDates }) => !serviceDates.length || serviceDates.some((date) => date <= yesterday))) return fresh;
+  const last = known?.find(({ serviceDates }) => serviceDates.includes(yesterday));
+  if (!last?.stops.some(({ arrivalTimes }) => arrivalTimes.split(",").some((time) => (timetableMinutes(time) ?? 0) >= 24 * 60))) return fresh;
+  const day = DAYS[weekdayOf(yesterday)]!;
+  return [...fresh, { ...last, fromDay: day, toDay: day, serviceDates: [yesterday] }];
+}
+
 export function periodForDate(periods: SchedulePeriod[], date: string) {
   const exact = periods.find((period) => period.serviceDates.includes(date));
   if (exact) return { period: exact, confirmed: true };
@@ -772,19 +825,7 @@ export function periodForDate(periods: SchedulePeriod[], date: string) {
     // is useful after expiry, but must not invent trips before service starts.
     return { period: undefined, confirmed: false };
   }
-  const weekday = new Date(`${date}T12:00:00Z`).getUTCDay();
-  const period = periods.find((p) => {
-    const from = DAYS.indexOf(p.fromDay),
-      to = DAYS.indexOf(p.toDay);
-    return (
-      from >= 0 &&
-      to >= 0 &&
-      (from <= to
-        ? weekday >= from && weekday <= to
-        : weekday >= from || weekday <= to)
-    );
-  });
-  return { period, confirmed: false };
+  return { period: repeatedPeriod(periods, weekdayOf(date)), confirmed: false };
 }
 
 /** Absolute epochs in the provider timezone, including previous-day 24:xx service. */

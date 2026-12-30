@@ -26,6 +26,7 @@ import { noteBuses } from "@/services/detour-memory";
 import { siteTimetable } from "@/services/site-timetable";
 import type { TtcQueryKind } from "@/services/ttc-query-log";
 import {
+  keepLastNight,
   patternKey,
   type Boarding,
   type RouteDetails,
@@ -171,6 +172,7 @@ export async function clearTransitData(client: QueryClient) {
 }
 
 export async function hydrateTransitCache(client: QueryClient) {
+  const bundled: { queryKey: readonly unknown[]; periods: SchedulePeriod[] }[] = [];
   // Prefer a new bundled timetable over an older download, and preserve the
   // true update date when a newer legacy cache is carried forward.
   for (const [number, route] of Object.entries(ROUTES)) {
@@ -186,20 +188,19 @@ export async function hydrateTransitCache(client: QueryClient) {
         const envelope = raw ? JSON.parse(raw) : null;
         if (
           typeof envelope?.cachedAt === "number" &&
-          envelope.cachedAt > updatedAt &&
           validCacheData("schedule", envelope.data)
         ) {
-          updatedAt = envelope.cachedAt;
-          data = envelope.data;
+          if (envelope.cachedAt > updatedAt) {
+            updatedAt = envelope.cachedAt;
+            data = envelope.data;
+          } else data = keepLastNight(data as SchedulePeriod[], envelope.data);
         }
       } catch {
         /* Bundled data remains available. */
       }
-      client.setQueryData(
-        ["transit", "schedule", `${route.id}/${suffix}`],
-        data,
-        { updatedAt },
-      );
+      const queryKey = ["transit", "schedule", `${route.id}/${suffix}`];
+      client.setQueryData(queryKey, data, { updatedAt });
+      bundled.push({ queryKey, periods: BAKED_SCHEDULES[seedKey] as unknown as SchedulePeriod[] });
     }
   }
   const keys = (await AsyncStorage.getAllKeys()).filter((key) =>
@@ -215,10 +216,19 @@ export async function hydrateTransitCache(client: QueryClient) {
         typeof entry.updatedAt === "number" &&
         validCacheData(entry.queryKey[1], entry.data)
       ) {
-        if (
-          (client.getQueryState(entry.queryKey)?.dataUpdatedAt ?? 0) <=
-          entry.updatedAt
-        ) {
+        const current = client.getQueryState(entry.queryKey);
+        const currentAt = current?.dataUpdatedAt ?? 0;
+        const newer = currentAt <= entry.updatedAt;
+        if (entry.queryKey[1] === "schedule") {
+          // Whichever is older may still have last night's buses.
+          const known = current?.data as SchedulePeriod[] | undefined;
+          const saved = entry.data as SchedulePeriod[];
+          client.setQueryData(
+            entry.queryKey,
+            newer ? keepLastNight(saved, known) : keepLastNight(known!, saved),
+            { updatedAt: Math.max(currentAt, entry.updatedAt) },
+          );
+        } else if (newer) {
           client.setQueryData(entry.queryKey, entry.data, {
             updatedAt: entry.updatedAt,
           });
@@ -227,6 +237,11 @@ export async function hydrateTransitCache(client: QueryClient) {
     } catch {
       /* A corrupt entry must not block the rest of the offline data. */
     }
+  }
+  // No download has last night's buses: the timetable that came with the app may.
+  for (const { queryKey, periods } of bundled) {
+    const { data, dataUpdatedAt } = client.getQueryState<SchedulePeriod[]>(queryKey)!;
+    client.setQueryData(queryKey, keepLastNight(data!, periods), { updatedAt: dataUpdatedAt });
   }
 }
 
@@ -394,10 +409,11 @@ export function stopsQuery(
  */
 async function takeSiteTimetable(client: QueryClient, queryKey: readonly unknown[], key: string, generation: number) {
   const site = await siteTimetable();
-  const data = site?.schedules[key];
-  if (!site || !Array.isArray(data) || !data.length || !validCacheData("schedule", data) || generation !== cacheGeneration) return;
+  const listed = site?.schedules[key];
+  if (!site || !Array.isArray(listed) || !listed.length || !validCacheData("schedule", listed) || generation !== cacheGeneration) return;
   const updatedAt = Date.parse(site.bakedAt);
   if (updatedAt <= (client.getQueryState(queryKey)?.dataUpdatedAt ?? 0)) return;
+  const data = keepLastNight(listed as SchedulePeriod[], client.getQueryData(queryKey));
   client.setQueryData(queryKey, data, { updatedAt });
   await save(queryKey, data, generation, updatedAt);
 }
@@ -419,12 +435,13 @@ export function scheduleQuery(boarding: Boarding) {
     queryFn: async ({ signal, client }) => {
       const generation = cacheGeneration;
       try {
-        const data = await request<SchedulePeriod[]>(
+        const listed = await request<SchedulePeriod[]>(
           `/v3/routes/${encodeURIComponent(boarding.route.id)}/schedule?patternSuffix=${encodeURIComponent(boarding.pattern.patternSuffix)}&locale=en`,
           "schedule",
           signal,
         );
-        if (!Array.isArray(data)) throw new Error("TTC timetable unavailable");
+        if (!Array.isArray(listed)) throw new Error("TTC timetable unavailable");
+        const data = keepLastNight(listed, client.getQueryData(queryKey));
         await save(queryKey, data, generation);
         return data;
       } catch (error) {

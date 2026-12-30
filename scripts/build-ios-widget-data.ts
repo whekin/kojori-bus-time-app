@@ -1,6 +1,8 @@
 import { BAKED_AT, BAKED_SCHEDULES } from '../assets/ttc-baked';
 import { CURATED_STOP_IDS } from '../src/constants/curated-stops';
 import { localizedStopName } from '../src/i18n/stop-names';
+import type { SchedulePeriod } from '../src/services/ttc';
+import { widgetPeriods } from '../src/transit/model';
 
 // A widget owns its offline data and configuration. No App Group is needed,
 // so SideStore's bundle/group-ID rewriting cannot disconnect it from its data.
@@ -10,7 +12,7 @@ export function buildWidgetData() {
     const lookupId = stopId === '1:2994' ? '1:3932' : stopId;
     const routes = Object.fromEntries(['380', '316'].map(bus => {
       const key = `${bus}_${direction}` as keyof typeof BAKED_SCHEDULES;
-      return [bus, BAKED_SCHEDULES[key].map(period => ({
+      return [bus, widgetPeriods(BAKED_SCHEDULES[key] as unknown as SchedulePeriod[]).map(period => ({
         fromDay: period.fromDay,
         toDay: period.toDay,
         serviceDates: [...period.serviceDates],

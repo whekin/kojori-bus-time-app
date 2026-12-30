@@ -1,7 +1,8 @@
 // @ts-nocheck
-import { afterEach, beforeEach, describe, expect, it, mock } from 'bun:test';
+import { afterEach, beforeEach, describe, expect, it, mock, setSystemTime } from 'bun:test';
 import { QueryClient } from '@tanstack/react-query';
 import { BAKED_AT } from '@/assets/ttc-baked';
+import { NEW_YEAR_316, newYear316 } from '@/transit/fixtures/new-year-316';
 import type { TtcOfflineSnapshot } from './ttc-offline';
 
 const storage = new Map<string, string>();
@@ -204,6 +205,79 @@ describe('ttc offline sync progress', () => {
       const answer = () => Response.json({ version: 1, bakedAt: later, schedules: { '380_toKojori': day } });
       expect((await ask(answer, line, 3)).asked()).toBe(1);
       expect((await ask(answer, { ...line, route: { ...line.route, id: '1:R216088' } })).asked()).toBe(0);
+    });
+  });
+
+  describe('after midnight, when TTC no longer lists the day whose night buses are still running', () => {
+    const line = { route: { id: '1:R98445', shortName: '316', longName: '', mode: 'BUS' }, pattern: { patternSuffix: '0:01', headsign: 'Tbilisi' }, stop: { id: '1:3078', label: 'Kojori Center' } };
+    const key = ['transit', 'schedule', '1:R98445/0:01'];
+    const eve = newYear316('toTbilisi');
+    const at = (time: string) => Date.parse(`${time}:00+04:00`);
+    /** TTC's answer in the night to 1 January: the calendar begins anew. */
+    const listed = newYear316('toTbilisi', ['2027-01-04', '2027-01-05', '2027-01-06', '2027-01-07'])
+      .filter(({ fromDay }) => fromDay !== 'THURSDAY').map(period => period.fromDay === 'MONDAY' ? { ...period, toDay: 'THURSDAY' } : period);
+    const night = async (client: QueryClient) => {
+      const { scheduledDepartures, transitTime } = await import('@/transit/model');
+      return scheduledDepartures(line, client.getQueryData(key), at('2027-01-01T00:00'), at('2027-01-01T04:00')).map(({ epochMs }) => transitTime(epochMs));
+    };
+    const seed = (client: QueryClient) => client.setQueryData(key, eve, { updatedAt: at('2026-12-31T12:00') });
+    afterEach(() => setSystemTime());
+
+    async function refreshed(how: 'query' | 'settings') {
+      const transit = await import('@/transit/data');
+      const client = makeQueryClient();
+      seed(client);
+      globalThis.fetch = mock(async () => Response.json(listed)) as unknown as typeof fetch;
+      if (how === 'query') await client.fetchQuery({ ...transit.scheduleQuery(line), staleTime: 0 });
+      else await offline.refreshTtcOfflineDataset(client, 'schedules', { force: true });
+      return { client, transit };
+    }
+
+    it('keeps them through a refresh and a restart, and drops them a day later', async () => {
+      for (const how of ['query', 'settings'] as const) {
+        storage.clear();
+        setSystemTime(at('2027-01-01T00:12'));
+        const { client, transit } = await refreshed(how);
+        expect(await night(client)).toEqual(NEW_YEAR_316.nightAtKojoriCenter);
+        const restored = makeQueryClient();
+        await transit.hydrateTransitCache(restored);
+        expect(await night(restored)).toEqual(NEW_YEAR_316.nightAtKojoriCenter);
+        // Asked again in the same night, and only then next day.
+        setSystemTime(at('2027-01-01T03:00'));
+        await client.fetchQuery({ ...transit.scheduleQuery(line), staleTime: 0 });
+        expect(await night(client)).toEqual(NEW_YEAR_316.nightAtKojoriCenter);
+        setSystemTime(at('2027-01-02T09:00'));
+        await client.fetchQuery({ ...transit.scheduleQuery(line), staleTime: 0 });
+        expect(client.getQueryData(key)).toEqual(listed);
+      }
+    });
+
+    it('takes them from an older download when a newer timetable came with the app or from our site', async () => {
+      const { keepLastNight } = await import('@/transit/model');
+      const now = at('2027-01-01T00:12');
+      const kept = keepLastNight(listed, eve, now);
+      expect(kept).toHaveLength(listed.length + 1);
+      expect(kept.at(-1)).toMatchObject({ fromDay: 'THURSDAY', toDay: 'THURSDAY', serviceDates: ['2026-12-31'] });
+      // Nothing to add: yesterday is there, nobody knew it, or the timetable has no dates.
+      expect(keepLastNight(kept, eve, now)).toBe(kept);
+      expect(keepLastNight(listed, undefined, now)).toBe(listed);
+      expect(keepLastNight([], eve, now)).toEqual([]);
+      const undated = listed.map(period => ({ ...period, serviceDates: [] }));
+      expect(keepLastNight(undated, eve, now)).toBe(undated);
+      // A day left out of a calendar that begins before it is a real gap.
+      const gap = [{ ...listed[0], serviceDates: ['2026-12-30', '2027-01-01'] }];
+      expect(keepLastNight(gap, eve, now)).toBe(gap);
+
+      // An older download beside a newer timetable at hand.
+      const transit = await import('@/transit/data');
+      setSystemTime(now);
+      const newer = Date.parse(BAKED_AT) + 2 * 86_400_000 * 365;
+      writeEnvelope('@ttc_schedule_1:R98445_0_01', newer, listed);
+      storage.set(`@ttc_transit_v1:${JSON.stringify(key)}`, JSON.stringify({ queryKey: key, data: kept, updatedAt: newer - 1000 }));
+      const client = makeQueryClient();
+      await transit.hydrateTransitCache(client);
+      expect(client.getQueryState(key)?.dataUpdatedAt).toBe(newer);
+      expect(await night(client)).toEqual(NEW_YEAR_316.nightAtKojoriCenter);
     });
   });
 
