@@ -239,7 +239,8 @@ async function looks(lang: Language) {
   const strips = await Promise.all(THEME_IDS.map(async (theme, i) => {
     const { page, context } = await openApp({ lang, theme, mode: i % 2 ? 'dark' : 'light', width, height, scale });
     await openTrip(page);
-    await page.addStyleTag({ content: '[data-testid="ttc-status"]{display:none!important}' });
+    // The code for a phone would lead to this script's own server.
+    await page.addStyleTag({ content: '[data-testid="ttc-status"],[data-testid="take-along"]{display:none!important}' });
     await run(page, 250);
     const strip = width / THEME_IDS.length;
     const input = await page.screenshot({ clip: { x: i * strip, y: 0, width: strip, height } });
