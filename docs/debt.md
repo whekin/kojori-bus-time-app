@@ -25,3 +25,5 @@
 - **Spoken card label.** In `src/components/start-screen.tsx`, listen to a trip card with an exit. Check for repeated punctuation after the departure time.
 - **Location after a transfer.** In `src/app/_layout.tsx`, test a trip link with one saved pair, location already allowed and launch set to Ask. Check that a delayed location hint cannot switch the imported trip to its reverse.
 - **Keyboard focus on the exit map.** In `src/components/exit-map.tsx`, tab through the Android map with no stop selected. Some steps have no visible focus indicator. Verify that focus stays visible and that Enter cannot select a hidden list row.
+- **Incomplete offline summaries.** In `src/components/start-screen.tsx` and `src/transit/widget.ts`, check Shindisi Center towards Tbilisi after an offline restart with only 380 and 316 cached. The main board warns that three timetables are missing, but the start card and widget do not.
+- **Map colours at shared stops.** In `src/transit/model.ts`, compare 374 and 382 while moving between stops 1:3645 and 1:4175. Both can appear purple at the first stop, and 374 changes to blue at the second.
