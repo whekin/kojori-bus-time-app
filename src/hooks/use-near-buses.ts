@@ -16,7 +16,7 @@ const STOPS_AWAY = 6;
 const REFRESH_MS = 10_000;
 
 /** The buses that are about to come to the stops around the rider, to be seen on the map. */
-export function useNearBuses(rows: BoardRow[], timeOf: (row: BoardRow) => RowTime | null | undefined, toldAt: number, active: boolean) {
+export function useNearBuses(rows: BoardRow[], timeOf: (row: BoardRow) => RowTime | null | undefined, toldAt: number, active: boolean, rests = false) {
   const { ttcLocale } = useI18n();
   // Chosen anew only when TTC has told something: the lines must not come and go with every tick of the clock.
   const [chosen, setChosen] = useState<{ toldAt: number; rows: BoardRow[] }>({ toldAt: 0, rows: [] });
@@ -34,8 +34,8 @@ export function useNearBuses(rows: BoardRow[], timeOf: (row: BoardRow) => RowTim
   const trip = useMemo((): Favorite | undefined => near.length ? {
     id: 'near', title: '', boardings: near.map(({ ways, stop }) => boardingOf(ways[0]!, stop, ttcLocale)),
   } : undefined, [near, ttcLocale]);
-  const routes = useTripRoutes(trip, active);
-  const { vehicles } = useTripVehicles(trip, routes, active, { refreshMs: REFRESH_MS });
+  const routes = useTripRoutes(trip, active, { rests });
+  const { vehicles } = useTripVehicles(trip, routes, active, { refreshMs: REFRESH_MS, rests });
   const line = useMemo((): CityLine | null => trip ? { trip, routes } : null, [routes, trip]);
   const buses = near.flatMap(({ key, stop, ways }): CityVehicle[] => {
     const order = ways[0]!.stops.map(({ id }) => id);

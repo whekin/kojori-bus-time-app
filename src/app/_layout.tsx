@@ -33,6 +33,7 @@ import { useTripStart } from '@/hooks/use-far-end';
 import { afterHistorySteps, useHistoryStep } from '@/hooks/use-history-step';
 import { useLocation } from '@/hooks/use-location';
 import { SettingsProvider, useSettings } from '@/hooks/use-settings';
+import { requestNearby, type NearbyRequest } from '@/services/ask-place';
 import { loadDetours } from '@/services/detour-memory';
 import { placeForHint, type RiderPlace } from '@/services/rider-place';
 import { cardKey, readTurn, TURNED_BY_HAND_MS } from '@/transit/card-turns';
@@ -77,7 +78,7 @@ function AppReady() {
   const [dismissedStart, setDismissedStart] = useState(false);
   /** Opened over Buses to pick another trip, or gone back to from there; `null` while it is not asked for. */
   const [askedStart, setAskedStart] = useState<'over' | 'back' | null>(null);
-  const [editor, setEditor] = useState<{ key: number; options: TripEditorOptions } | null>(null);
+  const [editor, setEditor] = useState<{ key: number; options: TripEditorOptions; nearby?: NearbyRequest } | null>(null);
   /** Where a first trip was taken that the rider has thought better of. */
   const [resume, setResume] = useState<FinderPlace>();
   const noTrips = state.favorites.length === 0;
@@ -232,6 +233,10 @@ function AppReady() {
     handleStartDone();
   }
 
+  // Android's Tab and Enter would still find what lies under the buses nearby. Fabric gives only this frame no size and
+  // leaves what it holds as it was, scrolled where it was.
+  const away = Platform.OS === 'android' && editor?.nearby ? styles.away : undefined;
+
   return (
     <TripUiContext.Provider value={tripUi}>
       <WidgetSync />
@@ -239,7 +244,7 @@ function AppReady() {
       <UsageReporter />
       {!waitingForSmart ? (
         <AppReveal>
-          <UnderCover covered={showStart || editor !== null}>
+          <UnderCover covered={showStart || editor !== null} style={away}>
             <AppTabs
               backEnabled={!showStart && !editor}
               covered={showStart}
@@ -262,7 +267,15 @@ function AppReady() {
               }}
               onClose={askedStart === 'over' ? handleStartDone : undefined}
             />
-          ) : <UnderCover covered={editor !== null}><StartScreen onDone={handleStartDone} /></UnderCover>}
+          ) : (
+            <UnderCover covered={editor !== null} style={away}>
+              <StartScreen
+                active={!editor}
+                onDone={handleStartDone}
+                onNearby={() => setEditor({ key: Date.now(), options: {}, nearby: requestNearby() })}
+              />
+            </UnderCover>
+          )}
         </View>
       ) : null}
       {editor ? (
@@ -270,7 +283,7 @@ function AppReady() {
           {editor.options.id ? (
             <TripEditor ref={editorRef} key={editor.key} id={editor.options.id} onClose={() => setEditor(null)} />
           ) : (
-            <FinderHost key={editor.key} start="search" wayBackOf={editor.options.reverseOf} onTaken={handleTaken} onClose={() => setEditor(null)} />
+            <FinderHost key={editor.key} start={editor.nearby ? { nearby: editor.nearby } : 'search'} wayBackOf={editor.options.reverseOf} onTaken={handleTaken} onClose={() => setEditor(null)} />
           )}
         </View>
       ) : null}
@@ -287,6 +300,10 @@ const styles = StyleSheet.create({
   },
   appSurface: {
     flex: 1,
+  },
+  away: {
+    flex: 1,
+    display: 'none',
   },
   startOverlay: {
     ...StyleSheet.absoluteFill,

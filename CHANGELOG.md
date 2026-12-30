@@ -2,7 +2,11 @@
 
 ## [UNRELEASED]
 ### New
+- "Buses nearby" above your trips shows what leaves around you right now, without adding a trip: direction, walk to the stop, minutes, and whether they are live or from the timetable. Tap a bus for its next departures and the line with its buses on the map. Nothing is saved unless you tap "Save trip". It works without your location too, by search or map.
 - Where web reminders are available, tap the bell on the next bus, under “Later” or in the timetable. Get one reminder, 10 minutes ahead by default. Pick 5, 10, 15, 20, 30, 45 or 60 minutes in Settings. Once you’ve set your first reminder, one tap sets or cancels the next one. Switching buses asks for confirmation. On iPhone, first add Gzaap to the Home Screen and open it from there.
+
+### Improved
+- The village of Tsavkisi is found in Russian by "Тсавкиси" as well as "Цавкиси".
 
 ## v2026.12.29
 ### New

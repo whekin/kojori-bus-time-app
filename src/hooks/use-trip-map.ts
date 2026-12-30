@@ -7,7 +7,7 @@ import { useI18n } from '@/hooks/use-i18n';
 import { useSettings } from '@/hooks/use-settings';
 import { getDemoVehiclePositions } from '@/hooks/use-vehicle-positions';
 import { ROUTES, type PolylinePoint, type StopInfo, type VehiclePosition } from '@/services/ttc';
-import { geometryQuery, positionsQuery, stopsQuery } from '@/transit/data';
+import { geometryQuery, positionsQuery, RESTS_AFTER_REFUSAL, stopsQuery } from '@/transit/data';
 import { patternKey, tripPatterns, type Favorite } from '@/transit/model';
 import { buildVehicleFix, buildVehicleTrack, type VehicleFix, type VehicleTrack } from '@/transit/vehicle-motion';
 
@@ -28,6 +28,7 @@ function combineLines(results: { data: PolylinePoint[] | undefined; fetchStatus:
 
 function combineVehicles(results: {
   data: VehiclePosition[] | undefined;
+  dataUpdatedAt: number;
   isError: boolean;
   isFetching: boolean;
   fetchStatus: string;
@@ -36,6 +37,7 @@ function combineVehicles(results: {
   return {
     /** Whether TTC has said which buses are out there. Nothing came, or it is too old, when the last request failed or waits for a network. */
     known: results.map(({ data, isError, fetchStatus }) => data !== undefined && !isError && fetchStatus !== 'paused'),
+    updated: results.map(({ dataUpdatedAt }) => dataUpdatedAt),
     vehicles: results.map(result => (result.isError ? NO_VEHICLES : (result.data ?? NO_VEHICLES))),
     isFetching: results.some(result => result.isFetching),
     // Without a network a request waits with no answer in sight: that is settled too.
@@ -43,16 +45,19 @@ function combineVehicles(results: {
   };
 }
 
+/** `rests` for "Buses nearby": coming back does not repeat what TTC has just refused. */
+type Rests = { rests?: boolean };
+
 /** One entry per route pattern of the trip: the lines, stops and vehicles a map draws. */
-export function useTripRoutes(trip: Favorite | undefined, isActive: boolean): TripRoute[] {
+export function useTripRoutes(trip: Favorite | undefined, isActive: boolean, { rests = false }: Rests = {}): TripRoute[] {
   const { ttcLocale } = useI18n();
   const patterns = useMemo(() => (trip ? tripPatterns(trip) : []), [trip]);
   const stopsData = useQueries({
-    queries: patterns.map(boarding => ({ ...stopsQuery(boarding, ttcLocale), enabled: isActive })),
+    queries: patterns.map(boarding => ({ ...stopsQuery(boarding, ttcLocale), enabled: isActive, ...(rests ? RESTS_AFTER_REFUSAL : null) })),
     combine: combineData<StopInfo[]>,
   });
   const geometryData = useQueries({
-    queries: patterns.map(boarding => ({ ...geometryQuery(boarding), enabled: isActive })),
+    queries: patterns.map(boarding => ({ ...geometryQuery(boarding), enabled: isActive, ...(rests ? RESTS_AFTER_REFUSAL : null) })),
     combine: combineLines,
   });
   return useMemo(() => patterns.map((boarding, index) => ({
@@ -84,12 +89,12 @@ export function useTripVehicles(
   trip: Favorite | undefined,
   routes: TripRoute[],
   isActive: boolean,
-  { refreshMs, demoNow }: { refreshMs?: number; demoNow?: number } = {},
+  { refreshMs, demoNow, rests = false }: { refreshMs?: number; demoNow?: number } & Rests = {},
 ) {
   const { settings } = useSettings();
   const queryClient = useQueryClient();
-  const { vehicles: live, known, isFetching, settled } = useQueries({
-    queries: routes.map(({ boarding }) => positionsQuery(boarding, isActive, refreshMs)),
+  const { vehicles: live, known, updated, isFetching, settled } = useQueries({
+    queries: routes.map(({ boarding }) => ({ ...positionsQuery(boarding, isActive, refreshMs), ...(rests ? RESTS_AFTER_REFUSAL : null) })),
     combine: combineVehicles,
   });
   const tracks = useMemo(
@@ -122,6 +127,8 @@ export function useTripVehicles(
     vehicles,
     /** In the order of `routes`. */
     known,
+    /** When TTC last said so, in the same order. */
+    updated,
     isFetching,
     settled,
     refresh() {

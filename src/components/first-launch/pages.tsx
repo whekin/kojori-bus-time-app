@@ -32,7 +32,7 @@ import { RouteTag, transitModeIcon } from '@/transit/ui';
 import { createThemedStyles } from '@/utils/themed-styles';
 
 import { useStopLabel, useWayLabel } from './lists';
-import { Chip, FieldButton, LineTag, LinkButton, MissingNote, Row, RowMinutes, Rows, SearchInput, SectionTitle, useMinutes, useWalk, type IconName } from './pieces';
+import { Chip, FieldButton, LineTag, LinkButton, MissingNote, Row, RowMinutes, Rows, SearchInput, SectionTitle, Tappable, useMinutes, useRowSource, useScrolls, useWalk, type IconName } from './pieces';
 
 /** As wide as a phone, also on a tablet. */
 const COLUMN = 560;
@@ -57,16 +57,18 @@ function Page({ onBack, title, note, land = false, children }: {
   const styles = getStyles(colors);
   const insets = useSafeAreaInsets();
   const copy = useTransitCopy();
+  const scrolls = useScrolls();
   return (
     <KeyboardAvoidingView behavior={Platform.OS === 'ios' ? 'padding' : undefined} style={styles.page}>
       {land ? <Landscape /> : null}
       <ScrollView
+        scrollEnabled={scrolls}
         keyboardShouldPersistTaps="handled"
         showsVerticalScrollIndicator={false}
         contentContainerStyle={[styles.column, { paddingTop: insets.top + 8, paddingBottom: insets.bottom + 32 }]}>
-        <Pressable accessibilityRole="button" accessibilityLabel={copy('back')} onPress={onBack} hitSlop={8} testID="finder-back" style={({ pressed }) => [styles.back, pressed && styles.pressed]}>
+        <Tappable accessibilityRole="button" accessibilityLabel={copy('back')} onPress={onBack} hitSlop={8} testID="finder-back" style={({ pressed }) => [styles.back, pressed && styles.pressed]}>
           <MaterialCommunityIcons name="arrow-left" size={23} color={colors.text} />
-        </Pressable>
+        </Tappable>
         {title ? <Heading accessibilityRole="header" style={[styles.title, LONG_WORD.test(title) && styles.longTitle]} maxFontSizeMultiplier={1.25}>{title}</Heading> : null}
         {note ? <Text style={styles.note}>{note}</Text> : null}
         {children}
@@ -216,7 +218,7 @@ const HUBS = ['1:815', '1:metro_1_11', '1:metro_1_8', '1:2994', '1:metro_1_12', 
 const STOP_ICON: Record<string, IconName> = { SUBWAY: 'train', GONDOLA: 'gondola' };
 
 /** One field for a number, a stop or a place. */
-export function SearchPage({ index, query, onQuery, refused, message, near, onBack, onLine, onStop, onDestination, onMap }: {
+export function SearchPage({ index, query, onQuery, refused, message, near, showMap, onBack, onLine, onStop, onDestination, onMap }: {
   index: NetworkIndex | null;
   query: string;
   onQuery: (text: string) => void;
@@ -225,6 +227,8 @@ export function SearchPage({ index, query, onQuery, refused, message, near, onBa
   message?: string;
   /** Lines around the rider, when the place is known. */
   near: BoardRow[];
+  /** The map also beside the lines around the rider, for whom the list of them was not enough. */
+  showMap?: boolean;
   onBack: () => void;
   onLine: (route: TransitRoute) => void;
   onStop: (stop: NetworkStop) => void;
@@ -248,6 +252,7 @@ export function SearchPage({ index, query, onQuery, refused, message, near, onBa
         <>
           <SectionTitle>{t('startNearYou')}</SectionTitle>
           <View style={styles.chips}>
+            {showMap ? map : null}
             {lines.map(({ route }) => (
               <Chip key={route.id} icon={isPlainBus(route) ? undefined : transitModeIcon(route)} label={route.shortName} onPress={() => onLine(route)} testID={`near-line-${route.shortName}`} />
             ))}
@@ -344,7 +349,7 @@ export function WayPage({ route, ways, rowOf, times, connection, onBack, onPick 
   route: TransitRoute;
   ways: Way[];
   rowOf: (way: Way) => BoardRow | null;
-  times: Pick<ReturnType<typeof useNearTimes>, 'timeOf'>;
+  times: Pick<ReturnType<typeof useNearTimes>, 'timeOf' | 'unknown' | 'browsing' | 'now'>;
   connection: Connection;
   onBack: () => void;
   onPick: (way: Way, near: BoardRow | null) => void;
@@ -358,6 +363,7 @@ export function WayPage({ route, ways, rowOf, times, connection, onBack, onPick 
   const stopLabel = useStopLabel();
   const walkOf = useWalk();
   const minutes = useMinutes();
+  const sourceOf = useRowSource(times);
   return (
     <Page onBack={onBack} title={copy('tripWhichWay')}>
       <View style={styles.line}>
@@ -368,14 +374,15 @@ export function WayPage({ route, ways, rowOf, times, connection, onBack, onPick 
       {ways.map(way => {
         const near = rowOf(way);
         const time = near ? times.timeOf(near) : null;
+        const source = near && sourceOf(near);
         const walk = near && walkOf(near.meters);
         const name = wayLabel(way);
         const from = localizedStopName(networkStopInfo(way.stops[0]!, ttcLocale));
         return (
-          <Pressable
+          <Tappable
             key={way.key}
             accessibilityRole="button"
-            accessibilityLabel={[`${capitalize(t('directionTo'))} ${name}`, near ? `${stopLabel(near.stop)}, ${say('nearest')}, ${walk!.spoken}` : t('directionFrom', { origin: from }), time ? minutes(time) : null].filter(Boolean).join('. ')}
+            accessibilityLabel={[`${capitalize(t('directionTo'))} ${name}`, near ? `${stopLabel(near.stop)}, ${say('nearest')}, ${walk!.spoken}` : t('directionFrom', { origin: from }), time ? minutes(time) : null, source].filter(Boolean).join('. ')}
             onPress={() => onPick(way, near)}
             testID={`way-${way.key}`}
             style={({ pressed }) => [styles.card, pressed && { backgroundColor: colors.surfaceHigh }]}>
@@ -391,11 +398,12 @@ export function WayPage({ route, ways, rowOf, times, connection, onBack, onPick 
                   <Text style={styles.cardNote}>
                     {`${say('nearest')} · `}<MaterialCommunityIcons name="walk" size={14} color={colors.textDim} />{`\u200A${walk!.text}`}
                   </Text>
+                  {source ? <Text style={styles.cardNote}>{source}</Text> : null}
                 </View>
               ) : <Text style={[styles.cardNote, styles.fill]}>{t('directionFrom', { origin: from })}</Text>}
               {time ? <RowMinutes time={time} /> : null}
             </View>
-          </Pressable>
+          </Tappable>
         );
       })}
     </Page>

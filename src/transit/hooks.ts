@@ -14,17 +14,22 @@ import { arrivalSource, backendRows, fetchBackendDepartures } from "./backend";
 import { useI18n } from "@/hooks/use-i18n";
 import { useDetours } from "@/hooks/use-detours";
 import { servedInstead } from "./detours";
+import { plannedByList } from "./near-board";
 import { useOneRowPerBus } from "./use-one-row-per-bus";
 import {
   arrivalsQuery,
+  bakedKey,
   geometryQuery,
+  glancePlanQuery,
   positionsQuery,
+  RESTS_AFTER_REFUSAL,
   scheduleQuery,
   stopsQuery,
 } from "./data";
 import {
   activeBoardings,
   approachingVehicles,
+  busesPlaced,
   arrivalsByRoad,
   startsAtBoarding,
   departedFromStart,
@@ -97,7 +102,11 @@ export function useFavoriteDepartures(
    * Off where nobody is told where the buses are (`approaches`, `starts`): they
    * are then asked for only when that could close a departure.
    */
-  { places = true }: { places?: boolean } = {},
+  { places = true, glance = false }: {
+    places?: boolean;
+    /** For a line that is only looked at: its timetable is the one the list has asked for, it is not kept on the phone, and coming back does not repeat what TTC has just refused. */
+    glance?: boolean;
+  } = {},
 ) {
   const { ttcLocale } = useI18n();
   useDetours();
@@ -106,21 +115,24 @@ export function useFavoriteDepartures(
     (b, i, all) =>
       all.findIndex((other) => patternKey(b) === patternKey(other)) === i,
   );
+  const resting = glance ? RESTS_AFTER_REFUSAL : null;
   const schedules = useQueries({
-    queries: patterns.map((b) => ({ ...scheduleQuery(b), enabled: active })),
+    queries: patterns.map((b) => glance && !bakedKey(b)
+      ? glancePlanQuery(b, active)
+      : { ...scheduleQuery(b), enabled: active, ...resting }),
   });
   const arrivalBoardings = boardings.filter(
     (b, i, all) =>
       all.findIndex((other) => lookupStopId(b) === lookupStopId(other)) === i,
   );
   const arrivals = useQueries({
-    queries: arrivalBoardings.map((b) => arrivalsQuery(b, ttcLocale, active && arrivalSource === "ttc")),
+    queries: arrivalBoardings.map((b) => ({ ...arrivalsQuery(b, ttcLocale, active && arrivalSource === "ttc"), ...resting })),
   });
   // The picture above the card asks for the same positions more often; both read one cache.
   const wantsPositions = patterns.map((b, i) =>
     places || requiresVehicleEvidence(b) || passageMatters(b, schedules[i]?.data ?? [], now, bakedTypical(b)));
   const positions = useQueries({
-    queries: patterns.map((b, i) => positionsQuery(b, active && wantsPositions[i]!, 30_000)),
+    queries: patterns.map((b, i) => ({ ...positionsQuery(b, active && wantsPositions[i]!, 30_000), ...resting })),
   });
   // Only what is there already: the map asks for them, and 380 and 316 bring theirs along.
   const lineStops = useQueries({
@@ -264,7 +276,8 @@ export function useFavoriteDepartures(
     const rows = arrivalSource === 'gzaap'
       ? backendRows(backend[index]?.data, backend[index]?.isError ?? false, open, now)
       : mergeTransitArrivals(boarding, candidates, liveTimes, now, arrival?.dataUpdatedAt ?? 0, vehicleCount, usualAt(typicalModels.get(boardingKey(boarding))), approaching);
-    return withRecentSlots(rows, openRecent, now);
+    const listed = glance && !scheduleFor(boarding).length && arrival?.data ? plannedByList(boarding, arrival.data, arrival.dataUpdatedAt, now) : [];
+    return withRecentSlots([...rows, ...listed], openRecent, now);
   }));
   const matched = withOurTimes(
     // A live row stays even on a gone slot's key: a bus is still coming.
@@ -288,6 +301,8 @@ export function useFavoriteDepartures(
     const query = positionsFor(boarding);
     const stops = lineStops[patterns.findIndex((b) => patternKey(b) === patternKey(boarding))]?.data ?? [];
     if (!query?.data || query.isError || now - query.dataUpdatedAt > 90_000) return [];
+    // A look at any line of the city is not told that its bus stands when that bus may be one nobody can place.
+    if (glance && !bakedKey(boarding) && !busesPlaced(boarding, scheduleFor(boarding), query.data, now)) return [];
     const leavesAt = notLeftYet(boarding, scheduleFor(boarding), stops, query.data, query.dataUpdatedAt, cardNow);
     if (leavesAt == null) return [];
     const { lat, lon } = boarding.stop, [place] = stops;

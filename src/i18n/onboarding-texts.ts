@@ -5,6 +5,13 @@ import type { ResolvedLanguage } from './languages';
  * because they come and go together. What the rest of the app says as well is in translations.ts.
  */
 export const onboardingTexts = {
+  // A look at one line, without a trip
+  nearbyBuses: ['Buses nearby', 'Автобусы рядом', 'ავტობუსები ახლოს'],
+  nextRides: ['Next departures', 'Ближайшие рейсы', 'უახლოესი რეისები'],
+  saveRide: ['Save trip', 'Сохранить поездку', 'მგზავრობის შენახვა'],
+  unknownTime: ['Time unavailable', 'Время неизвестно', 'დრო უცნობია'],
+  mayStillCome: ['That doesn’t mean there are no buses. We’ll keep asking TTC.', 'Это не значит, что автобусов нет. Мы продолжаем спрашивать TTC.', 'ეს არ ნიშნავს, რომ ავტობუსები არ დადის. TTC-ს ისევ ვკითხავთ.'],
+  previousEstimate: ['Earlier TTC estimate', 'Прежний прогноз TTC', 'TTC-ის წინა პროგნოზი'],
   // First screen
   firstTitle: ['Let’s find your bus', 'Найдём ваш автобус', 'ვიპოვოთ თქვენი ავტობუსი'],
   firstNote: ['Or metro, minibus, cable car. You’ll see when it comes and where it is now.', 'Или метро, маршрутку, канатку. Видно, когда придёт и где он сейчас.', 'ან მეტრო, მიკროავტობუსი, საბაგირო. ნახავთ, როდის მოვა და სად არის ახლა.'],

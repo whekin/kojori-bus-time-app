@@ -77,3 +77,14 @@ export async function placeForHint(waitMs: number, tell: (place: RiderPlace) => 
     }),
   ]);
 }
+
+/** The browser's own question: `findPlace` would put it several times. */
+export function browserPlace() {
+  return new Promise<RiderPlace | null>((resolve, reject) => {
+    navigator.geolocation.getCurrentPosition(
+      position => resolve(toPlace(position)),
+      reject,
+      { enableHighAccuracy: true, maximumAge: FRESH.maxAge, timeout: FIND_WAIT_MS },
+    );
+  });
+}

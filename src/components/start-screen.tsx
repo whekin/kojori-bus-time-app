@@ -1,5 +1,5 @@
 import MaterialCommunityIcons from '@expo/vector-icons/MaterialCommunityIcons';
-import React, { useEffect, useLayoutEffect, useRef, useState } from 'react';
+import React, { useEffect, useEffectEvent, useLayoutEffect, useRef, useState } from 'react';
 import {
   ActivityIndicator,
   Animated,
@@ -20,6 +20,7 @@ import { alpha, TripFonts, type AppColors } from '@/constants/theme';
 import { useAppColors } from '@/hooks/use-app-colors';
 import { useFarEnd, useTripStart } from '@/hooks/use-far-end';
 import { useI18n } from '@/hooks/use-i18n';
+import { useOnboardingText } from '@/hooks/use-onboarding-text';
 import { useNotServed } from '@/hooks/use-not-served';
 import { capitalize } from '@/i18n/capitalize';
 import { useReducedMotion } from '@/hooks/use-reduced-motion';
@@ -60,12 +61,15 @@ type PlaceHint = { place: RiderPlace; at: number };
 /**
  * Where the rider is as the screen opens, or the app comes back to it. Null without a permission: it never asks.
  * `hold` keeps everything where it is from now on, as the rider's finger has come down.
+ * Under something else (`active` off) the screen does not ask, and being uncovered is no reason to ask again.
  */
-function usePlaceHint() {
+function usePlaceHint(active: boolean) {
   const [hint, setHint] = useState<PlaceHint | null>(null);
   const asked = useRef(0);
+  const covered = useEffectEvent(() => !active);
   useEffect(() => {
     function ask() {
+      if (covered()) return;
       asked.current += 1;
       const mine = asked.current;
       let told = false;
@@ -259,9 +263,10 @@ function CardSchedule({
 }
 
 function TripCard({
-  trips, now, hint, nearest, solo, list, editing, onPick,
+  trips, active, now, hint, nearest, solo, list, editing, onPick,
 }: {
   trips: Favorite[];
+  active: boolean;
   solo: boolean;
   list: boolean;
   editing: boolean;
@@ -308,7 +313,7 @@ function TripCard({
   const other = trips.find(item => item.id !== trip.id);
   const near = nearest && hint != null && boardsNear(trip, hint.place, hint.at);
   const inScene = !list && tripInScene(trip);
-  const data = useFavoriteDepartures(trip, true, now, { places: false });
+  const data = useFavoriteDepartures(trip, active, now, { places: false });
   const departures = data.rows.slice(0, 2)
     .map(dep => toServiceDeparture(dep, now));
   const words = useNotServed();
@@ -508,7 +513,8 @@ function TripCard({
   );
 }
 
-export function StartScreen({ onDone }: { onDone: () => void }) {
+export function StartScreen({ active, onDone, onNearby }: { active: boolean; onDone: () => void; onNearby: () => void }) {
+  const say = useOnboardingText();
   const colors = useAppColors();
   const styles = useStyles();
   const insets = useSafeAreaInsets();
@@ -521,7 +527,7 @@ export function StartScreen({ onDone }: { onDone: () => void }) {
   const { groups, list } = startGroups(state.favorites);
   const [editing, setEditing] = useState(false);
   if (editing && !list) setEditing(false);
-  const { hint, hold } = usePlaceHint();
+  const { hint, hold } = usePlaceHint(active);
   const near = hint && nearCard(groups, hint.place, hint.at);
 
   useEffect(() => {
@@ -593,12 +599,21 @@ export function StartScreen({ onDone }: { onDone: () => void }) {
           </View>
         </View>
 
+        <Pressable
+          testID="start-nearby"
+          accessibilityRole="button"
+          onPress={onNearby}
+          style={({ pressed }) => [styles.nearby, pressed && { opacity: 0.7 }]}>
+          <MaterialCommunityIcons name="bus-marker" size={23} color={colors.bg} />
+          <Text style={styles.nearbyText}>{say('nearbyBuses')}</Text>
+          <MaterialCommunityIcons name="chevron-right" size={21} color={colors.bg} />
+        </Pressable>
         <View style={list ? styles.list : styles.cards}>
           {(near ? [near, ...groups.filter(trips => trips !== near)] : groups).map((trips, index) => (
             <React.Fragment key={trips[0].id}>
               {list && index > 0 ? <View style={styles.divider} /> : null}
               <TripCard
-                trips={trips} list={list} editing={editing} solo={groups.length === 1}
+                trips={trips} active={active} list={list} editing={editing} solo={groups.length === 1}
                 now={now} hint={hint} nearest={trips === near || groups.length === 1} onPick={handlePick}
               />
             </React.Fragment>
@@ -654,6 +669,11 @@ function createStyles(C: AppColors) {
     editLabel: { color: C.primary, fontSize: 15, fontWeight: '700' },
     localTime: { color: C.textDim, fontSize: 13, fontWeight: '700', fontVariant: ['tabular-nums'] },
     title: { flexShrink: 1, color: C.text, fontFamily: TripFonts.heading, fontSize: 29, lineHeight: 38, letterSpacing: -0.6 },
+    nearby: {
+      flexDirection: 'row', alignItems: 'center', gap: 10, minHeight: 48,
+      paddingHorizontal: 16, paddingVertical: 9, borderRadius: 18, backgroundColor: C.primary,
+    },
+    nearbyText: { flex: 1, color: C.bg, fontWeight: '700', fontSize: 16, lineHeight: 22 },
     cards: { gap: 14 },
     list: { backgroundColor: C.surface, borderColor: C.border, borderWidth: 1, borderRadius: 20, overflow: 'hidden', paddingHorizontal: 11 },
     row: { paddingVertical: 12, gap: 6 },

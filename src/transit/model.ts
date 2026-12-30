@@ -263,6 +263,24 @@ export function tripStartEpochMs(
 }
 
 /**
+ * Whether the timetable tells of every bus how far along its line it is. When it does not, one of them may be the
+ * very bus that seems not to have left.
+ */
+export function busesPlaced(
+  line: Pick<Boarding, "route" | "pattern">,
+  periods: SchedulePeriod[],
+  positions: Pick<VehiclePosition, "vehicleId" | "nextStopId">[],
+  now: number,
+): boolean {
+  const stops = periodForDate(periods, transitDate(now)).period?.stops ?? [];
+  return positions.every(({ vehicleId, nextStopId }) => {
+    if (!vehicleId || !nextStopId) return true;
+    const next = stops.findIndex(({ id }) => id === nextStopId);
+    return next >= 0 && (next < 2 || roadDrive(line, stops, 0, stopBehind(patternKey(line), stops, next, now), now) != null);
+  });
+}
+
+/**
  * When the bus should have left that still stands at the first stop of a line, or null when none is late. Told as the
  * notification of a followed bus tells it, by where the bus stands: `waiting` and `answered` in modules/bus-follow.
  */

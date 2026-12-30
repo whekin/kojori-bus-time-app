@@ -18,9 +18,9 @@ import { boardOrder, isLeftOut, type BoardRow, type DirectRow, type linesTo } fr
 import { networkStopInfo, type NetworkStop, type Way } from '@/transit/network';
 import { createThemedStyles } from '@/utils/themed-styles';
 
-import { LinkButton, MissingNote, Row, RowMinutes, Rows, SearchInput, SectionTitle, useMinutes, useWalk, WayTags } from './pieces';
+import { LinkButton, MissingNote, Row, RowMinutes, Rows, SearchInput, SectionTitle, useMinutes, useRowSource, useWalk, WayTags } from './pieces';
 
-type Times = Pick<ReturnType<typeof useNearTimes>, 'timeOf' | 'toldAt'>;
+type Times = Pick<ReturnType<typeof useNearTimes>, 'timeOf' | 'toldAt' | 'unknown' | 'browsing' | 'now'>;
 
 /** Where a way goes, as the app calls it everywhere. */
 export function useWayLabel() {
@@ -58,6 +58,7 @@ function LeavingRow({ row, times, first, here, off, onPress }: {
   const walk = useWalk()(row.meters);
   const minutes = useMinutes();
   const time = times.timeOf(row);
+  const source = useRowSource(times)(row);
   const away = !here || row.meters > 5;
   const notes = [away ? walk.text : null, stop === here ? null : stop].filter(Boolean).join(' · ');
   const getOff = off ? say('getOff', { s: stopLabel(off) }) : null;
@@ -65,12 +66,13 @@ function LeavingRow({ row, times, first, here, off, onPress }: {
     <Row
       first={first}
       left={<WayTags ways={row.ways} />}
-      title={`→\u00A0${label}`}
-      note={[notes, getOff].filter(Boolean).join('\n') || undefined}
+      // An ordinary space: a long Georgian word goes below the arrow instead of breaking in the middle.
+      title={`→ ${label}`}
+      note={[notes, getOff, source].filter(Boolean).join('\n') || undefined}
       noteIcon={away && walk.onFoot ? 'walk' : undefined}
       right={time ? <RowMinutes time={time} /> : undefined}
       label={[
-        row.ways.map(({ route }) => route.shortName).join(', '), `→ ${label}`, time ? minutes(time) : null,
+        row.ways.map(({ route }) => route.shortName).join(', '), `→ ${label}`, time ? minutes(time) : null, source,
         away ? walk.spoken : null, stop, getOff,
       ].filter(Boolean).join('. ')}
       onPress={onPress}
@@ -82,7 +84,8 @@ function LeavingRow({ row, times, first, here, off, onPress }: {
 /** More rows than this are easier to find by number. */
 const MANY_ROWS = 6;
 
-export function NearHead({ connection, count, query, onQuery, onFocus }: {
+export function NearHead({ title, connection, count, query, onQuery, onFocus }: {
+  title: string;
   connection: Connection;
   count: number;
   query: string;
@@ -94,7 +97,7 @@ export function NearHead({ connection, count, query, onQuery, onFocus }: {
   return (
     <View style={styles.head}>
       {/* A stop that all its lines leave out has nothing to tap. */}
-      {count ? <Heading accessibilityRole="header" style={styles.headTitle}>{say('tapYours')}</Heading> : null}
+      {count ? <Heading accessibilityRole="header" style={styles.headTitle}>{title}</Heading> : null}
       <MissingNote connection={connection} />
       {count > MANY_ROWS ? <SearchInput quiet digits value={query} onChange={onQuery} hint={say('findNumber')} onFocus={onFocus} testID="near-filter" /> : null}
     </View>

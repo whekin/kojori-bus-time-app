@@ -1,10 +1,10 @@
-import { useQuery } from '@tanstack/react-query';
+import { useQueries } from '@tanstack/react-query';
 import { useMemo } from 'react';
 
 import { useI18n } from '@/hooks/use-i18n';
 import type { CityLine } from '@/scene/city-scene';
 import type { PolylinePoint } from '@/services/ttc';
-import { geometryQuery } from '@/transit/data';
+import { geometryQuery, RESTS_AFTER_REFUSAL } from '@/transit/data';
 import { kojoriPatternDirection } from '@/transit/kojori';
 import type { Boarding } from '@/transit/model';
 import { boardingOf, networkStopInfo, type NetworkStop, type Way } from '@/transit/network';
@@ -25,12 +25,18 @@ function between(points: PolylinePoint[], from: NetworkStop, to: NetworkStop) {
   return end > start ? points.slice(start, end + 1) : points;
 }
 
-/** A line as the map draws it before it is anybody's trip: with TTC's road, or from stop to stop when TTC gives none. */
-export function useWayLine(way: Way | null, ride: { from: NetworkStop; to: NetworkStop } | null, active: boolean): CityLine | null {
+/**
+ * A line as the map draws it before it is anybody's trip: with TTC's road, or from stop to stop when TTC gives none.
+ * At a `glance` it is there at once, from stop to stop until the road comes.
+ */
+export function useWayLine(way: Way | null, ride: { from: NetworkStop; to: NetworkStop } | null, active: boolean, glance = false): CityLine | null {
   const { ttcLocale } = useI18n();
   const boarding = way ? boardingOf(way, way.stops[0]!, ttcLocale) : NOTHING;
-  const { data, fetchStatus } = useQuery({ ...geometryQuery(boarding), enabled: active && way != null });
-  const loading = way != null && !data && fetchStatus === 'fetching';
+  // One of `useQueries` counts as mounted with each line; of `useQuery` only with the first, and the rest after a refusal is for those that mount.
+  const [{ data, fetchStatus }] = useQueries({
+    queries: [{ ...geometryQuery(boarding), enabled: active && way != null, ...(glance ? RESTS_AFTER_REFUSAL : null) }],
+  });
+  const loading = !glance && way != null && !data && fetchStatus === 'fetching';
   const [fromStop, toStop] = [ride?.from, ride?.to];
   return useMemo(() => {
     if (!way || loading) return null;

@@ -8,11 +8,13 @@ import { Heading } from '@/components/heading';
 import { MapSky } from '@/components/map-sky';
 import { RoundButton } from '@/components/round-button';
 import { ThemeMotif } from '@/components/theme-motif';
+import { UnderCover } from '@/components/under-cover';
 import { mapTint } from '@/constants/map-tints';
 import { alpha, type AppColors } from '@/constants/theme';
 import { useAppColors, useResolvedAppThemeMode } from '@/hooks/use-app-colors';
 import { useI18n } from '@/hooks/use-i18n';
 import { MEDIUM_COLUMN_WIDTH, PANEL_WIDTH, useLayoutClass, useScreenSize } from '@/hooks/use-layout';
+import { OnScreenContext, useOnScreen } from '@/hooks/use-on-screen';
 import { useOnboardingText } from '@/hooks/use-onboarding-text';
 import { useReducedMotion } from '@/hooks/use-reduced-motion';
 import { CityScene } from '@/scene/city-scene';
@@ -21,10 +23,12 @@ import { useWinterMap } from '@/scene/use-scene-look';
 import { useTransitCopy } from '@/transit/copy';
 import { createThemedStyles } from '@/utils/themed-styles';
 
+import { Tappable, useScrolls } from './pieces';
+
 const HEADER = 60;
 const HANDLE = 26;
 /** How much of the screen the list takes; a short one leaves more of the map. */
-const SHARE = { list: 0.64, short: 0.46 };
+const SHARE = { list: 0.64, short: 0.46, ride: 0.51 };
 const WHEEL_PAUSE_MS = 450;
 
 export type Scene = Omit<React.ComponentProps<typeof CityScene>, 'insets' | 'focus' | 'hiddenBottom' | 'width' | 'isActive' | 'themeMode' | 'colors'>;
@@ -33,11 +37,11 @@ export type Scene = Omit<React.ComponentProps<typeof CityScene>, 'insets' | 'foc
 export function MapStage({ scene, header, sheet, tall = 'list', raise, isActive, page }: {
   scene: Scene;
   /** Over the map. Null while a page of its own takes its place. */
-  header: { title: string; over?: string; onBack: () => void; onSearch?: () => void; onLocate: () => void; locating: boolean } | null;
+  header: { title: string; over?: string; onBack: () => void; onSearch?: () => void; onLocate?: () => void; locating?: boolean } | null;
   /** What the list holds. Its first part stays in place while the rest scrolls. */
   sheet: { head: React.ReactNode; body?: React.ReactNode } | null;
-  /** `line`: a sentence and no list. */
-  tall?: 'list' | 'short' | 'line';
+  /** `line`: a sentence and no list. `ride`: stands over the list it was opened from. */
+  tall?: 'list' | 'short' | 'line' | 'ride';
   /** Counts up to have the sheet take all the room there is. */
   raise?: number;
   isActive: boolean;
@@ -71,42 +75,73 @@ export function MapStage({ scene, header, sheet, tall = 'list', raise, isActive,
       {header || beside ? (
         <View style={[styles.overSheet, { bottom: usual }]} pointerEvents="box-none">
           <Credit />
-          {header ? <LocateButton onPress={header.onLocate} busy={header.locating} /> : null}
+          {header?.onLocate ? <LocateButton onPress={header.onLocate} busy={!!header.locating} /> : null}
         </View>
       ) : null}
       {header ? <StageHeader {...header} sky={sky} top={insets.top} /> : null}
     </View>
   );
+  const riding = !page && tall === 'ride';
   if (beside) {
+    const list = sheet ? (
+      <View style={[styles.fill, { paddingTop: insets.top + 16 }]}>
+        {sheet.head}
+        <BesideList>{sheet.body}</BesideList>
+      </View>
+    ) : null;
     return (
       <View style={styles.fill}>
         {map}
         <View style={styles.panel}>
-          {page ?? (sheet ? (
-            <View style={[styles.fill, { paddingTop: insets.top + 16 }]}>
-              {sheet.head}
-              <ScrollView showsVerticalScrollIndicator={false} keyboardShouldPersistTaps="handled" contentContainerStyle={styles.list}>{sheet.body}</ScrollView>
-            </View>
-          ) : null)}
+          <LeftList under={riding}>{page ?? list}</LeftList>
+          {riding ? <View style={StyleSheet.absoluteFill}>{list}</View> : null}
         </View>
       </View>
     );
   }
+  const list = page || !sheet ? null : tall === 'line' ? (
+    <View
+      style={[styles.line, { paddingBottom: insets.bottom + 18 }]}
+      onLayout={({ nativeEvent }) => setLineHeight(Math.round(nativeEvent.layout.height))}>
+      <Ground />
+      {sheet.head}
+    </View>
+  ) : <ListSheet key={tall} usual={usual} most={height - insets.top - HEADER - 4} raise={raise} side={Math.max((width - MEDIUM_COLUMN_WIDTH) / 2, 0)} {...sheet} />;
   return (
     <View style={styles.fill}>
       {map}
-      {page ? null : sheet ? (
-        tall === 'line' ? (
-          <View
-            style={[styles.line, { paddingBottom: insets.bottom + 18 }]}
-            onLayout={({ nativeEvent }) => setLineHeight(Math.round(nativeEvent.layout.height))}>
-            <Ground />
-            {sheet.head}
-          </View>
-        ) : <ListSheet key={tall} usual={usual} most={height - insets.top - HEADER - 4} raise={raise} side={Math.max((width - MEDIUM_COLUMN_WIDTH) / 2, 0)} {...sheet} />
-      ) : null}
+      <LeftList under={riding}>{list}</LeftList>
+      {riding ? list : null}
       {page ? <View style={styles.page}>{page}</View> : null}
     </View>
+  );
+}
+
+/**
+ * The list a ride is opened from. It stays there unseen, as it was when the rider left it: a list built anew would have to be
+ * scrolled back, and a sheet holds its list at the top until it is all the way up.
+ */
+function LeftList({ under, children }: { under: boolean; children: React.ReactNode }) {
+  // Turned to its other side, a phone may show a ride with no list before it.
+  const [left, setLeft] = useState(under ? null : children);
+  if (!under && left !== children) setLeft(children);
+  const onScreen = useOnScreen();
+  return (
+    <UnderCover covered={under} through style={[{ flex: 1 }, under && UNSEEN]}>
+      <OnScreenContext value={onScreen && !under}>{under ? left : children}</OnScreenContext>
+    </UnderCover>
+  );
+}
+// Not `display: none`: without a size the list would lose its place.
+const UNSEEN = Platform.OS === 'web' ? { visibility: 'hidden' } as object : { opacity: 0 };
+
+function BesideList({ children }: { children: React.ReactNode }) {
+  return (
+    <ScrollView
+      scrollEnabled={useScrolls()} showsVerticalScrollIndicator={false} keyboardShouldPersistTaps="handled"
+      contentContainerStyle={getStyles(useAppColors()).list}>
+      {children}
+    </ScrollView>
   );
 }
 
@@ -117,9 +152,9 @@ function Handle() {
   const { t } = useI18n();
   const { raised, press } = useContext(HandleContext);
   return (
-    <Pressable accessibilityRole="button" accessibilityLabel={t(raised ? 'sheetLower' : 'sheetRaise')} onPress={press} style={styles.handle}>
+    <Tappable accessibilityRole="button" accessibilityLabel={t(raised ? 'sheetLower' : 'sheetRaise')} onPress={press} style={styles.handle}>
       <View style={styles.grip} />
-    </Pressable>
+    </Tappable>
   );
 }
 function Back({ style, pointerEvents }: BottomSheetBackgroundProps) {
@@ -148,6 +183,7 @@ function ListSheet({ usual, most, raise = 0, side, head, body }: {
   const styles = getStyles(useAppColors());
   const insets = useSafeAreaInsets();
   const reduceMotion = useReducedMotion();
+  const scrolls = useScrolls();
   const sheet = useRef<BottomSheet>(null);
   const list = useRef<BottomSheetScrollViewMethods>(null);
   const area = useRef<React.ComponentRef<typeof View>>(null);
@@ -209,6 +245,7 @@ function ListSheet({ usual, most, raise = 0, side, head, body }: {
         <View style={{ height: most - HANDLE - headHeight }}>
           <BottomSheetScrollView
             ref={list}
+            scrollEnabled={scrolls}
             showsVerticalScrollIndicator={false}
             keyboardShouldPersistTaps="handled"
             contentContainerStyle={[styles.list, { paddingBottom: insets.bottom + 24 }]}>

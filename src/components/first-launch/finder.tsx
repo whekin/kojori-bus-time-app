@@ -1,7 +1,7 @@
 import MaterialCommunityIcons from '@expo/vector-icons/MaterialCommunityIcons';
 import * as Linking from 'expo-linking';
 import React, { useEffect, useEffectEvent, useMemo, useState } from 'react';
-import { BackHandler, StyleSheet, Text, View } from 'react-native';
+import { BackHandler, Keyboard, Platform, StyleSheet, Text, View } from 'react-native';
 
 import type { AppColors } from '@/constants/theme';
 import { useAppColors } from '@/hooks/use-app-colors';
@@ -15,7 +15,7 @@ import { useOnboardingText } from '@/hooks/use-onboarding-text';
 import { useWayLine } from '@/hooks/use-way-line';
 import { capitalize } from '@/i18n/capitalize';
 import { CENTER, everyStop, type CitySign, type CityView } from '@/scene/city-scene';
-import { askForPlace, whereAmI, type FoundPlace } from '@/services/ask-place';
+import { askForPlace, betterPlace, requestNearby, whereAmI, type FoundPlace, type NearbyRequest } from '@/services/ask-place';
 import { placeForHint } from '@/services/rider-place';
 import { otherWay } from '@/transit/companions';
 import { useTransitCopy } from '@/transit/copy';
@@ -24,6 +24,7 @@ import { readyKojoriTrips } from '@/transit/legacy';
 import { kojoriPatternDirection, type KojoriDirection } from '@/transit/kojori';
 import { distanceMeters, type Favorite, type TransitRoute } from '@/transit/model';
 import { AROUND_STOP_M, boardNearest, directTo, isLeftOut, leavingAround, leftOutAt, linesTo, type BoardRow } from '@/transit/near-board';
+import { rideAt, type NearbyRide } from '@/transit/nearby-ride';
 import { boardingOf, type Network, type NetworkStop, type Way } from '@/transit/network';
 import type { Destination } from '@/transit/network-search';
 import { useNetwork } from '@/transit/use-network';
@@ -31,6 +32,7 @@ import { createThemedStyles } from '@/utils/themed-styles';
 
 import { DirectHead, DirectList, FindingList, LinesList, NearHead, NearList, StopsHead, StopsList, useStopLabel } from './lists';
 import { MapStage, type Scene } from './map-stage';
+import { RideBoard, RideHead, useRideScene } from './ride';
 import { FarPage, FirstPage, SearchPage, WayPage } from './pages';
 
 /** What the rider is asked, one thing at a time. */
@@ -44,7 +46,11 @@ type Step =
   | { name: 'way'; route: TransitRoute }
   | { name: 'stop'; way: Way }
   | { name: 'there'; destination: Destination }
-  | { name: 'map' };
+  | { name: 'map' }
+  /** The phone is looking where the rider is, for what leaves near them. */
+  | { name: 'locating'; request: NearbyRequest }
+  /** One line at one stop, looked at without a trip. `filter` is what they had typed in the list before it. */
+  | { name: 'ride'; ride: NearbyRide; filter: string };
 /** Where the rider is among the questions, and where in the city: enough to come back to it. */
 export type FinderPlace = { steps: Step[]; found: FoundPlace | null };
 /**
@@ -57,8 +63,8 @@ type Shown = Step | { name: 'rough'; place: FoundPlace['place'] } | { name: 'far
 export type Found = Favorite[];
 
 type Props = {
-  /** Where to begin: the first launch, a search for one more trip, or the way back of a trip. */
-  start: 'first' | 'search' | { back: Favorite };
+  /** Where to begin: the first launch, a search for one more trip, the way back of a trip, or a look at what leaves nearby, which saves nothing unasked. */
+  start: 'first' | 'search' | { back: Favorite } | { nearby: NearbyRequest };
   /** Takes up where the rider was before they took a trip and thought better of it. */
   resume?: FinderPlace;
   isActive: boolean;
@@ -86,11 +92,12 @@ export function Finder(props: Props) {
   // The only step that cannot begin without the network inside the app.
   const { start } = props;
   const back = useMemo(() => {
-    if (typeof start === 'string' || !network) return null;
+    if (typeof start === 'string' || !('back' in start) || !network) return null;
     return otherWay(network.network, start.back);
   }, [network, start]);
-  if (typeof start !== 'string' && !back) return <View style={styles.fill} />;
-  const first: Step = back ? { name: 'stop', way: back } : start === 'first' ? { name: 'first' } : { name: 'search', query: '' };
+  if (typeof start !== 'string' && 'back' in start && !back) return <View style={styles.fill} />;
+  const first: Step = typeof start === 'object' && 'nearby' in start ? { name: 'locating', request: start.nearby }
+    : back ? { name: 'stop', way: back } : start === 'first' ? { name: 'first' } : { name: 'search', query: '' };
   return <Steps {...props} network={network} from={props.resume ?? { steps: [first], found: null }} />;
 }
 
@@ -112,7 +119,10 @@ function Steps({ start, from, network, isActive, onFound, onWayBack, onClose }: 
   const [raise, setRaise] = useState(0);
   /** Counts the times the map was asked to go to the rider again. */
   const [centered, setCentered] = useState(0);
-  const wayBack = typeof start === 'object';
+  /** Asked for from a list that stays there meanwhile. */
+  const [lookup, setLookup] = useState<NearbyRequest | null>(null);
+  const wayBack = typeof start === 'object' && 'back' in start;
+  const browsing = typeof start === 'object' && 'nearby' in start;
   const place = found && !found.rough ? found.place : null;
   const step = useMemo((): Shown => {
     const last = steps.at(-1)!;
@@ -121,12 +131,20 @@ function Steps({ start, from, network, isActive, onFound, onWayBack, onClose }: 
     return found.rough ? { name: 'rough', place: found.place } : last;
   }, [found, network, steps]);
 
+  function turn() {
+    // The rider has turned to something else, and an answer about the place is not wanted any more.
+    setLookup(null);
+    setRaise(0);
+  }
   function go(next: Step, { instead = false } = {}) {
     setFilter('');
-    setSteps(all => [...(instead ? all.slice(0, -1) : all), next]);
+    turn();
+    // A manual choice replaces a pending lookup. Back can never return to an abandoned spinner.
+    setSteps(all => [...(instead || all.at(-1)?.name === 'locating' ? all.slice(0, -1) : all), next]);
   }
   function goBack() {
-    setFilter('');
+    turn();
+    setFilter(step.name === 'ride' ? step.filter : '');
     if (steps.length > 1) setSteps(steps.slice(0, -1));
     else onClose?.();
   }
@@ -142,14 +160,49 @@ function Steps({ start, from, network, isActive, onFound, onWayBack, onClose }: 
   }, [isActive, leaves]);
   useHistoryStep(isActive && steps.length > 1, goBack);
 
+  const pending = step.name === 'locating' ? step.request : null;
+  const noPlace = `${t('locationUnavailable')}. ${say('typeIt')}`;
+  useEffect(() => {
+    if (!pending) return;
+    let left = false;
+    void pending.then(answer => {
+      if (left) return;
+      setFound(known => betterPlace(known, answer));
+      setCentered(count => count + 1);
+      setSteps(all => {
+        const last = all.at(-1);
+        if (last?.name !== 'locating' || last.request !== pending) return all;
+        return [...all.slice(0, -1), answer ? { name: 'near' } : { name: 'search', query: '', refused: true, message: noPlace }];
+      });
+    });
+    return () => { left = true; };
+  }, [noPlace, pending]);
+
+  const lookedUp = useEffectEvent((answer: FoundPlace | null) => {
+    setLookup(null);
+    if (answer) {
+      setFound(betterPlace(found, answer));
+      setCentered(count => count + 1);
+    } else if (!found) go({ name: 'search', query: '', refused: true, message: noPlace });
+  });
+  useEffect(() => {
+    if (!lookup) return;
+    let left = false;
+    void lookup.then(answer => {
+      if (!left) lookedUp(answer);
+    });
+    return () => { left = true; };
+  }, [lookup]);
+
   // Whoever has given their place before is not asked, only served: numbers near them, their nearest stop.
   useEffect(() => {
     let left = false;
+    if (browsing) return;
     void placeForHint(4_000, place => {
       if (!left) setFound(known => known ?? (place.accuracy <= 600 ? { place, rough: false } : null));
     });
     return () => { left = true; };
-  }, []);
+  }, [browsing]);
 
   const around = useMemo(() => {
     if (!network) return null;
@@ -166,8 +219,10 @@ function Steps({ start, from, network, isActive, onFound, onWayBack, onClose }: 
     ? network.network.waysOf(step.route.id).flatMap(way => boardNearest(network.network, way, place) ?? []) : [], [network, place, step]);
 
   const board = step.name === 'near' || step.name === 'board' ? around ?? NO_ROWS : direct?.rows ?? wayRows;
-  const times = useNearTimes(board, now, { active: isActive && board.length > 0, onFoot: step.name !== 'board', typed: filter.trim() });
-  const near = useNearBuses(step.name === 'near' || step.name === 'board' ? board : NO_ROWS, times.timeOf, times.toldAt, isActive);
+  const times = useNearTimes(board, now, { active: isActive && board.length > 0, onFoot: step.name !== 'board', typed: filter.trim(), browsing });
+  const nearBoard = step.name === 'near' || step.name === 'board';
+  const near = useNearBuses(nearBoard ? board : NO_ROWS, times.timeOf, times.toldAt, isActive && nearBoard, browsing);
+  const preview = useRideScene(step.name === 'ride' ? step.ride : null, isActive, now);
   const ride = direct?.rows[0] ?? null;
   const drawn = step.name === 'stop' ? step.way : ride?.ways[0] ?? direct?.lines?.[0]?.way ?? null;
   const line = useWayLine(drawn, ride && { from: ride.stop, to: ride.off }, isActive);
@@ -177,6 +232,16 @@ function Steps({ start, from, network, isActive, onFound, onWayBack, onClose }: 
       onWayBack?.(network!.network, stop);
       return;
     }
+    if (browsing) {
+      // The list stays under the ride, and so would the keyboard of its field.
+      Keyboard.dismiss();
+      go({ name: 'ride', ride: rideAt(network!.network, ways[0]!, stop, ttcLocale), filter });
+      return;
+    }
+    save(ways, stop);
+  }
+
+  function save(ways: Way[], stop: NetworkStop) {
     const kojori = kojoriPatternDirection({ route: ways[0]!.route, pattern: { patternSuffix: ways[0]!.patternSuffix, headsign: '' } });
     if (kojori) {
       takeKojori(kojori, stop.id);
@@ -190,7 +255,18 @@ function Steps({ start, from, network, isActive, onFound, onWayBack, onClose }: 
   }
 
   async function showNear() {
-    if (locating) return;
+    if (locating || lookup || pending) return;
+    // A line or a place that has been picked stays; the place only brings its stops nearer.
+    const begins = step.name !== 'stop' && step.name !== 'there' && step.name !== 'near';
+    if (browsing) {
+      // What is there already stays until there is something better.
+      if (begins && steps.at(-1)!.name !== 'near') {
+        go({ name: 'locating', request: requestNearby() });
+        return;
+      }
+      setLookup(requestNearby());
+      return;
+    }
     setLocating(true);
     const permission = await askForPlace();
     if (!permission.granted) {
@@ -198,8 +274,6 @@ function Steps({ start, from, network, isActive, onFound, onWayBack, onClose }: 
       go({ name: 'search', query: '', refused: true });
       return;
     }
-    // A line or a place that has been picked stays; the place only brings its stops nearer.
-    const begins = step.name !== 'stop' && step.name !== 'there' && step.name !== 'near';
     if (begins) {
       setFound(null);
       if (steps.at(-1)!.name !== 'near') go({ name: 'near' });
@@ -225,7 +299,8 @@ function Steps({ start, from, network, isActive, onFound, onWayBack, onClose }: 
   const metersTo = (stop: NetworkStop) => place ? distanceMeters(place.latitude, place.longitude, stop.lat, stop.lon) : Infinity;
   // TTC may take twenty seconds to say nothing at all. The rows are there before that, and so should the reason be.
   const [slow, setSlow] = useState(false);
-  if (slow && !times.waiting) setSlow(false);
+  // Under a ride the list asks nothing. Without an answer its note stays, or the list would move on the way back.
+  if (slow && !times.waiting && isActive && step.name !== 'ride') setSlow(false);
   useEffect(() => {
     if (!times.waiting) return;
     const timer = setTimeout(() => setSlow(true), SLOW_MS);
@@ -240,6 +315,8 @@ function Steps({ start, from, network, isActive, onFound, onWayBack, onClose }: 
     const base = { rider: riderAt, signs: NO_SIGNS };
     const me = place && { latitude: place.latitude, longitude: place.longitude };
     switch (step.name) {
+      case 'ride':
+        return { ...base, ...preview!, signs: [{ stop: step.ride.stop, kind: 'here', rank: 0 }] };
       case 'near':
         return {
           ...base, signs: signsOf(board), line: near.line, drawn: false, vehicles: near.buses, onTapStop: stop => go({ name: 'board', stop }),
@@ -289,7 +366,7 @@ function Steps({ start, from, network, isActive, onFound, onWayBack, onClose }: 
 
   const search = () => go({ name: 'search', query: '' });
   const header = (title: string, more: { over?: string; search?: boolean } = {}) => ({
-    title, over: more.over, onBack: goBack, onSearch: more.search ? search : undefined, onLocate: () => void showNear(), locating,
+    title, over: more.over, onBack: goBack, onSearch: more.search ? search : undefined, onLocate: () => void showNear(), locating: locating || !!lookup || !!pending,
   });
   const maps = ({ latitude, longitude }: Destination) =>
     void Linking.openURL(`https://www.google.com/maps/dir/?api=1&destination=${encodeURIComponent(`${latitude},${longitude}`)}&travelmode=transit`);
@@ -301,17 +378,30 @@ function Steps({ start, from, network, isActive, onFound, onWayBack, onClose }: 
           header: null, sheet: null,
           page: <FirstPage connection={connection} busy={locating} now={now} isActive={isActive} onNear={() => void showNear()} onSearch={search} onMap={() => go({ name: 'map' })} onKojori={direction => takeKojori(direction)} />,
         };
+      case 'ride': {
+        const { ride: selected } = step;
+        return {
+          header: { title: stopLabel(selected.stop), onBack: goBack },
+          tall: 'ride',
+          sheet: {
+            head: <RideHead ride={selected} meters={place && metersTo(selected.stop)} />,
+            body: <RideBoard trip={selected.trip} now={now} active={isActive} connection={connection} onSave={() => save(selected.ways, selected.stop)} />,
+          },
+        };
+      }
+      case 'locating':
       case 'near':
       case 'board': {
         const here = step.name === 'board' ? stopLabel(step.stop) : undefined;
-        if (!network || (step.name === 'near' && !place)) {
-          return { header: header(t('startNearYou')), sheet: { head: <Line text={say('finding')} strong />, body: <FindingList onType={search} /> } };
+        const nearby = browsing ? say('nearbyBuses') : t('startNearYou');
+        if (pending || !network || (step.name === 'near' && !place)) {
+          return { header: header(nearby, { search: browsing }), sheet: { head: <Line text={say('finding')} strong />, body: <FindingList onType={search} /> } };
         }
         return {
-          header: header(here ?? t('startNearYou'), { search: true }),
+          header: header(here ?? nearby, { search: true }),
           tall: board.length < FEW_ROWS ? 'short' : 'list',
           sheet: {
-            head: <NearHead connection={missing} count={board.length} query={filter} onQuery={setFilter} onFocus={() => setRaise(count => count + 1)} />,
+            head: <NearHead title={say(browsing ? 'nextRides' : 'tapYours')} connection={missing} count={board.length} query={filter} onQuery={setFilter} onFocus={() => setRaise(count => count + 1)} />,
             body: <NearList key={here ?? 'me'} without={step.name === 'board' ? leftOutAt(network.network, step.stop).map(way => boardingOf(way, step.stop, ttcLocale)) : []} rows={board} times={times} here={here} query={filter} onTake={(row: BoardRow) => take(row.ways, row.stop)} onSearch={query => go({ name: 'search', query })} />,
           },
         };
@@ -347,7 +437,7 @@ function Steps({ start, from, network, isActive, onFound, onWayBack, onClose }: 
           header: null, sheet: null,
           page: (
             <SearchPage
-              index={network} query={step.query} refused={step.refused ?? false} message={step.message} near={place ? around ?? NO_ROWS : NO_ROWS} onBack={goBack}
+              index={network} query={step.query} refused={step.refused ?? false} message={step.message} near={place ? around ?? NO_ROWS : NO_ROWS} showMap={browsing} onBack={goBack}
               onQuery={query => setSteps([...steps.slice(0, -1), { ...step, query }])}
               onLine={pickLine} onStop={stop => go({ name: 'board', stop })} onDestination={destination => go({ name: 'there', destination })} onMap={() => go({ name: 'map' })}
             />
@@ -374,7 +464,10 @@ function Steps({ start, from, network, isActive, onFound, onWayBack, onClose }: 
   const [mapWanted, setMapWanted] = useState(wide || stage.header != null);
   if (!mapWanted && (wide || stage.header)) setMapWanted(true);
   return (
-    <View style={[styles.fill, { backgroundColor: colors.bg }]}>
+    <View testID={step.name === 'ride' ? 'nearby-ride' : undefined} style={[styles.fill, { backgroundColor: colors.bg }]}>
+      {/* When the button that was pressed is gone, Android's keyboard goes to the first stop of the screen. This one does
+          nothing, or a second Enter would open the map's credit in a browser. */}
+      {browsing && Platform.OS === 'android' ? <View accessible importantForAccessibility="no" style={styles.landing} /> : null}
       {mapWanted ? <MapStage scene={scene} raise={raise} isActive={isActive && (wide || stage.page == null)} {...stage} /> : stage.page}
     </View>
   );
@@ -406,7 +499,7 @@ function signsOf(rows: BoardRow[], here?: NetworkStop): CitySign[] {
   ];
 }
 
-const styles = StyleSheet.create({ fill: { flex: 1 } });
+const styles = StyleSheet.create({ fill: { flex: 1 }, landing: { position: 'absolute', left: 0, right: 0, top: 0, height: 1 } });
 const getStyles = createThemedStyles((C: AppColors) => StyleSheet.create({
   line: { flexDirection: 'row', alignItems: 'center', gap: 12, paddingHorizontal: 20, paddingBottom: 9 },
   lineIcon: { width: 46, height: 46, borderRadius: 23, alignItems: 'center', justifyContent: 'center', backgroundColor: C.surfaceHigh },

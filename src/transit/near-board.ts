@@ -2,7 +2,8 @@ import type { ArrivalTime, SchedulePeriod } from '@/services/ttc';
 
 import { servedInstead, skippedBetween } from './detours';
 import { kojoriPatternDirection, type KojoriDirection } from './kojori';
-import { arrivalsByRoad, distanceMeters, isMinibus, lookupStopId, mergeTransitArrivals, scheduledDepartures, transitTime, type Boarding, type TransitDeparture } from './model';
+import { arrivalsByRoad, boardingKey, distanceMeters, isMinibus, lookupStopId, mergeTransitArrivals, scheduledDepartures, transitTime, type Boarding, type TransitDeparture } from './model';
+import type { rideSource } from './nearby-ride';
 import { networkStopInfo, type Network, type NetworkStop, type Way } from './network';
 
 export type Place = { latitude: number; longitude: number };
@@ -195,7 +196,14 @@ export function compareRoutes(a: Pick<Way, 'route' | 'key'>, b: Pick<Way, 'route
 }
 
 /** Minutes to the next one that can be reached. `live` when somebody sees it, otherwise it is only planned. */
-export type RowTime = { minutes: number; live: boolean; /** Instead of the minutes, when there are too many of them. */ clock?: string };
+export type RowTime = {
+  minutes: number;
+  live: boolean;
+  /** More precise than the live/planned distinction for 380 and 316. */
+  source?: ReturnType<typeof rideSource>;
+  /** Instead of the minutes, when there are too many of them. */
+  clock?: string;
+};
 /** Nobody counts down from more than this. */
 const COUNTED_MIN = 60;
 /** A bus this late may still be on its way; as long as on Buses. */
@@ -239,6 +247,20 @@ export function plannedAndSeen(boarding: Boarding, plan: SchedulePeriod[], told:
   return mergeTransitArrivals(boarding, planned, arrivalsByRoad(boarding, plan, arrivals, [], now, at), now, at);
 }
 
+/**
+ * What TTC's own list of a stop has by the timetable. For a line whose timetable did not come: the list of what leaves
+ * shows these times, and so does the look at one line.
+ */
+export function plannedByList(boarding: Boarding, arrivals: ArrivalTime[], at: number, now: number): TransitDeparture[] {
+  return arrivals.flatMap(arrival => {
+    if (arrival.realtime || arrival.shortName !== boarding.route.shortName || arrival.patternSuffix !== boarding.pattern.patternSuffix) return [];
+    if (arrival.vehicleMode && arrival.vehicleMode !== boarding.route.mode) return [];
+    const epochMs = Math.round((at + arrival.scheduledArrivalMinutes * 60_000) / 60_000) * 60_000;
+    if (!(epochMs > now) || now - at > 90_000) return [];
+    return [{ key: `${boardingKey(boarding)}/${epochMs}`, boarding, epochMs, scheduledEpochMs: epochMs, live: false, confirmed: true }];
+  });
+}
+
 /** The next bus of a row out of these, as above. */
 export function nextOf(row: BoardRow, departures: readonly Pick<TransitDeparture, 'epochMs' | 'live'>[], now: number, onFoot = true): RowTime | null {
   for (const { epochMs, live } of departures) {
@@ -257,4 +279,13 @@ export function boardOrder(rows: BoardRow[], timeOf: (row: BoardRow) => RowTime 
   return [...rows].sort((a, b) => rank(a) - rank(b)
     || (rank(a) === 1 ? Math.floor(timeOf(a)!.minutes) - Math.floor(timeOf(b)!.minutes) : 0)
     || compareRoutes(a.ways[0]!, b.ways[0]!));
+}
+
+type Asked = { isFetched: boolean; isLoading: boolean };
+/**
+ * Whether TTC has been asked when a row's bus comes and has answered or refused, so that no time means nobody knows.
+ * Asked again after a refusal, a question is `isLoading` once more: what was said stands until the new answer.
+ */
+export function hasAnswered(stop: Asked | undefined, plan: Asked | undefined) {
+  return !!stop?.isFetched && (!plan?.isLoading || plan.isFetched);
 }

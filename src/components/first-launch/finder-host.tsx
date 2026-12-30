@@ -2,6 +2,7 @@ import React, { useEffect, useEffectEvent, useState } from 'react';
 
 import { useI18n } from '@/hooks/use-i18n';
 import { fillFromNetwork, useTakeTrip, useTakeWayBack } from '@/hooks/use-take-trip';
+import type { NearbyRequest } from '@/services/ask-place';
 import { carriedTrip, forgetCarriedTrip, runsAsIcon } from '@/services/carried-trip';
 import { wayBackOf } from '@/transit/companions';
 import { useFavorites } from '@/transit/favorites';
@@ -13,7 +14,7 @@ import { Finder, newTripId, type FinderPlace } from './finder';
 
 /** The search for a trip, and what becomes of the one that is found. */
 export function FinderHost({ start, wayBackOf: tripId, resume, onTaken, onUndo, onClose }: {
-  start: 'first' | 'search';
+  start: 'first' | 'search' | { nearby: NearbyRequest };
   /** Asks only where this trip is boarded on the way back. */
   wayBackOf?: string;
   resume?: FinderPlace;

@@ -89,7 +89,8 @@ export function searchNetwork(
   { network, stopNames, lineNames }: NetworkIndex, routes: TransitRoute[], destinations: Destination[],
   typed: string, language: ResolvedLanguage, own: OwnStopNames = {},
 ): SearchResults {
-  const query = plain(typed);
+  // Tsavkisi is also typed as Тсавкиси. Match the village as soon as the prefix is clear.
+  const query = plain(typed).replace(/(^| )тсавк/g, '$1цавк');
   if (!query) return { lines: [], stops: [], places: [], placesFirst: false };
   const languages = languagesOf(query);
 

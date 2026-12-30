@@ -8,25 +8,43 @@ import { alpha, TripFonts, type AppColors } from '@/constants/theme';
 import { useAppColors } from '@/hooks/use-app-colors';
 import type { Connection } from '@/hooks/use-connection';
 import { useI18n } from '@/hooks/use-i18n';
+import { useOnScreen } from '@/hooks/use-on-screen';
 import { useOnboardingText } from '@/hooks/use-onboarding-text';
+import type { useNearTimes } from '@/hooks/use-near-times';
+import { capitalize } from '@/i18n/capitalize';
+import { formatDate } from '@/i18n/dates';
 import { useTransitCopy } from '@/transit/copy';
-import type { TransitRoute } from '@/transit/model';
-import { walkMinutes, type RowTime } from '@/transit/near-board';
+import { transitDate, shiftTransitDate, type TransitRoute } from '@/transit/model';
+import { walkMinutes, type BoardRow, type RowTime } from '@/transit/near-board';
 import { boardingOf, type Way } from '@/transit/network';
 import { RouteTag } from '@/transit/ui';
 import { createThemedStyles } from '@/utils/themed-styles';
 
 export type IconName = React.ComponentProps<typeof MaterialCommunityIcons>['name'];
 
+/**
+ * A button that rests under a ride. There Android's Tab and arrow keys would still find it, and Enter press it, unless it is
+ * disabled: neither `focusable` nor being hidden from touches and screen readers takes a view out of their way.
+ */
+export function Tappable(props: Omit<React.ComponentProps<typeof Pressable>, 'disabled'>) {
+  return <Pressable {...props} disabled={!useOnScreen()} />;
+}
+
+/** Whether a list scrolls. One that does is itself a stop for Android's keyboard, whose arrows would move it under a ride. */
+export function useScrolls() {
+  return useOnScreen() || Platform.OS !== 'android';
+}
+
 /** One calm note about what is missing, with the way on. Nothing while all is well. */
 export function MissingNote({ connection, style }: { connection: Connection; style?: StyleProp<ViewStyle> }) {
   const colors = useAppColors();
   const styles = usePieces();
   const say = useOnboardingText();
+  const onScreen = useOnScreen();
   if (connection === 'ok') return null;
   const offline = connection === 'offline';
   return (
-    <View accessible accessibilityRole="alert" style={[styles.note, style]} testID={`missing-${connection}`}>
+    <View accessible={onScreen} accessibilityRole="alert" style={[styles.note, style]} testID={`missing-${connection}`}>
       <MaterialCommunityIcons name={offline ? 'wifi-off' : 'bus-alert'} size={22} color={colors.warning} />
       <View style={styles.fill}>
         <Text style={styles.noteTitle}>{say(offline ? 'offline' : 'silent')}</Text>
@@ -42,10 +60,10 @@ export function FieldButton({ onPress }: { onPress: () => void }) {
   const styles = usePieces();
   const say = useOnboardingText();
   return (
-    <Pressable accessibilityRole="search" onPress={onPress} testID="find-field" style={({ pressed }) => [styles.field, pressed && styles.pressed]}>
+    <Tappable accessibilityRole="search" onPress={onPress} testID="find-field" style={({ pressed }) => [styles.field, pressed && styles.pressed]}>
       <MaterialCommunityIcons name="magnify" size={22} color={colors.textFaint} />
       <Text style={styles.fieldHint} numberOfLines={1} maxFontSizeMultiplier={1.3}>{say('field')}</Text>
-    </Pressable>
+    </Tappable>
   );
 }
 
@@ -64,6 +82,7 @@ export function SearchInput({ value, onChange, hint, quiet = false, digits = fal
   const colors = useAppColors();
   const styles = usePieces();
   const { t } = useI18n();
+  const onScreen = useOnScreen();
   const [focused, setFocused] = useState(false);
   return (
     <View style={[quiet ? styles.filter : styles.field, focused && styles.focused]}>
@@ -71,6 +90,7 @@ export function SearchInput({ value, onChange, hint, quiet = false, digits = fal
       <TextInput
         ref={ref}
         value={value}
+        editable={onScreen}
         onChangeText={onChange}
         placeholder={hint}
         placeholderTextColor={colors.textFaint}
@@ -88,9 +108,9 @@ export function SearchInput({ value, onChange, hint, quiet = false, digits = fal
         style={styles.input}
       />
       {value ? (
-        <Pressable accessibilityRole="button" accessibilityLabel={t('commonClear')} hitSlop={12} onPress={() => onChange('')}>
+        <Tappable accessibilityRole="button" accessibilityLabel={t('commonClear')} hitSlop={12} onPress={() => onChange('')}>
           <MaterialCommunityIcons name="close-circle" size={20} color={colors.textFaint} />
-        </Pressable>
+        </Tappable>
       ) : null}
     </View>
   );
@@ -118,7 +138,7 @@ export function Row({ first = false, left, title, note, noteIcon, right, label, 
   const colors = useAppColors();
   const styles = usePieces();
   return (
-    <Pressable
+    <Tappable
       accessibilityRole="button"
       accessibilityLabel={label}
       onPress={onPress}
@@ -142,7 +162,7 @@ export function Row({ first = false, left, title, note, noteIcon, right, label, 
         ) : null}
       </View>
       {right ?? <MaterialCommunityIcons name="chevron-right" size={20} color={colors.textFaint} />}
-    </Pressable>
+    </Tappable>
   );
 }
 
@@ -155,6 +175,34 @@ export function WayTags({ ways }: { ways: Way[] }) {
 
 export function LineTag({ route }: { route: TransitRoute }) {
   return <RouteTag route={route} trip={{ id: '', title: '', boardings: [{ route, pattern: { patternSuffix: '', headsign: '' }, stop: { id: '', label: '' } }] }} />;
+}
+
+/** Where a time comes from, in words, with its day when it is not today's. */
+export function useTimeSource() {
+  const { t, resolvedLanguage } = useI18n();
+  const say = useOnboardingText();
+  return ({ source, live, minutes }: Pick<RowTime, 'source' | 'live' | 'minutes'>, now: number, at = now + minutes * 60_000) => {
+    const label = capitalize({
+      live: t('homeSourceTtcLive'), previous: say('previousEstimate'), forecast: t('homeSourceOurLive'),
+      typical: t('homeUsualTime'), timetable: t('homeSourceTimetable'), waiting: t('homeNotLeft'),
+    }[source ?? (live ? 'live' : 'timetable')]);
+    const date = transitDate(at), today = transitDate(now);
+    if (date <= today) return label;
+    const day = date === shiftTransitDate(today, 1) ? t('widgetTomorrow')
+      : formatDate(new Date(`${date}T12:00:00`), resolvedLanguage, { month: 'short', day: 'numeric' });
+    return `${day} · ${label}`;
+  };
+}
+
+/** The same for a row of the list, or that nobody knows its time. */
+export function useRowSource({ timeOf, unknown, browsing, now }: Pick<ReturnType<typeof useNearTimes>, 'timeOf' | 'unknown' | 'browsing' | 'now'>) {
+  const say = useOnboardingText();
+  const describe = useTimeSource();
+  return (row: BoardRow) => {
+    const time = timeOf(row);
+    if (!browsing) return null;
+    return time ? describe(time, now) : unknown(row) ? say('unknownTime') : null;
+  };
 }
 
 /** Whole minutes in words, for the eye and for a screen reader. */
@@ -210,10 +258,10 @@ export function LinkButton({ icon, label, onPress, dark = false, testID }: {
   const colors = useAppColors();
   const styles = usePieces();
   return (
-    <Pressable accessibilityRole="button" onPress={onPress} testID={testID} style={({ pressed }) => [styles.link, pressed && styles.pressed]}>
+    <Tappable accessibilityRole="button" onPress={onPress} testID={testID} style={({ pressed }) => [styles.link, pressed && styles.pressed]}>
       <MaterialCommunityIcons name={icon} size={20} color={colors.primary} />
       <Text style={[styles.linkText, dark && { color: colors.text }]}>{label}</Text>
-    </Pressable>
+    </Tappable>
   );
 }
 
@@ -221,10 +269,10 @@ export function Chip({ icon, label, onPress, testID }: { icon?: IconName; label:
   const colors = useAppColors();
   const styles = usePieces();
   return (
-    <Pressable accessibilityRole="button" onPress={onPress} testID={testID} style={({ pressed }) => [styles.chip, pressed && { backgroundColor: colors.surfaceHigh }]}>
+    <Tappable accessibilityRole="button" onPress={onPress} testID={testID} style={({ pressed }) => [styles.chip, pressed && { backgroundColor: colors.surfaceHigh }]}>
       {icon ? <MaterialCommunityIcons name={icon} size={18} color={colors.primary} /> : null}
       <Text style={styles.chipText}>{label}</Text>
-    </Pressable>
+    </Tappable>
   );
 }
 

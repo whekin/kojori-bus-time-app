@@ -17,6 +17,16 @@ const places: Destination[] = [
 const find = (typed: string, language: 'en' | 'ka' | 'ru' = 'en') => searchNetwork(index, routes, places, typed, language);
 
 describe('one field for a number, a stop or a place', () => {
+  it('finds route 324 and the village stops for both Russian spellings of Tsavkisi', () => {
+    const village = find('Цавкиси', 'ru');
+    expect(village.lines.some(({ route }) => route.shortName === '324')).toBe(true);
+    for (const id of ['1:2853', '1:4564']) {
+      expect(village.stops.some(({ stop }) => stop.id === id)).toBe(true);
+    }
+    expect(find('Тсавкиси', 'ru')).toEqual(village);
+    expect(find('тсавк', 'ru')).toEqual(find('цавк', 'ru'));
+  });
+
   it('takes digits for a line, the exact one first', () => {
     const { lines, stops, places: found } = find('326');
     expect(lines.map(({ route }) => route.shortName)).toEqual(['326']);

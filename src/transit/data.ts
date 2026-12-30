@@ -30,7 +30,6 @@ import {
   type Boarding,
   type RouteDetails,
   type TransitRoute,
-  lookupStopId,
 } from "./model";
 
 const BASE = "https://transit.ttc.com.ge/pis-gateway/api";
@@ -436,17 +435,21 @@ export function scheduleQuery(boarding: Boarding) {
   });
 }
 
+/** Long enough to go through a few lines and come back; the whole timetables of a square are too much to hold for a day. */
+const PLAN_KEPT_MS = 15 * 60_000;
+
 /**
- * A line's timetable at one stop, for a look at what leaves there. The whole one is 150 KB and a square has fifty lines,
- * so it is not kept on the phone; a trip that is taken brings its own.
+ * A line's timetable, for a look at what leaves at one of its stops. The whole one is 150 KB and a square has fifty
+ * lines, so it is not kept on the phone and not for long in memory; a trip that is taken brings its own.
+ * It is one for all stops of the line and has all of them: where a bus is along its line is read off their times.
  */
 export function planQuery(boarding: Boarding, enabled: boolean) {
-  const id = lookupStopId(boarding);
   return queryOptions({
-    queryKey: ["transit", "plan", patternKey(boarding), id],
+    queryKey: ["transit", "plan", patternKey(boarding)],
     meta: { source: "ttc" },
     enabled,
     staleTime: 12 * 60 * 60_000,
+    gcTime: PLAN_KEPT_MS,
     retry: 0,
     queryFn: async ({ signal, client }) => {
       const known = client.getQueryData<SchedulePeriod[]>(scheduleQuery(boarding).queryKey);
@@ -456,9 +459,27 @@ export function planQuery(boarding: Boarding, enabled: boolean) {
         signal,
       );
       if (!Array.isArray(data)) throw new Error("TTC timetable unavailable");
-      return data.map((period) => ({ ...period, stops: period.stops.filter((stop) => stop.id === id) }));
+      return data;
     },
   });
+}
+
+const REFUSED_REST_MS = 60_000;
+const rested = ({ state }: { state: { status: string; errorUpdatedAt: number } }) =>
+  state.status !== "error" || Date.now() - state.errorUpdatedAt >= REFUSED_REST_MS;
+/**
+ * For screens that are opened and left again and again: what TTC has just refused is not asked anew only because
+ * somebody came back. The query's own interval goes on, and so does a tap on "Try again".
+ */
+export const RESTS_AFTER_REFUSAL = { retryOnMount: rested, refetchOnMount: rested };
+
+/** The timetable for "Buses nearby". One that did not come is asked for again after a while. */
+export function glancePlanQuery(boarding: Boarding, enabled: boolean) {
+  return {
+    ...planQuery(boarding, enabled),
+    ...RESTS_AFTER_REFUSAL,
+    refetchInterval: ({ state }: { state: { status: string } }) => state.status === "error" ? 5 * 60_000 : false as const,
+  };
 }
 
 export function geometryQuery(boarding: Boarding) {

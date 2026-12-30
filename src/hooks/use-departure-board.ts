@@ -12,12 +12,12 @@ function calendarDaysAhead(epochMs: number, now: number) {
 
 export type DepartureBoard = ReturnType<typeof useDepartureBoard>;
 
-/** The next bus from a trip's boarding stop and those after it. Without a trip it waits for one. */
-export function useDepartureBoard(trip: Favorite | null, isActive: boolean, now: number) {
+/** The next bus from a trip's boarding stop and those after it. Without a trip it waits for one. `glance` for one that is only looked at. */
+export function useDepartureBoard(trip: Favorite | null, isActive: boolean, now: number, { glance = false }: { glance?: boolean } = {}) {
   const { t, resolvedLanguage } = useI18n();
-  const data = useFavoriteDepartures(trip ?? undefined, isActive, now);
+  const data = useFavoriteDepartures(trip ?? undefined, isActive, now, { places: !glance, glance });
   const { today, carryOver } = departureWindow(data.rows, now);
-  const [next, ...later] = [...today, ...carryOver].map(dep => riderDeparture(dep, now));
+  const [next, ...later] = [...today, ...carryOver].map(dep => ({ ...riderDeparture(dep, now), at: dep.window.from }));
 
   function serviceDay(epochMs: number) {
     const days = calendarDaysAhead(epochMs, now);
@@ -79,6 +79,8 @@ export function useDepartureBoard(trip: Favorite | null, isActive: boolean, now:
     unknown: !next && !loading && !complete,
     /** Buses are listed, yet the timetable of all the routes, or of some, is missing. */
     missing: next && !loading && data.missingSchedules > 0 ? (data.hasSchedule ? 'some' as const : 'all' as const) : null,
+    refreshing: data.refreshing,
+    liveFailed: data.liveFailed,
     refresh: data.refresh,
   };
 }
