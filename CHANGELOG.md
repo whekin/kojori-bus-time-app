@@ -1,6 +1,6 @@
 # Changelog
 
-## [UNRELEASED]
+## v2026.12.31
 ### New
 - Route 316 runs later on New Year’s Eve. The last extra bus leaves Baratashvili for Kojori at 02:30 on 1 January. The last one towards Tbilisi passes Kojori Center at 03:28.
 - Open **Buses nearby** above your trips to see what’s coming, which way it goes and how far you’ll walk. You can also search or use the map. Tap **Save trip** to keep a ride.
