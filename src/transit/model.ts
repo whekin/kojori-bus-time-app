@@ -39,6 +39,15 @@ export type Favorite = {
   title: string;
   boardings: Boarding[];
   stopId?: string;
+  /**
+   * The very stop the rider gets off at, once they have named one. Then every line that goes there from the boarding
+   * stop will do, whichever ones the trip was made of; see trip-exit.ts.
+   */
+  exit?: StopInfo;
+  /** Stops saved for the sake of `exit`: none of the trip's own lines calls there. Without an exit they wait. */
+  exitFrom?: StopInfo[];
+  /** Only on what trip-exit.ts makes of a trip, and never stored: the trip's own boardings, which name and colour it. */
+  own?: Boarding[];
 };
 export type FavoritesState = {
   version: 2;
@@ -400,18 +409,26 @@ export function approachingVehicle(
 
 /** Saved boarding stops of a trip, in the order the rider added them. */
 export function tripStops(favorite: Favorite) {
-  return favorite.boardings
-    .map((b) => b.stop)
-    .filter((stop, i, all) => all.findIndex((s) => s.id === stop.id) === i);
+  return [
+    ...favorite.boardings.map((b) => b.stop),
+    ...((favorite.exit && favorite.exitFrom) ?? []),
+  ].filter((stop, i, all) => all.findIndex((s) => s.id === stop.id) === i);
 }
 
 export function tripStopId(favorite: Favorite) {
-  return favorite.boardings.some((b) => b.stop.id === favorite.stopId)
-    ? favorite.stopId!
-    : (favorite.boardings[0]?.stop.id ?? "");
+  const stops = tripStops(favorite);
+  return (stops.find(({ id }) => id === favorite.stopId) ?? stops[0])?.id ?? "";
 }
 
-/** Boardings at the active stop — what Departures, widgets and the map show. */
+/** What a trip is called and coloured by, whatever goes to its exit. */
+export function ownBoardings(favorite: Favorite) {
+  return favorite.own ?? favorite.boardings;
+}
+
+/**
+ * Boardings at the active stop — what Departures, widgets and the map show. There may be none on a trip with an exit;
+ * for what goes there ask trip-exit.ts.
+ */
 export function activeBoardings(favorite: Favorite) {
   const stopId = tripStopId(favorite);
   return favorite.boardings.filter((b) => b.stop.id === stopId);
@@ -452,7 +469,7 @@ export function reverseTrip(favorite: Favorite, favorites: Favorite[]) {
 export function favoriteTitle(favorite: Favorite) {
   return (
     favorite.title.trim() ||
-    [...new Set(favorite.boardings.map((b) => b.pattern.headsign))].join(" / ")
+    [...new Set(ownBoardings(favorite).map((b) => b.pattern.headsign))].join(" / ")
   );
 }
 
@@ -491,7 +508,8 @@ function routeAccentIndex(route: RouteKind) {
  * Kojori, 316's towards Tbilisi); others take their first route's.
  */
 export function tripAccentIndex(favorite: Favorite | undefined) {
-  const kojori = favorite?.boardings.find(
+  const own = favorite && ownBoardings(favorite);
+  const kojori = own?.find(
     (b) => b.route.id === "1:R97505" || b.route.id === "1:R98445",
   );
   if (kojori) {
@@ -500,13 +518,14 @@ export function tripAccentIndex(favorite: Favorite | undefined) {
       (kojori.route.id === "1:R97505" ? "0:01" : "1:01");
     return toKojori ? 0 : 1;
   }
-  const first = favorite?.boardings[0]?.route;
+  const first = own?.[0]?.route;
   return first ? tripRouteAccentIndex(first, favorite) : 0;
 }
 
 export function tripRouteAccentIndex(route: RouteKind, favorite?: Favorite) {
   if (!favorite || route.id in BRAND_ACCENTS) return routeAccentIndex(route);
-  const routes = tripRoutes(favorite);
+  // Its own lines first: they keep their colours when others join them.
+  const routes = tripRoutes({ ...favorite, boardings: [...(favorite.own ?? []), ...favorite.boardings] });
   const used = new Set(routes.flatMap(({ id }) => BRAND_ACCENTS[id] ?? []));
   // Buses leave the blue one to a minibus for as long as they can.
   const order = routes.some(isMinibus) ? [0, 1, 3, BLUE] : [0, 1, 2, 3];
@@ -523,8 +542,12 @@ export function tripRouteAccentIndex(route: RouteKind, favorite?: Favorite) {
 
 /** Metres from a place to the nearest stop the trip boards at; Infinity when TTC never said where they are. */
 export function tripDistance(favorite: Favorite, place: { latitude: number; longitude: number }) {
+  return stopsDistance(tripStops(favorite), place);
+}
+
+export function stopsDistance(stops: readonly StopInfo[], place: { latitude: number; longitude: number }) {
   return Math.min(
-    ...favorite.boardings.map(({ stop }) =>
+    ...stops.map((stop) =>
       typeof stop.lat === "number" && typeof stop.lon === "number"
         ? Math.hypot((stop.lat - place.latitude) * 111_000, (stop.lon - place.longitude) * 83_000)
         : Infinity,
@@ -546,6 +569,18 @@ export function nearbyFavorite(
   if (distances[1] && distances[1].distance - first.distance < 100)
     return { status: "ambiguous" as const };
   return { status: "available" as const, favorite: first.favorite };
+}
+
+function isStop(value: unknown): value is StopInfo {
+  if (!value || typeof value !== "object") return false;
+  const { id, label, lat, lon } = value as StopInfo;
+  return (
+    typeof id === "string" &&
+    Boolean(id) &&
+    typeof label === "string" &&
+    (lat === undefined || (Number.isFinite(lat) && Math.abs(lat) <= 90)) &&
+    (lon === undefined || (Number.isFinite(lon) && Math.abs(lon) <= 180))
+  );
 }
 
 function isBoarding(value: unknown): value is Boarding {
@@ -601,6 +636,11 @@ export function readFavoritesState(value: unknown): FavoritesState | null {
       ),
       ...(typeof favorite.stopId === "string"
         ? { stopId: favorite.stopId }
+        : {}),
+      // An exit nobody can read is no reason to lose the trip.
+      ...(isStop(favorite.exit) ? { exit: favorite.exit } : {}),
+      ...(Array.isArray(favorite.exitFrom) && favorite.exitFrom.some(isStop)
+        ? { exitFrom: favorite.exitFrom.filter(isStop) }
         : {}),
     }));
   const merged = raw.version === 1 ? mergeSplitTrips(favorites) : favorites;

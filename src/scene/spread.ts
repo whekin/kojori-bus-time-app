@@ -1,5 +1,12 @@
 import type { ScenePoint } from './projection';
 
+/** Signs closer than this to a more important one wait until the rider zooms in, in dp. */
+export const SIGN_GAP_DP = 30;
+/** As near as `CityScene` comes, in dp a metre. */
+export const CLOSEST_SCALE = 0.9;
+/** Signs nearer to each other than this, in metres of the picture, never show together there: the zoom they go by is rounded down to half a step. */
+export const NEVER_APART_M = SIGN_GAP_DP / 2 ** (Math.floor(Math.log2(CLOSEST_SCALE) * 2) / 2);
+
 /**
  * Keeps things on the map from standing on each other's toes: the important
  * ones stay, and whatever is nearer than `gap` metres to one of those waits

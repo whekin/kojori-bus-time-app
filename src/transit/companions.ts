@@ -2,10 +2,13 @@ import type { TtcLocale } from '@/services/ttc';
 
 import { KOJORI_TRIP_IDS, readyKojoriTrips } from './legacy';
 import {
-  boardingKey, distanceMeters, lookupStopId, patternKey, reverseTrip, tripPatterns, tripRoutes, tripStops, type Boarding, type Favorite,
+  activeBoardings, boardingKey, distanceMeters, lookupStopId, patternKey, reverseTrip, tripPatterns, tripRoutes, tripStopId, tripStops,
+  type Boarding, type Favorite,
 } from './model';
 import { isLeftOut } from './near-board';
 import { boardingOf, type Network, type NetworkStop, type Way } from './network';
+import { withExit } from './trip-exit';
+import { plainStop, tripHasStop } from './trip-stops';
 
 /** Two lines that end this near to each other go to the same place. */
 const SAME_END_M = 300;
@@ -93,11 +96,40 @@ export function alsoGoesThere(network: Network, trip: Favorite, all: Favorite[],
 /** A saved trip with exactly these lines and ways, wherever it is boarded: a second one would look the same in the list. */
 export function sameLines(trip: Favorite, all: Favorite[]) {
   const keys = (item: Favorite) => tripPatterns(item).map(patternKey).sort().join();
-  return all.find(other => other.id === trip.id) ?? all.find(other => !trip.title && !other.title && keys(other) === keys(trip));
+  // With another place to get off it is another trip, though its lines are the same.
+  return all.find(other => other.id === trip.id)
+    ?? all.find(other => !trip.title && !other.title && other.exit?.id === trip.exit?.id && keys(other) === keys(trip));
 }
 
 /** The saved trip boarded where the new one is: that stop joins those it has. */
 export function boardedAs(saved: Favorite, trip: Favorite): Favorite {
   const known = new Set(saved.boardings.map(boardingKey));
   return { ...saved, boardings: [...saved.boardings, ...trip.boardings.filter(boarding => !known.has(boardingKey(boarding)))], stopId: trip.stopId };
+}
+
+/**
+ * The saved trip off where the new one is, and boarded where that is ridden from: one goes with the other. Its name, its
+ * lines and the stops it has stay. A stop none of its lines is known to call at is kept as trip-exit.ts keeps one.
+ */
+function goingAs(saved: Favorite, trip: Favorite): Favorite {
+  const lines = new Set(saved.boardings.map(patternKey));
+  const known = new Set(saved.boardings.map(boardingKey));
+  const added = activeBoardings(trip).filter(boarding => lines.has(patternKey(boarding)) && !known.has(boardingKey(boarding)));
+  const stopId = tripStopId(trip);
+  const going = { ...withExit(saved, trip.exit!), boardings: added.length ? [...saved.boardings, ...added] : saved.boardings, stopId };
+  const from = tripHasStop(going, stopId) ? undefined : tripStops(trip).find(({ id }) => id === stopId);
+  return from ? { ...going, exitFrom: [...(saved.exitFrom ?? []), plainStop(from)] } : going;
+}
+
+/**
+ * What a saved trip becomes when the same one is taken again: itself when nothing changes. The one that `opens` is boarded
+ * where the new one is; its way back stays as it is. An exit is taken over by either, but only one that was brought along:
+ * none there says nothing of the saved one.
+ */
+export function takenAgain(saved: Favorite, trip: Favorite, opens: boolean): Favorite {
+  if (trip.exit && (opens || trip.exit.id !== saved.exit?.id)) return goingAs(saved, trip);
+  if (!opens) return saved;
+  const known = new Set(saved.boardings.map(boardingKey));
+  if (!trip.boardings.some(boarding => known.has(boardingKey(boarding)))) return boardedAs(saved, trip);
+  return trip.stopId && tripHasStop(saved, trip.stopId) ? { ...saved, stopId: trip.stopId } : saved;
 }

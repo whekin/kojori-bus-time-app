@@ -44,11 +44,12 @@ For a ride somebody takes once: `StartScreen` → `requestNearby()` → `FinderH
 - "Not left yet" is said only when the timetable can place every bus of the line (`busesPlaced`). The list does not know it, as it does not ask where the buses are.
 - What TTC has refused is not asked again within a minute for going in and out (`RESTS_AFTER_REFUSAL`, only here). Intervals and "Try again" go on. While it is asked again, "Time unknown" and the note above stay, or the end of a long list would move. It holds for queries that mount: hence `useQueries`, as `useQuery` with a new key asks regardless.
 - Each time says where it comes from (`rideSource`): TTC live, an earlier TTC estimate, our forecast, the usual time, the timetable. A live bus shows also when the timetable did not come. TTC silent is "we could not find out", never "no buses".
+- "All at this stop" on Buses opens the same `ride` alone (`openRide` → `FinderHost start={{ ride }}`): Back closes it, and Buses under it rests.
 - `scripts/check-nearby.ts` goes through all of it in Chrome after `bun run web:build`, with TTC and the place made up. It needs `scripts/miniature/node_modules`.
 
 ## A trip that travels
 
-On an iPhone Safari and the Home Screen icon do not share storage. While the steps for "Add to Home Screen" are open the page's address carries the trips after `#trip=` (`src/transit/trip-address.ts`), and the manifest link is taken away so that Safari keeps that address. What stands after `#` is never sent to a server. The icon takes the trips once, if it has none. The code on a desktop (`take-along.web.tsx`, drawn by `src/utils/qr.ts`) holds the same address.
+On an iPhone Safari and the Home Screen icon do not share storage. While the steps for "Add to Home Screen" are open the page's address carries the trips after `#trip=` (`src/transit/trip-address.ts`), and the manifest link is taken away so that Safari keeps that address. What stands after `#` is never sent to a server. Where the rider gets off goes along (`.to*<stop>`), and where they board if none of the trip's own lines calls there (`.from*<stop>`). A trip that is there already takes both over and keeps the rest (`takenAgain` in `src/transit/companions.ts`); an address without an exit takes none away. The icon takes the trips once, if it has none. The code on a desktop (`take-along.web.tsx`, drawn by `src/utils/qr.ts`) holds the same address.
 
 ## The network file
 

@@ -63,8 +63,8 @@ type Shown = Step | { name: 'rough'; place: FoundPlace['place'] } | { name: 'far
 export type Found = Favorite[];
 
 type Props = {
-  /** Where to begin: the first launch, a search for one more trip, the way back of a trip, or a look at what leaves nearby, which saves nothing unasked. */
-  start: 'first' | 'search' | { back: Favorite } | { nearby: NearbyRequest };
+  /** Where to begin: the first launch, a search for one more trip, the way back of a trip, or a look at what leaves nearby or at one line, which save nothing unasked. */
+  start: 'first' | 'search' | { back: Favorite } | { nearby: NearbyRequest } | { ride: NearbyRide };
   /** Takes up where the rider was before they took a trip and thought better of it. */
   resume?: FinderPlace;
   isActive: boolean;
@@ -97,6 +97,7 @@ export function Finder(props: Props) {
   }, [network, start]);
   if (typeof start !== 'string' && 'back' in start && !back) return <View style={styles.fill} />;
   const first: Step = typeof start === 'object' && 'nearby' in start ? { name: 'locating', request: start.nearby }
+    : typeof start === 'object' && 'ride' in start ? { name: 'ride', ride: start.ride, filter: '' }
     : back ? { name: 'stop', way: back } : start === 'first' ? { name: 'first' } : { name: 'search', query: '' };
   return <Steps {...props} network={network} from={props.resume ?? { steps: [first], found: null }} />;
 }
@@ -122,7 +123,7 @@ function Steps({ start, from, network, isActive, onFound, onWayBack, onClose }: 
   /** Asked for from a list that stays there meanwhile. */
   const [lookup, setLookup] = useState<NearbyRequest | null>(null);
   const wayBack = typeof start === 'object' && 'back' in start;
-  const browsing = typeof start === 'object' && 'nearby' in start;
+  const browsing = typeof start === 'object' && ('nearby' in start || 'ride' in start);
   const place = found && !found.rough ? found.place : null;
   const step = useMemo((): Shown => {
     const last = steps.at(-1)!;

@@ -43,7 +43,7 @@ export function useDepartureBoard(trip: Favorite | null, isActive: boolean, now:
   // Before its trip leaves the first stop a bus has nothing to report, so
   // missing live data only means something once that time has passed.
   const leftAt = next ? data.tripStarts[next.key] ?? null : null;
-  const unseen = next != null && !next.live && leftAt != null && now >= leftAt
+  const unseen = !data.crowded && next != null && !next.live && leftAt != null && now >= leftAt
     && (data.approaches[next.boardingKey] ?? []).length === 0;
   const carryOverKeys = new Set(carryOver.map(dep => dep.key));
   const nextDay = later.filter(dep => carryOverKeys.has(dep.key));

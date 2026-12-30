@@ -37,7 +37,10 @@ export type Scene = Omit<React.ComponentProps<typeof CityScene>, 'insets' | 'foc
 export function MapStage({ scene, header, sheet, tall = 'list', raise, isActive, page }: {
   scene: Scene;
   /** Over the map. Null while a page of its own takes its place. */
-  header: { title: string; over?: string; onBack: () => void; onSearch?: () => void; onLocate?: () => void; locating?: boolean } | null;
+  header: {
+    title: string; over?: string; onBack: () => void; /** What back leads to, where it is not simply back. */ backLabel?: string;
+    onSearch?: () => void; onLocate?: () => void; locating?: boolean; onClose?: () => void;
+  } | null;
   /** What the list holds. Its first part stays in place while the rest scrolls. */
   sheet: { head: React.ReactNode; body?: React.ReactNode } | null;
   /** `line`: a sentence and no list. `ride`: stands over the list it was opened from. */
@@ -258,22 +261,23 @@ function ListSheet({ usual, most, raise = 0, side, head, body }: {
   );
 }
 
-function StageHeader({ title, over, onBack, onSearch, sky, top }: NonNullable<React.ComponentProps<typeof MapStage>['header']> & { sky: string; top: number }) {
+function StageHeader({ title, over, onBack, backLabel, onSearch, onClose, sky, top }: NonNullable<React.ComponentProps<typeof MapStage>['header']> & { sky: string; top: number }) {
   const styles = getStyles(useAppColors());
   const copy = useTransitCopy();
   const say = useOnboardingText();
-  const { resolvedLanguage } = useI18n();
+  const { t, resolvedLanguage } = useI18n();
   const long = title.length > (resolvedLanguage === 'ka' ? 11 : 17);
   return (
     <View style={styles.header} pointerEvents="box-none">
       <MapSky color={sky} />
       <View style={[styles.headerRow, { marginTop: top + 8 }]} pointerEvents="box-none">
-        <RoundButton icon="arrow-left" label={copy('back')} onPress={onBack} testID="finder-back" />
+        <RoundButton icon="arrow-left" label={backLabel ?? copy('back')} onPress={onBack} testID="finder-back" />
         <View style={styles.titleBox} pointerEvents="none">
           {over ? <Text style={styles.over} maxFontSizeMultiplier={1.3}>{over}</Text> : null}
           <Heading accessibilityRole="header" style={[styles.title, long && styles.longTitle]} numberOfLines={2} maxFontSizeMultiplier={1.2}>{title}</Heading>
         </View>
         {onSearch ? <RoundButton icon="magnify" label={say('field')} onPress={onSearch} testID="finder-search" /> : null}
+        {onClose ? <RoundButton icon="close" label={t('commonCancel')} onPress={onClose} testID="stage-close" /> : null}
       </View>
     </View>
   );

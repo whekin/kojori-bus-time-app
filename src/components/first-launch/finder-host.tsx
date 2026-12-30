@@ -6,6 +6,7 @@ import type { NearbyRequest } from '@/services/ask-place';
 import { carriedTrip, forgetCarriedTrip, runsAsIcon } from '@/services/carried-trip';
 import { wayBackOf } from '@/transit/companions';
 import { useFavorites } from '@/transit/favorites';
+import type { NearbyRide } from '@/transit/nearby-ride';
 import { readTrips } from '@/transit/trip-address';
 import { loadNetwork } from '@/transit/use-network';
 import { useQueryClient } from '@tanstack/react-query';
@@ -14,7 +15,7 @@ import { Finder, newTripId, type FinderPlace } from './finder';
 
 /** The search for a trip, and what becomes of the one that is found. */
 export function FinderHost({ start, wayBackOf: tripId, resume, onTaken, onUndo, onClose }: {
-  start: 'first' | 'search' | { nearby: NearbyRequest };
+  start: 'first' | 'search' | { nearby: NearbyRequest } | { ride: NearbyRide };
   /** Asks only where this trip is boarded on the way back. */
   wayBackOf?: string;
   resume?: FinderPlace;

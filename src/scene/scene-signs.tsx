@@ -6,14 +6,17 @@ import type { ScenePoint } from './projection';
 import { SceneMarker, type SceneCamera, type SceneView } from './scene-map';
 import { StopPlace, type SignKind } from './scene-pins';
 import type { PlacedStop } from './scene-trip';
-import { spread } from './spread';
+import { SIGN_GAP_DP, spread } from './spread';
 import type { SceneLook } from './tiles';
 
 /** `rank` 0 always shows; the rest make room for each other, lowest first. */
-export type SceneSign = PlacedStop & { kind: SignKind; rank: number };
+export type SceneSign = PlacedStop & {
+  kind: SignKind;
+  rank: number;
+  /** Said by screen readers instead of the stop's name alone. */
+  label?: string;
+};
 
-/** Signs closer than this to a more important one wait until the rider zooms in, in dp. */
-const SIGN_GAP_DP = 30;
 /** Zoomed out further than this many dp a metre, only the stops that matter are left. */
 const ORDINARY_FROM = 0.11;
 /** Ranks from here on are ordinary stops. */
@@ -94,7 +97,7 @@ export function SceneSigns({ camera, view, look, signs, buses, onPress }: {
       camera={camera}
       look={look}
       sign={sign}
-      name={localizedStopName(sign.stop)}
+      name={sign.label ?? localizedStopName(sign.stop)}
       busHere={busAt(sign, buses, scale)}
       onPress={onPress ? press : undefined}
     />

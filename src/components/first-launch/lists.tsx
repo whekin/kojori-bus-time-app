@@ -113,7 +113,8 @@ export function NearList({ rows, without, times, here, query, onTake, onSearch }
   here?: string;
   query: string;
   onTake: (row: BoardRow) => void;
-  onSearch: (query: string) => void;
+  /** Without it the list ends with its last row. */
+  onSearch?: (query: string) => void;
 }) {
   const say = useOnboardingText();
   const typed = query.trim();
@@ -127,12 +128,14 @@ export function NearList({ rows, without, times, here, query, onTake, onSearch }
           {shown.map((row, index) => <LeavingRow key={row.key} row={row} times={times} here={here} first={!index} onPress={() => onTake(row)} />)}
         </Rows>
       ) : null}
-      <LinkButton
-        icon="magnify"
-        label={shown.length || !typed ? say('searchAll') : say('notHere', { q: typed })}
-        onPress={() => onSearch(shown.length ? '' : typed)}
-        testID="search-all"
-      />
+      {onSearch ? (
+        <LinkButton
+          icon="magnify"
+          label={shown.length || !typed ? say('searchAll') : say('notHere', { q: typed })}
+          onPress={() => onSearch(shown.length ? '' : typed)}
+          testID="search-all"
+        />
+      ) : null}
     </>
   );
 }

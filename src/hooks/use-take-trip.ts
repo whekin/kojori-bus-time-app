@@ -3,10 +3,10 @@ import { useQueryClient, type QueryClient } from '@tanstack/react-query';
 import { useI18n } from '@/hooks/use-i18n';
 import { markTold, showNotice } from '@/hooks/use-hints';
 import type { TtcLocale } from '@/services/ttc';
-import { boardedAs, sameLines } from '@/transit/companions';
+import { boardedAs, sameLines, takenAgain } from '@/transit/companions';
 import { geometryQuery, scheduleQuery, stopsQuery } from '@/transit/data';
 import { useFavorites } from '@/transit/favorites';
-import { boardingKey, patternKey, reverseTrip, tripPatterns, type Favorite } from '@/transit/model';
+import { patternKey, reverseTrip, tripPatterns, type Favorite } from '@/transit/model';
 import { networkStopInfo, type Network } from '@/transit/network';
 import { loadNetwork } from '@/transit/use-network';
 
@@ -43,7 +43,9 @@ export function useTakeTrip() {
   return function take(found: Favorite[], { onUndo, quiet = false }: { onUndo?: () => void; quiet?: boolean } = {}) {
     const before = state.selectedId;
     const added: string[] = [];
-    let changed: Favorite | null = null;
+    /** Those that were there, as they were. */
+    const old: Favorite[] = [];
+    let changed = false;
     let opened = found[0]!.id;
     found.forEach((trip, index) => {
       const there = sameLines(trip, state.favorites);
@@ -52,13 +54,15 @@ export function useTakeTrip() {
         added.push(trip.id);
         return;
       }
-      if (index) return;
-      opened = there.id;
-      const known = there.boardings.some(boarding => trip.boardings.some(other => boardingKey(other) === boardingKey(boarding)));
-      if (known) setStop(there.id, trip.stopId!);
+      if (!index) opened = there.id;
+      const next = takenAgain(there, trip, !index);
+      if (next === there) return;
+      old.push(there);
+      // Another of its own stops is nothing to speak of.
+      if (next.boardings === there.boardings && next.exitFrom === there.exitFrom && next.exit?.id === there.exit?.id) setStop(there.id, next.stopId!);
       else {
-        changed = there;
-        save(boardedAs(there, trip));
+        changed = true;
+        save(next);
       }
     });
     select(opened);
@@ -72,7 +76,7 @@ export function useTakeTrip() {
       kind: 'saved',
       undo() {
         added.forEach(remove);
-        if (changed) save(changed);
+        old.forEach(save);
         select(before);
         onUndo?.();
       },

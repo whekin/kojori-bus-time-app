@@ -8,6 +8,7 @@ import catalog from '../assets/ttc-routes.json';
 import { readyKojoriTrips } from '../src/transit/legacy';
 import type { FavoritesState } from '../src/transit/model';
 import { readNetwork, type NetworkFile } from '../src/transit/network';
+import { exitsOf } from '../src/transit/trip-exit';
 import { chromium } from './miniature/node_modules/playwright-core';
 
 const network = readNetwork(data as unknown as NetworkFile, catalog.routes);
@@ -21,19 +22,28 @@ const roadNow = now + 2 * 60_000;
 /** Many lines leave around here, more than a sheet shows at once. */
 const square = network.stopById.get('1:815')!;
 const { toKojori, toTbilisi } = readyKojoriTrips();
-const initial: FavoritesState = { version: 2, favorites: [toKojori, toTbilisi], selectedId: toTbilisi.id };
+/** Where 324, 374 and 382 to Tbilisi call too; the stop across the road is 1:3084. */
+const shindisi = network.stopById.get('1:3645')!;
+const alsoThere = network.ways.filter(w => ['324', '374', '382'].includes(w.route.shortName) && w.stops.slice(0, -1).includes(shindisi));
+const boardedShindisi = readyKojoriTrips('toTbilisi', shindisi.id).toTbilisi;
+const boardedAcross = readyKojoriTrips('toKojori', '1:3084').toKojori;
+/** From across the road 374 and 382 leave too, and turn round long before Kojori: the ready trip has nothing to do with them. */
+const across = network.stopById.get('1:3084')!;
+const leavesAcross = network.ways.filter(w => !['380', '316'].includes(w.route.shortName) && w.stops.slice(0, -1).includes(across));
+const turning = leavesAcross.find(w => w.route.shortName === '374')!;
+const ordinary: FavoritesState = { version: 2, favorites: [toKojori, toTbilisi], selectedId: toTbilisi.id };
 const key = '@kojori_favorites_v1';
 
 // The first bus is two minutes late. Only live data can give 11 min, only the timetable can give 14:05.
-const arrivals = (road: boolean) => [{
-  shortName: way.route.shortName, vehicleMode: way.route.mode, patternSuffix: way.patternSuffix,
-  headsign: way.headsign.en, realtime: true, realtimeArrivalMinutes: road ? 7 : 11, scheduledArrivalMinutes: road ? 8 : 9,
+const arrivals = (road: boolean, line = way) => [{
+  shortName: line.route.shortName, vehicleMode: line.route.mode, patternSuffix: line.patternSuffix,
+  headsign: line.headsign.en, realtime: true, realtimeArrivalMinutes: road ? 7 : 11, scheduledArrivalMinutes: road ? 8 : 9,
 }];
 /** The whole line, as TTC gives it: five minutes to the second stop, or two from stop to stop. */
 const clockAt = (start: string, minutes: number) => new Date(Date.parse(`${date}T${start}:00Z`) + minutes * 60_000).toISOString().slice(11, 16);
-const schedule = (road: boolean) => [{
+const schedule = (road: boolean, line = way) => [{
   fromDay: 'MONDAY', toDay: 'SUNDAY', serviceDates: [date],
-  stops: way.stops.map(({ id, name }, position) => ({
+  stops: line.stops.map(({ id, name }, position) => ({
     id, name: name.en, position,
     arrivalTimes: road ? ['13:30', '14:00'].map(start => clockAt(start, position * 2)).join() : ['13:38', '14:00'].map(start => clockAt(start, position && 3 + position * 2)).join(),
   })),
@@ -50,7 +60,9 @@ function ttcPath(url: URL) {
 }
 function mockTtc(path: URL, road: boolean) {
   const name = decodeURIComponent(path.pathname);
-  if (name === `/v2/stops/${(road ? along : stop).id}/arrival-times`) return arrivals(road);
+  if (name === `/v2/stops/${(road ? along : stop).id}/arrival-times` || name === `/v2/stops/${shindisi.id}/arrival-times`) return arrivals(road);
+  if (name === `/v2/stops/${across.id}/arrival-times`) return arrivals(false, turning);
+  if (name === `/v3/routes/${turning.route.id}/schedule` && path.searchParams.get('patternSuffix') === turning.patternSuffix) return schedule(false, turning);
   if (name === `/v3/routes/${way.route.id}/schedule` && path.searchParams.get('patternSuffix') === way.patternSuffix) return schedule(road);
   if (name === `/v3/routes/${way.route.id}/stops-of-patterns`) return way.stops.map(s => ({ stop: { ...s, name: s.name.en } }));
   if (name === `/v3/routes/${way.route.id}/positions`) return { [way.patternSuffix]: road ? roadBuses : [bus] };
@@ -84,13 +96,32 @@ const browser = await chromium.launch({ channel: 'chrome', args: ['--host-resolv
  * find the rider. `scroll`: a long list is where it was left, and out of reach meanwhile. `silent`: the end of a long list
  * stays in place while TTC, which has refused, is asked again.
  * `first`: on the first launch a row is still a trip at once.
+ * `stop`: Buses opens with the trip's own buses, and all of the stop's stand behind one tap until the stop changes.
+ * `stop-silent`: the same with TTC refusing: no time is made up.
+ * `shared`: with no exit the ready trip has every line that goes as far as 380 and 316 go together, from the stop in hand;
+ * nothing of it is saved, and an exit comes first. `shared-unread`: without the lines of the city it has its own two.
+ * `exit`: the rider names the stop they get off at. Every line that goes there is told, here and at a stop looked at, and
+ * nothing else; it outlives a restart and leaves the trip as it was once taken away. `exit-unread`: the lines of the city
+ * do not come.
+ * `exit-map`: the same stop is found on a map inside the picker. A tap only looks, one button takes; back leads to the list as it was.
+ * `exit-map-back`: from across the street, where one line skips a stop and another does not go as far.
+ * `brought`: a link with an exit to a trip that is there already takes over the exit and the stop, and one tap undoes it.
  */
-type Mode = 'preview' | 'denied' | 'save' | 'no-timetable' | 'rough' | 'hung' | 'over' | 'kojori' | 'road' | 'lost' | 'scroll' | 'silent' | 'first';
+type Mode = 'preview' | 'denied' | 'save' | 'no-timetable' | 'rough' | 'hung' | 'over' | 'kojori' | 'road' | 'lost' | 'scroll' | 'silent' | 'first' | 'stop' | 'stop-silent' | 'shared' | 'shared-unread' | 'exit' | 'exit-unread' | 'exit-map' | 'exit-map-back' | 'brought';
 type Look = { name: string; language: 'ru' | 'en' | 'ka'; width: number; height: number; scheme: 'light' | 'dark'; moves?: true };
 const PHONE: Look = { name: '', language: 'ru', width: 390, height: 844, scheme: 'light' };
 
 async function check(mode: Mode, look = PHONE) {
-  const denied = mode === 'denied';
+  const denied = mode === 'denied' || mode === 'stop-silent';
+  const atStop = mode === 'stop' || mode === 'stop-silent';
+  const onMap = mode === 'exit-map' || mode === 'exit-map-back';
+  const remembers = atStop || mode === 'shared' || mode === 'shared-unread' || onMap || mode === 'exit' || mode === 'exit-unread' || mode === 'brought';
+  let unread = mode === 'exit-unread' || mode === 'shared-unread';
+  const initial: FavoritesState = atStop ? { ...ordinary, favorites: [boardedAcross, toTbilisi], selectedId: boardedAcross.id }
+    : mode === 'shared-unread' ? { ...ordinary, favorites: [toKojori, boardedShindisi] }
+    : onMap ? { ...ordinary, favorites: [boardedAcross, boardedShindisi], selectedId: mode === 'exit-map' ? boardedShindisi.id : boardedAcross.id }
+    : mode === 'exit-unread' ? { ...ordinary, favorites: [toKojori, { ...toTbilisi, exit: { id: '1:3639', label: 'Freedom Square' } }] }
+    : mode === 'brought' ? { ...ordinary, favorites: [toKojori, { ...toTbilisi, title: 'Work' }], selectedId: toKojori.id } : ordinary;
   const rider = mode === 'kojori' ? { latitude: 41.6615, longitude: 44.7008 }
     : (({ lat, lon }) => ({ latitude: lat, longitude: lon }))(mode === 'road' ? along : mode === 'scroll' || mode === 'silent' ? square : stop);
   const context = await browser.newContext({
@@ -98,7 +129,7 @@ async function check(mode: Mode, look = PHONE) {
     isMobile: true, hasTouch: true, reducedMotion: look.moves ? 'no-preference' : 'reduce', serviceWorkers: 'block',
     storageState: { cookies: [], origins: mode === 'first' ? [] : [{ origin, localStorage: [
       { name: key, value: JSON.stringify(initial) },
-      { name: '@kojori_settings_v2', value: JSON.stringify({ language: look.language, launchBehavior: mode === 'over' ? 'remember' : 'ask', shareUsageCount: false }) },
+      { name: '@kojori_settings_v2', value: JSON.stringify({ language: look.language, launchBehavior: mode === 'over' || remembers ? 'remember' : 'ask', shareUsageCount: false }) },
       { name: '@gzaap_hints_v1', value: JSON.stringify({ told: ['back', 'stop', 'usual', 'widget', 'follow', 'news', 'install'], days: [] }) },
     ] }] },
   });
@@ -115,7 +146,7 @@ async function check(mode: Mode, look = PHONE) {
       const path = resolve(process.env.MAP_DIR ?? 'scripts/miniature/out/map', tile[1]!);
       if (await Bun.file(path).exists()) return route.fulfill({ path });
     }
-    if (url.origin !== origin) return route.abort();
+    if (url.origin !== origin || (unread && url.pathname.includes('ttc-network'))) return route.abort();
     if (url.pathname === '/app/ttc') {
       const path = ttcPath(url);
       asked.push([decodeURIComponent(path.pathname), path.searchParams.get('patternSuffix')].filter(Boolean).join(' '));
@@ -189,11 +220,49 @@ async function check(mode: Mode, look = PHONE) {
   const untouched = async () => {
     assert.deepEqual(await stored(), initial);
     const kept = await page.evaluate(() => Object.keys(localStorage).filter(name => name.includes('"schedule"')));
-    assert.deepEqual(kept.filter(name => name.includes(way.route.id)), [], 'A look must not keep the timetable');
+    // Boarded in Shindisi, the ready trip waits for these lines itself, and keeps their timetables as those of its own.
+    const waitedFor = mode === 'exit-map' ? alsoThere.map(line => `"${line.key}"`) : [];
+    const looked = kept.filter(name => (name.includes(way.route.id) || name.includes(turning.route.id)) && !waitedFor.some(line => name.includes(line)));
+    assert.deepEqual(looked, [], 'A look must not keep the timetable');
   };
   const russian = look.language === 'ru';
+  const nextStop = page.getByRole('button', { name: { ru: 'Следующая остановка', en: 'Next stop', ka: 'შემდეგი გაჩერება' }[look.language], exact: true });
+  /** Along the way from Kojori Center with the arrow, as a finger does it. */
+  const lookAtShindisi = async () => {
+    const { stops } = network.ways.find(({ key: line }) => line === '1:R97505/1:01')!;
+    const ids = stops.map(item => item.id);
+    for (const stopId of ids.slice(ids.indexOf('1:3078') + 1, ids.indexOf(shindisi.id) + 1)) {
+      await nextStop.click();
+      await id(`looking-stop-${stopId}`).waitFor();
+    }
+  };
+  /** The 324 of `arrivals`, among the buses to wait for. */
+  const seen324 = page.locator('[aria-label*="324"]').filter({ hasText: /324[\s\S]*13:45/ }).first();
 
-  await page.goto(origin + '/app/');
+  await page.goto(origin + '/app/' + (mode === 'brought' ? '#trip=tbilisi.3639.to*851~kojori.3084' : ''));
+  if (mode === 'brought') {
+    await id('active-boarding-stop-1:3639').waitFor();
+    await page.waitForFunction(k => (JSON.parse(localStorage.getItem(k)!) as FavoritesState).favorites[1]!.exit?.id === '1:851', key);
+    const { selectedId, favorites: [home, work] } = await stored();
+    assert.deepEqual([selectedId, work!.title, work!.stopId], [toTbilisi.id, 'Work', '1:3639']);
+    assert.deepEqual(work!.boardings.slice(0, toTbilisi.boardings.length), toTbilisi.boardings);
+    assert.deepEqual(home, toKojori, 'No exit was brought for the way back');
+    await id('slot-saved').waitFor();
+    await capture('brought');
+    await id('slot-saved').getByRole('button').click();
+    await page.waitForFunction(([k, trip]) => (JSON.parse(localStorage.getItem(k!)!) as FavoritesState).selectedId === trip, [key, toKojori.id]);
+    assert.deepEqual(await stored(), initial);
+    // Taken once, it is gone from the address.
+    assert.equal(new URL(page.url()).hash, '');
+    await page.reload();
+    await id(`active-boarding-stop-${toKojori.stopId}`).waitFor();
+    assert.deepEqual(await stored(), initial);
+    assert.equal(reports, 0);
+    assert.deepEqual(errors, []);
+    await context.close();
+    console.log('Nearby brought passed');
+    return;
+  }
   if (mode === 'first') {
     await page.getByText('Показать автобусы рядом', { exact: true }).click();
     await press(row);
@@ -203,6 +272,489 @@ async function check(mode: Mode, look = PHONE) {
     assert.deepEqual(errors, []);
     await context.close();
     console.log('Nearby first passed');
+    return;
+  }
+  if (atStop) {
+    const mine = id('stop-my-trip'), all = id('stop-all-buses'), list = id(`all-at-${across.id}`);
+    const line = id(`leaves-${turning.key}`);
+    const chosen = async (which: typeof mine) => assert.equal(await which.getAttribute('aria-checked'), 'true');
+    const others = () => asked.filter(path => leavesAcross.some(({ route }) => path.includes(route.id)));
+    /** The trip's own board, without anybody else's lines. */
+    const ownBoard = async () => {
+      await list.waitFor({ state: 'hidden' });
+      assert.equal(await page.locator('[data-testid^="leaves-"]').count(), 0);
+    };
+    await id(`active-boarding-stop-${across.id}`).waitFor();
+    await all.waitFor();
+    await chosen(mine);
+    await ownBoard();
+    await page.waitForTimeout(1_000);
+    assert.deepEqual(others(), [], 'Other lines are asked about only once they are asked for');
+    await capture(`${mode}-mine`);
+
+    await press(all);
+    await list.waitFor();
+    await chosen(all);
+    const rows = page.locator('[data-testid^="leaves-"]');
+    assert.deepEqual((await rows.evaluateAll(nodes => nodes.map(node => node.getAttribute('data-testid')!))).sort(), ['leaves-toKojori', ...leavesAcross.map(w => `leaves-${w.key}`)].sort());
+    const kojori = await id('leaves-toKojori').innerText();
+    assert.match(kojori, /380[\s\S]*316/);
+    if (russian) assert.match(await line.innerText(), /374[\s\S]*→\s*.*Табахмела/);
+    if (denied) {
+      await line.filter({ hasText: 'Время неизвестно' }).waitFor();
+      await id('missing-silent').waitFor();
+      assert.doesNotMatch(await list.innerText(), /TTC онлайн/);
+    } else await line.filter({ hasText: russian ? /TTC онлайн[\s\S]*11\s*мин/ : /11/ }).waitFor();
+    await page.waitForTimeout(500);
+    const plans = others().filter(path => path.includes('/schedule'));
+    if (!denied) assert.equal(plans.length, leavesAcross.length);
+    assert.deepEqual(others(), plans, 'The list needs timetables only');
+    await capture(`${mode}-all`);
+
+    // A line is only looked at, and back leads to the same list.
+    for (const leave of [() => back.click(), () => page.goBack()]) {
+      await press(line);
+      await ride.waitFor();
+      await page.waitForTimeout(500);
+      await leave();
+      await ride.waitFor({ state: 'hidden' });
+      await list.waitFor();
+      await chosen(all);
+    }
+    await untouched();
+
+    await press(mine);
+    await ownBoard();
+
+    // Another stop, this one again, and another tab begin with the trip.
+    await press(all);
+    await list.waitFor();
+    await nextStop.click();
+    await page.locator('[data-testid^="looking-stop-"]').waitFor();
+    await ownBoard();
+    if (russian) {
+      await page.getByRole('button', { name: 'Вернуться к своей остановке' }).last().click();
+      await id(`active-boarding-stop-${across.id}`).waitFor();
+      await ownBoard();
+      await press(all);
+      await list.waitFor();
+      await page.getByTestId('explore-map').getByRole('button', { name: /Шиндиси/ }).first().dispatchEvent('click');
+      await ownBoard();
+      await all.waitFor();
+      await press(all);
+      await list.waitFor();
+      await page.getByRole('tab', { name: 'Настройки', exact: true }).click();
+      await list.waitFor({ state: 'hidden' });
+      await page.goBack();
+      await all.waitFor();
+      await ownBoard();
+      await chosen(mine);
+    }
+    assert.equal(await located(), 0);
+    assert.equal(reports, 0);
+    assert.deepEqual(errors, []);
+    await untouched();
+    await context.close();
+    console.log(`Nearby ${look.name}${mode} passed`);
+    return;
+  }
+  if (mode === 'shared-unread') {
+    // The trip never says that something is wrong: its own buses are all it promises.
+    await id('next-bus').waitFor();
+    await page.waitForTimeout(1_000);
+    for (const line of ['380', '316']) assert.equal(await id(`route-tag-${line}`).count(), 1);
+    for (const line of ['324', '374', '382']) assert.equal(await id(`route-tag-${line}`).count(), 0);
+    assert.equal(await page.locator('[data-testid^="no-ride-"]').count(), 0);
+    assert.deepEqual(await stored(), initial);
+    assert.deepEqual(errors, []);
+    await context.close();
+    console.log('Nearby shared-unread passed');
+    return;
+  }
+  if (mode === 'shared') {
+    const clear = id('exit-clear'), five = ['380', '316', '324', '374', '382'], others = () => asked.filter(path => alsoThere.some(({ route }) => path.includes(route.id)));
+    const tags = async (...lines: string[]) => {
+      await page.waitForFunction(count => document.querySelectorAll('[data-testid^="route-tag-"]').length === count, lines.length);
+      for (const line of lines) assert.equal(await id(`route-tag-${line}`).count(), 1, line);
+    };
+    const stopNow = (stopId: string) => page.waitForFunction(([k, one, wanted]) =>
+      (JSON.parse(localStorage.getItem(k!)!) as FavoritesState).favorites.find(item => item.id === one)!.stopId === wanted, [key, toTbilisi.id, stopId]);
+    const until = (exit: string | null) => page.waitForFunction(([k, one, wanted]) =>
+      (JSON.parse(localStorage.getItem(k!)!) as FavoritesState).favorites.find(item => item.id === one)!.exit?.id === (wanted ?? undefined), [key, toTbilisi.id, exit]);
+    // From Kojori only its own two go to the city, and nobody else is asked about.
+    await id('active-boarding-stop-1:3078').waitFor();
+    await id('next-bus').waitFor();
+    await tags('380', '316');
+    await page.waitForTimeout(700);
+    assert.deepEqual(others(), []);
+
+    // The stop looked at counts, though the trip is boarded in Kojori still.
+    await lookAtShindisi();
+    await seen324.waitFor();
+    await tags(...five);
+    assert.equal(await id('stop-all-buses').count(), 0, 'Everything is there already');
+    assert.equal(await clear.count(), 0, 'No exit that nobody has chosen');
+    assert.deepEqual(await stored(), initial);
+    await capture('shared-look');
+
+    // Boarded there, it is the same trip with its own two lines.
+    await press(id('scene-board-here'));
+    await stopNow(shindisi.id);
+    await id(`active-boarding-stop-${shindisi.id}`).waitFor();
+    await seen324.waitFor();
+    const boarded = await stored(), mine = boarded.favorites.find(({ id: one }) => one === toTbilisi.id)!;
+    assert.deepEqual([...new Set(mine.boardings.map(({ route }) => route.shortName))].sort(), ['316', '380']);
+    assert.ok(!('exit' in mine || 'exitFrom' in mine || 'own' in mine));
+    assert.deepEqual(boarded.favorites[0], toKojori);
+    await capture('shared-board');
+
+    await page.getByRole('tab').nth(1).click();
+    for (const line of five) await id(`timetable-route-${line}`).waitFor();
+    assert.equal(await id('timetable-exit').getByTestId('exit-clear').count(), 0);
+    await capture('shared-timetable');
+    await page.goto(origin + '/app/');
+    await seen324.waitFor();
+    if (russian) {
+      await page.getByRole('button', { name: 'Тбилиси', exact: true }).first().click();
+      const card = id(`start-${toTbilisi.id}`);
+      if (!await card.count()) await id('card-direction-toggle').click();
+      await card.waitFor();
+      await page.waitForFunction(name => /324 \S*13:45/.test(document.querySelector(`[data-testid="${name}"]`)?.getAttribute('aria-label') ?? ''), `start-${toTbilisi.id}`);
+      assert.doesNotMatch((await card.getAttribute('aria-label'))!, /Куда:/);
+      await capture('shared-start');
+      await page.goBack();
+      await card.waitFor({ state: 'hidden' });
+    }
+
+    // An exit comes first: the 324 does not stop there. Without it everything is back.
+    await press(id('exit-choose').first());
+    await id('exit-search').fill('4636');
+    await press(id('exit-1:4636'));
+    await until('1:4636');
+    await tags('380', '316', '374', '382');
+    await seen324.waitFor({ state: 'hidden' });
+    await clear.first().click();
+    await until(null);
+    await tags(...five);
+    await seen324.waitFor();
+    assert.deepEqual(await stored(), boarded);
+    assert.equal(await located(), 0);
+    assert.equal(reports, 0);
+    assert.deepEqual(errors, []);
+    await context.close();
+    console.log(`Nearby ${look.name}shared passed`);
+    return;
+  }
+  if (mode === 'exit-unread') {
+    // The lines of the city did not come: nobody says which buses go there, and nobody guesses.
+    await id('no-ride-failed').first().waitFor();
+    assert.equal(await id('next-bus').count(), 0);
+    await capture('exit-unread');
+    unread = false;
+    await id('no-ride-failed').first().getByTestId('retry').click();
+    await id('next-bus').waitFor();
+    assert.equal(await id('no-ride-failed').count(), 0, 'Known to one tab, known to all');
+    assert.deepEqual(await stored(), initial);
+    assert.deepEqual(errors, []);
+    await context.close();
+    console.log('Nearby exit-unread passed');
+    return;
+  }
+  if (onMap) {
+    const trip = mode === 'exit-map' ? boardedShindisi : boardedAcross;
+    const allowed = new Set(exitsOf(network, trip).map(exit => exit.stop.id));
+    const map = id('exit-map'), search = id('exit-search'), take = id('exit-take'), list = id('exit-on-map');
+    const exitNow = async () => (await stored()).favorites.find(({ id: one }) => one === trip.id)!.exit?.id;
+    const until = (exit: string | null) => page.waitForFunction(([k, one, wanted]) =>
+      (JSON.parse(localStorage.getItem(k!)!) as FavoritesState).favorites.find(item => item.id === one)!.exit?.id === (wanted ?? undefined), [key, trip.id, exit]);
+    const sign = (stopId: string) => map.getByRole('button', { name: new RegExp(`, #${stopId.slice(2)}$`) });
+    /** The stops drawn where a finger can reach them: under the header, over the card, with nothing on top. */
+    const drawn = () => map.getByRole('button', { name: /, #\d+$/ }).evaluateAll(nodes => nodes.flatMap(node => {
+      const box = node.getBoundingClientRect(), x = box.x + box.width / 2, y = box.y + box.height * 0.75;
+      const over = document.elementFromPoint(x, y);
+      return over?.closest('[data-testid="city-map"]') ? [{ id: `1:${/#(\d+)$/.exec(node.getAttribute('aria-label')!)![1]}`, x, y }] : [];
+    }));
+    /** A finger on the picture itself, at the foot of the sign. */
+    const tap = async (stopId: string) => {
+      await sign(stopId).waitFor({ state: 'attached' });
+      await page.waitForTimeout(400);
+      const at = (await drawn()).find(one => one.id === stopId);
+      assert.ok(at, `${stopId} is not within reach`);
+      await page.touchscreen.tap(at.x, at.y);
+      await id(`exit-look-${stopId}`).waitFor();
+    };
+    const others = () => new Set(asked.filter(path => alsoThere.some(({ route }) => path.includes(route.id))));
+    /** What the board under it asks about by itself. */
+    let board = new Set<string>();
+    const quiet = () => assert.deepEqual([...others()].filter(path => !board.has(path)), [], 'The map asks TTC nothing');
+    const openMap = async () => {
+      await press(list);
+      await map.waitFor();
+      await page.waitForTimeout(600);
+    };
+    const type = async (stopId: string) => {
+      await search.fill(stopId.slice(2));
+      await id(`exit-${stopId}`).waitFor();
+    };
+    await id(`active-boarding-stop-${trip.stopId}`).waitFor();
+    if (mode === 'exit-map') await seen324.waitFor();
+    await page.waitForTimeout(1_000);
+    board = others();
+    if (mode === 'exit-map-back') assert.equal(board.size, 0);
+    await press(id('exit-choose').first());
+    await id('exit-picker').waitFor();
+    await id('exit-close').waitFor();
+    await capture(`${mode}-list`);
+    await openMap();
+    await capture(`${mode}-start`);
+    // No stop but those of the list, and the one across the street is none of them.
+    const shown = (await drawn()).map(one => one.id);
+    assert.ok(shown.includes(trip.stopId!) && shown.length > 3, `Only ${shown.length} stops at first`);
+    assert.deepEqual(shown.filter(one => one !== trip.stopId && !allowed.has(one)), []);
+
+    if (mode === 'exit-map-back') {
+      // Left out at present: it says why, and there is nothing to press.
+      const back3084 = async (stopId: string) => {
+        await back.click();
+        await type(stopId);
+        await openMap();
+        await tap(stopId);
+      };
+      await back3084('1:4580');
+      assert.match(await id('exit-look-1:4580').innerText(), /380/);
+      assert.equal(await take.count(), 0, 'A stop that is left out cannot be taken');
+      await capture(`${mode}-left-out`);
+      await back3084('1:4187');
+      const only316 = await id('exit-look-1:4187').innerText();
+      assert.match(only316, /#4187 · 316 ·/);
+      await back3084('1:3436');
+      assert.match(await id('exit-look-1:3436').innerText(), /#3436 · (380, 316|316, 380) ·/);
+      await untouched();
+      quiet();
+      await capture(`${mode}-3436`);
+      await take.click();
+      await until('1:3436');
+      await id('exit-picker').waitFor({ state: 'hidden' });
+    } else {
+      const [freedom, too] = ['1:3639', '1:3894'];
+      // Looking around chooses nothing.
+      const open = await map.getByTestId('city-map').boundingBox();
+      const middle = { x: open!.x + open!.width / 2, y: open!.y + open!.height * 0.45 };
+      const before = await sign(trip.stopId!).boundingBox();
+      await page.mouse.move(middle.x, middle.y);
+      await page.mouse.down();
+      await page.mouse.move(middle.x - 60, middle.y + 40, { steps: 6 });
+      await page.mouse.up();
+      await page.waitForTimeout(300);
+      const moved = await sign(trip.stopId!).boundingBox();
+      assert.ok(Math.abs(moved!.x - before!.x + 60) < 12 && Math.abs(moved!.y - before!.y - 40) < 12, 'The map follows the finger');
+      const wide = (await drawn()).length;
+      await page.mouse.wheel(0, 500);
+      await page.waitForTimeout(500);
+      const far = await sign(trip.stopId!).boundingBox();
+      assert.ok(far!.x !== moved!.x || (await drawn()).length !== wide, 'The wheel zooms');
+      await page.mouse.wheel(0, -500);
+      await page.waitForTimeout(500);
+      // The first stop within reach, then away from it.
+      const some = (await drawn()).find(one => one.id !== trip.stopId)!;
+      await page.touchscreen.tap(some.x, some.y);
+      await take.waitFor();
+      await capture(`${mode}-look`);
+      await id('exit-unlook').click();
+      await take.waitFor({ state: 'hidden' });
+      await untouched();
+
+      // Where one boards one does not get off.
+      await back.click();
+      await map.waitFor({ state: 'hidden' });
+      await openMap();
+      await tap(trip.stopId!);
+      assert.equal(await take.count(), 0);
+      await back.click();
+
+      // What was typed leads the map there, and is still there after it.
+      const typed = { ru: 'свобод', en: 'freedom', ka: 'თავისუფლ' }[look.language];
+      await search.fill(typed);
+      await id(`exit-${too}`).waitFor();
+      await openMap();
+      await capture(`${mode}-typed`);
+      await tap(freedom);
+      for (const line of ['316', '324', '374', '380', '382']) assert.ok((await id(`exit-look-${freedom}`).innerText()).includes(line), `${line} goes to ${freedom}`);
+      await capture(`${mode}-freedom`);
+      await id(`exit-beside-${too}`).click();
+      await id(`exit-look-${too}`).waitFor();
+      await capture(`${mode}-beside`);
+      for (const leave of [() => page.goBack(), () => page.keyboard.press('Escape')]) {
+        await leave();
+        await map.waitFor({ state: 'hidden' });
+        assert.equal(await search.inputValue(), typed);
+        assert.equal(await page.locator('[data-testid^="exit-1:"]').count(), 2);
+        await untouched();
+        await openMap();
+      }
+      await tap(freedom);
+      quiet();
+      await take.click();
+      await id('exit-picker').waitFor({ state: 'hidden' });
+      await until(freedom);
+      const { exit: _, ...rest } = (await stored()).favorites.find(({ id: one }) => one === trip.id)!;
+      assert.deepEqual(rest, trip, 'Only the exit is new');
+      await id(`active-boarding-stop-${trip.stopId}`).waitFor();
+
+      // Another one instead, from the flag to the platform beside it.
+      await press(id('exit-choose').first());
+      await openMap();
+      await capture(`${mode}-chosen`);
+      await tap(freedom);
+      assert.equal(await take.count(), 0, 'It is chosen already');
+      await id(`exit-beside-${too}`).click();
+      assert.equal(await exitNow(), freedom);
+      await capture(`${mode}-change`);
+      await take.click();
+      await until(too);
+      await id('exit-picker').waitFor({ state: 'hidden' });
+    }
+    // Closing the map as a whole leaves nothing behind, and the stop can still be taken away in the list.
+    const chosen = await exitNow();
+    await press(id('exit-choose').first());
+    await openMap();
+    await id('stage-close').click();
+    await id('exit-picker').waitFor({ state: 'hidden' });
+    assert.equal(await exitNow(), chosen);
+    await page.waitForFunction(() => !(window.history.state as { over?: number } | null)?.over);
+    await press(id('exit-choose').first());
+    await press(id('exit-remove'));
+    await until(null);
+    assert.deepEqual(await stored(), initial);
+    if (russian && mode === 'exit-map') {
+      // In the editor it is a draft: the browser's back leads from the map to the list, and only saving keeps the stop.
+      await page.getByRole('tab', { name: 'Настройки', exact: true }).click();
+      await id('settings-section-commute').click();
+      for (const saves of [false, true]) {
+        await id(`settings-trip-${trip.id}`).getByRole('button').first().click();
+        const save = page.getByRole('button', { name: 'Сохранить поездку' });
+        await save.waitFor();
+        await id('exit-choose').last().click();
+        await openMap();
+        await page.goBack();
+        await map.waitFor({ state: 'hidden' });
+        await type('1:3639');
+        await openMap();
+        await tap('1:3639');
+        await take.click();
+        await id('exit-picker').waitFor({ state: 'hidden' });
+        assert.match(await id('exit-choose').last().innerText(), /Свободы/);
+        assert.deepEqual(await stored(), initial);
+        if (saves) {
+          await save.click();
+          await until('1:3639');
+        } else await page.goBack();
+        await save.waitFor({ state: 'hidden' });
+        if (!saves) assert.deepEqual(await stored(), initial);
+      }
+    }
+    assert.equal(await located(), 0, 'Nobody asks where the rider is');
+    assert.equal(reports, 0);
+    assert.deepEqual(errors, []);
+    await context.close();
+    console.log(`Nearby ${look.name}${mode} passed`);
+    return;
+  }
+  if (mode === 'exit') {
+    const [boarding, freedom] = ['1:3078', '1:3639'];
+    const mine = id('exit-row'), choose = mine.getByTestId('exit-choose'), clear = mine.getByTestId('exit-clear'), next = id('next-bus');
+    const saved = async () => (await stored()).favorites.find(({ id: trip }) => trip === toTbilisi.id)!;
+    /** Nothing but the exit has changed. */
+    const kept = async (exit: string | undefined) => {
+      const { exit: now, ...rest } = await saved();
+      assert.equal(now?.id, exit);
+      assert.deepEqual({ ...await stored(), favorites: (await stored()).favorites.map(trip => trip.id === toTbilisi.id ? rest : trip) }, initial);
+    };
+    const until = (exit: string | null) => page.waitForFunction(([k, trip, wanted]) =>
+      (JSON.parse(localStorage.getItem(k!)!) as FavoritesState).favorites.find(item => item.id === trip)!.exit?.id === (wanted ?? undefined), [key, toTbilisi.id, exit]);
+    await id(`active-boarding-stop-${boarding}`).waitFor();
+    await choose.waitFor();
+    await kept(undefined);
+    await capture('exit-none');
+    await press(choose);
+    await id('exit-picker').waitFor();
+    await id('exit-1:3782').waitFor();
+    await capture('exit-picker');
+    await id('exit-search').fill({ ru: 'свобод', en: 'freedom', ka: 'თავისუფლ' }[look.language]);
+    await id('exit-1:3894').waitFor();
+    assert.deepEqual(await page.locator('[data-testid^="exit-1:"]').evaluateAll(all => all.map(node => node.getAttribute('data-testid'))), [`exit-${freedom}`, 'exit-1:3894']);
+    await capture('exit-search');
+    await press(id(`exit-${freedom}`));
+    await id('exit-picker').waitFor({ state: 'hidden' });
+    await until(freedom);
+    await kept(freedom);
+    await id(`active-boarding-stop-${boarding}`).waitFor();
+    if (russian) assert.match(await choose.innerText(), /Куда:.*Свободы/);
+    await capture('exit-set');
+
+    // Another line is asked about only where it goes to the exit. From Shindisi 324, 374 and 382 do, and TTC sees the 324.
+    const others = () => asked.filter(path => alsoThere.some(({ route }) => path.includes(route.id)));
+    assert.deepEqual(others(), []);
+    await lookAtShindisi();
+    await seen324.waitFor();
+    for (const line of ['324', '374', '382', '380', '316']) await id(`route-tag-${line}`).waitFor();
+    await kept(freedom);
+    await capture('exit-shindisi');
+    // Here everything goes there, and there is nothing to add.
+    assert.equal(await id('stop-all-buses').count(), 0);
+
+    // Another tab and a restart find it as it was.
+    await page.getByRole('tab').nth(1).click();
+    await id('timetable-exit').getByTestId('exit-clear').waitFor();
+    await capture('exit-timetable');
+    await page.goto(origin + '/app/');
+    await clear.waitFor();
+    await kept(freedom);
+
+    if (russian) {
+      await page.getByRole('button', { name: 'Тбилиси', exact: true }).first().click();
+      const card = id(`start-${toTbilisi.id}`);
+      // The way back is the first to be seen, and knows nothing of this exit.
+      assert.doesNotMatch((await id(`start-${toKojori.id}`).getAttribute('aria-label'))!, /Куда:/);
+      await id('card-direction-toggle').click();
+      await card.waitFor();
+      assert.match((await card.getAttribute('aria-label'))!, /Куда: Площадь Свободы/);
+      await page.getByText(/Центр Коджори → Площадь Свободы/).first().waitFor();
+      await capture('exit-start');
+      await page.goBack();
+      await card.waitFor({ state: 'hidden' });
+    }
+
+    // Right on the map: off at Shindisi. Past it nothing goes there, and all buses of that stop are still a tap away.
+    await lookAtShindisi();
+    await press(mine.getByTestId('exit-here'));
+    await until(shindisi.id);
+    await kept(shindisi.id);
+    await id(`active-boarding-stop-${boarding}`).waitFor();
+    await lookAtShindisi();
+    await id('no-ride-here').waitFor();
+    await nextStop.click();
+    await id('no-ride-none').waitFor();
+    assert.equal(await next.count(), 0, 'No bus that goes elsewhere');
+    await capture('exit-nothing');
+    await page.getByRole('button', { name: { ru: 'Предыдущая остановка', en: 'Previous stop', ka: 'წინა გაჩერება' }[look.language], exact: true }).click();
+    await id('no-ride-here').waitFor();
+    await press(id('stop-all-buses'));
+    await id(`all-at-${shindisi.id}`).waitFor();
+    assert.equal(await page.locator('[data-testid^="leaves-"]').count(), alsoThere.length + 1);
+    await press(id('stop-my-trip'));
+    await id('no-ride-here').waitFor();
+
+    await clear.click();
+    await until(null);
+    // As it was before, down to the last byte of the trip.
+    assert.deepEqual(await stored(), initial);
+    await next.waitFor();
+    assert.equal(await located(), 0);
+    assert.equal(reports, 0);
+    assert.deepEqual(errors, []);
+    await context.close();
+    console.log(`Nearby ${look.name}${mode} passed`);
     return;
   }
   if (mode === 'over') await page.getByRole('button', { name: 'Тбилиси', exact: true }).first().click();
@@ -572,6 +1124,12 @@ const only = process.argv.slice(2);
 const all = ([
   ['preview'], ['denied'], ['save'], ['no-timetable'], ['rough'], ['hung'], ['over'], ['kojori'], ['road'], ['lost'], ['silent'], ['scroll'], ['scroll', { ...PHONE, name: 'moves-', moves: true }],
   ['scroll', { ...PHONE, name: 'wide-', width: 1_100, height: 800 }], ['first'],
+  ['stop'], ['stop-silent'], ['stop', { name: 'wide-', language: 'ru', width: 1_100, height: 800, scheme: 'light' }],
+  ['stop', { name: 'ka-narrow-dark-', language: 'ka', width: 320, height: 640, scheme: 'dark' }], ['stop', { ...PHONE, name: 'en-', language: 'en' }],
+  ['shared'], ['shared-unread'], ['shared', { name: 'ka-narrow-dark-', language: 'ka', width: 320, height: 640, scheme: 'dark' }], ['shared', { name: 'en-wide-', language: 'en', width: 1_100, height: 800, scheme: 'light' }],
+  ['exit-unread'], ['brought'], ['exit'], ['exit', { name: 'ka-narrow-dark-', language: 'ka', width: 320, height: 640, scheme: 'dark' }], ['exit', { name: 'en-wide-', language: 'en', width: 1_100, height: 800, scheme: 'light' }],
+  ['exit-map'], ['exit-map-back'], ['exit-map', { name: 'ka-narrow-dark-', language: 'ka', width: 320, height: 640, scheme: 'dark' }],
+  ['exit-map', { name: 'en-wide-', language: 'en', width: 1_100, height: 800, scheme: 'light' }],
   ['preview', { name: 'ka-narrow-dark-', language: 'ka', width: 320, height: 640, scheme: 'dark' }],
   ['preview', { name: 'en-wide-', language: 'en', width: 1_100, height: 800, scheme: 'light' }],
 ] as [Mode, Look?][]).filter(([mode]) => !only.length || only.includes(mode));

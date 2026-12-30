@@ -1,4 +1,4 @@
-import { reverseTrip, tripDistance, tripStopId, type Favorite } from './model';
+import { reverseTrip, stopsDistance, tripDistance, tripStopId, tripStops, type Favorite } from './model';
 
 type Place = { latitude: number; longitude: number; timestamp: number; accuracy: number };
 
@@ -24,7 +24,7 @@ function doubt(place: Place, at: number) {
 /** To the stop whose buses the card of the trip shows; Infinity when nobody knows where it is. */
 function boardingDistance(trip: Favorite, place: Place) {
   const stopId = tripStopId(trip);
-  return tripDistance({ ...trip, boardings: trip.boardings.filter(({ stop }) => stop.id === stopId) }, place);
+  return stopsDistance(tripStops(trip).filter(({ id }) => id === stopId), place);
 }
 
 /**

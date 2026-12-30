@@ -2,7 +2,10 @@ import type { ArrivalTime, SchedulePeriod } from '@/services/ttc';
 
 import { servedInstead, skippedBetween } from './detours';
 import { kojoriPatternDirection, type KojoriDirection } from './kojori';
-import { arrivalsByRoad, boardingKey, distanceMeters, isMinibus, lookupStopId, mergeTransitArrivals, scheduledDepartures, transitTime, type Boarding, type TransitDeparture } from './model';
+import {
+  activeBoardings, arrivalsByRoad, boardingKey, distanceMeters, isMinibus, lookupStopId, mergeTransitArrivals, patternKey, scheduledDepartures, transitTime,
+  type Boarding, type Favorite, type TransitDeparture,
+} from './model';
 import type { rideSource } from './nearby-ride';
 import { networkStopInfo, type Network, type NetworkStop, type Way } from './network';
 
@@ -124,16 +127,42 @@ function joinKojori<T extends BoardRow>(rows: T[], distances: Map<string, number
   }, rows);
 }
 
+/** Every line and direction once, from the nearest stop that `fits` it. */
+function boardable(network: Network, distances: Map<string, number>, reach: number, fits: (way: Way, index: number) => boolean) {
+  const rows = network.ways.flatMap((way): BoardRow[] => {
+    const near = nearestStop(way, distances, reach, index => fits(way, index));
+    return near ? [{ key: way.key, ways: [way], stop: way.stops[near.index]!, meters: near.meters, kojori: directionOf(way) }] : [];
+  });
+  return joinKojori(rows, distances);
+}
+
+/**
+ * What leaves from this very stop, not from the one across the street: every line that goes on from it, however short the
+ * rest of its way is. Null for a stop that is not in the network.
+ */
+export function leavingFrom(network: Network, stopId: string) {
+  const stop = network.stopById.get(stopId);
+  if (!stop) return null;
+  return {
+    stop,
+    rows: boardable(network, new Map([[stop.id, 0]]), 0, () => true),
+    /** Lines that leave it out at present. */
+    leftOut: network.ways.filter(way => way.stops.slice(0, -1).includes(stop) && isLeftOut(way, stop)),
+  };
+}
+
+/** Whether a line that goes on from the stop is not among those a trip is boarded with there. */
+export function leavesMoreThan({ rows, leftOut }: NonNullable<ReturnType<typeof leavingFrom>>, trip: Favorite) {
+  const own = new Set(activeBoardings(trip).map(patternKey));
+  return [...rows.flatMap(({ ways }) => ways), ...leftOut].some(({ key }) => !own.has(key));
+}
+
 /** What leaves around a place: every line and direction once, from its nearest stop. */
 export function leavingAround(network: Network, place: Place, around?: number): BoardRow[] {
   const farthest = around ?? LOOK_AROUND_M.at(-1)!;
   // The other of 380 and 316 may be had a little farther on.
   const distances = distancesFrom(network, place, farthest + BOTH_WORTH_M);
-  const rows = network.ways.flatMap((way): BoardRow[] => {
-    const near = nearestStop(way, distances, farthest, index => leadsAway(way, index));
-    return near ? [{ key: way.key, ways: [way], stop: way.stops[near.index]!, meters: near.meters, kojori: directionOf(way) }] : [];
-  });
-  const joined = joinKojori(rows, distances);
+  const joined = boardable(network, distances, farthest, leadsAway);
   if (around != null) return joined;
   const reach = LOOK_AROUND_M.find(meters => joined.filter(row => row.meters <= meters).length >= ENOUGH_ROWS
     || (meters === NEARBY_M && joined.some(row => row.meters <= meters))) ?? farthest;

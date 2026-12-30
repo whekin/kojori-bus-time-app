@@ -21,7 +21,7 @@ export function TripThumbnail({ trip, size }: { trip: Favorite; size: number }) 
     <View style={{ width: size, height: size, borderRadius: 14, overflow: 'hidden', backgroundColor: alpha(color, '18') }}>
       {kojoriTripDirection(trip)
         ? <TripPostcard trip={trip} height={size} covered={0} />
-        : <Destination boarding={activeBoardings(trip)[0]} color={color} size={size} />}
+        : <Destination boarding={activeBoardings(trip)[0] ?? trip.boardings[0]!} color={color} size={size} />}
     </View>
   );
 }

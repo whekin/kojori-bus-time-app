@@ -85,12 +85,21 @@ function languagesOf(query: string): ResolvedLanguage[] {
   return ['en'];
 }
 
+/** Tsavkisi is also typed as Тсавкиси. Match the village as soon as the prefix is clear. */
+const queryOf = (typed: string) => plain(typed).replace(/(^| )тсавк/g, '$1цавк');
+
+/** Whether a stop is called what was typed, or has that number on its sign. */
+export function stopMatches({ stopNames }: NetworkIndex, stop: NetworkStop, typed: string) {
+  const query = queryOf(typed).replace(/^#/, '');
+  if (!query || stop.id.split(':').at(-1)!.startsWith(query)) return true;
+  return languagesOf(query).some(language => match(stopNames(stop, language), query) > 0);
+}
+
 export function searchNetwork(
   { network, stopNames, lineNames }: NetworkIndex, routes: TransitRoute[], destinations: Destination[],
   typed: string, language: ResolvedLanguage, own: OwnStopNames = {},
 ): SearchResults {
-  // Tsavkisi is also typed as Тсавкиси. Match the village as soon as the prefix is clear.
-  const query = plain(typed).replace(/(^| )тсавк/g, '$1цавк');
+  const query = queryOf(typed);
   if (!query) return { lines: [], stops: [], places: [], placesFirst: false };
   const languages = languagesOf(query);
 

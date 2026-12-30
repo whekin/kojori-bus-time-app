@@ -12,9 +12,12 @@ import {
 } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 
+import { AllAtStop } from "@/components/all-at-stop";
 import { DepartureBoard } from "@/components/departure-board";
+import { FollowedStrip } from "@/components/followed-strip";
 import { StopHeader } from "@/components/stop-header";
 import { TakeAlong } from "@/components/take-along";
+import { NoRide } from "@/components/trip-exit";
 import { TripOverMap } from "@/components/trip-over-map";
 import { TtcStatusButton } from "@/components/ttc-status-button";
 import { ScrollAlong, useScrollAlong } from "@/components/unfold";
@@ -42,7 +45,7 @@ function TripPanel({ trip, isActive, now }: { trip: Favorite; isActive: boolean;
   const tabInset = useBottomTabInset();
   const { localizedStopName } = useI18n();
   const { setStop } = useFavorites();
-  const { stop, patternStops, board, boardTrip } = useStopBoard(trip, isActive, now);
+  const { stop, joined, network, board, boardTrip, ride, all } = useStopBoard(trip, isActive, now);
   const [isRefreshing, setIsRefreshing] = useState(false);
   const stops = tripStops(trip);
   const covered = insets.bottom + tabInset;
@@ -75,7 +78,7 @@ function TripPanel({ trip, isActive, now }: { trip: Favorite; isActive: boolean;
         />
       }
     >
-      <StopHeader trip={trip} stop={stop} patternStops={patternStops} />
+      <StopHeader trip={trip} stop={stop} joined={joined} network={network} all={all} />
       {stops.length > 1 ? (
         <View style={styles.chips}>
           {stops.map((item) => {
@@ -98,7 +101,11 @@ function TripPanel({ trip, isActive, now }: { trip: Favorite; isActive: boolean;
         </View>
       ) : null}
       <ScrollAlong value={scroller}>
-        <DepartureBoard board={board} trip={boardTrip} passing={stop.looking != null} />
+        {all?.shown
+          ? <AllAtStop key={all.stop.id} all={all} isActive={isActive} now={now} />
+          : ride.trouble && trip.exit
+          ? <View style={styles.noRide}><FollowedStrip board={board} opened={null} /><NoRide ride={ride} exit={trip.exit} /></View>
+          : <DepartureBoard board={board} trip={boardTrip} passing={stop.looking != null} />}
       </ScrollAlong>
     </ScrollView>
     <TakeAlong trip={trip} />
@@ -163,7 +170,7 @@ export default function HomeScreen({
   const mapBeside = useMapBeside();
   const { state, selected, select, setStop } = useFavorites();
   const fromStart = useTripStart();
-  const { focus, clearFocus, lookAt } = useMapFocus();
+  const { focus, allAt, showAllAt, clearFocus, lookAt } = useMapFocus();
   const { followed } = useFollow();
   const { widgetFavoriteId, widgetMode, widgetStopId } = useGlobalSearchParams<{
     widgetFavoriteId?: string;
@@ -237,6 +244,12 @@ export default function HomeScreen({
     if (strayFocus) clearFocus();
   }, [clearFocus, strayFocus]);
 
+  // Buses opens with the trip's own ones, also after another tab or another trip.
+  const leftAll = allAt != null && !(isActive && allAt.startsWith(`${selected?.id}/`));
+  useEffect(() => {
+    if (leftAll) showAllAt(null);
+  }, [leftAll, showAllAt]);
+
   if (!selected) {
     return (
       <View style={[styles.screen, { paddingTop: insets.top }]}>
@@ -299,6 +312,7 @@ function createStyles(C: AppColors) {
     noTripsButtonText: { fontSize: 16, fontWeight: "800" },
     panelList: { flex: 1 },
     panel: { flexGrow: 1, paddingTop: 12, gap: 12 },
+    noRide: { paddingHorizontal: 16 },
     chips: { flexDirection: "row", flexWrap: "wrap", gap: 8, paddingHorizontal: 16 },
     chip: {
       height: 36,

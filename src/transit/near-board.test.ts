@@ -6,9 +6,10 @@ import catalog from '@/assets/ttc-routes.json';
 import type { ArrivalTime, SchedulePeriod } from '@/services/ttc';
 
 import { setDrivenAgain } from './detours';
-import type { TransitRoute } from './model';
+import { readyKojoriTrips } from './legacy';
+import type { Favorite, TransitRoute } from './model';
 import {
-  AROUND_STOP_M, askedStopId, boardNearest, boardOrder, canCatch, directTo, leavingAround, leftOutAt, linesTo, nextInTime, nextOf, plannedAndSeen, walkMinutes,
+  AROUND_STOP_M, askedStopId, boardNearest, boardOrder, canCatch, directTo, leavesMoreThan, leavingAround, leavingFrom, leftOutAt, linesTo, nextInTime, nextOf, plannedAndSeen, walkMinutes,
   type BoardRow,
 } from './near-board';
 import { boardingOf, readNetwork, type NetworkFile } from './network';
@@ -34,6 +35,54 @@ describe('the network inside the app', () => {
   it('starts 380 and 316 to Kojori where they really start', () => {
     expect(network.waysOf('1:R97505').find(({ patternSuffix }) => patternSuffix === '0:01')?.stops[0]?.id).toBe('1:2994');
     expect(network.waysOf('1:R98445').find(({ patternSuffix }) => patternSuffix === '1:01')?.stops[0]?.id).toBe('1:2994');
+  });
+});
+
+describe('everything that leaves from one stop', () => {
+  const lines = (stopId: string) => leavingFrom(network, stopId)!.rows.flatMap(({ ways }) => ways.map(({ route }) => route.shortName)).sort();
+
+  it('has each side of the road in Shindisi by itself, with where the lines go', () => {
+    const { rows, leftOut } = leavingFrom(network, '1:3645')!;
+    expect(lines('1:3645')).toEqual(['316', '324', '374', '380', '382']);
+    expect(numbers(rows)).toContain('380+316');
+    expect(rows.every(({ ways }) => ways.every(({ headsign }) => headsign.en === 'Baratashvili St'))).toBe(true);
+    expect(leftOut).toEqual([]);
+    expect(lines('1:3084')).toEqual(['316', '374', '380', '382']);
+    expect(leavingFrom(network, '1:3084')!.rows.some(({ ways }) => ways.some(({ headsign }) => headsign.en === 'Baratashvili St'))).toBe(false);
+  });
+
+  it('has at every stop exactly the lines that go on from it, each once and from nowhere else', () => {
+    for (const stop of network.stops) {
+      const { rows, leftOut } = leavingFrom(network, stop.id)!;
+      const listed = [...rows.flatMap(({ ways }) => ways), ...leftOut].map(({ key }) => key);
+      const goOn = network.ways.filter(({ stops }) => stops.slice(0, -1).includes(stop)).map(({ key }) => key);
+      expect(listed.sort()).toEqual(goOn.sort());
+      expect(rows.every(row => row.stop === stop && row.meters === 0)).toBe(true);
+    }
+  });
+
+  it('keeps a line that has less than 700 m left, and nothing where a line ends', () => {
+    const way = network.ways.find(({ route, patternSuffix }) => route.shortName === '324' && patternSuffix === '1:01')!;
+    const [before, end] = way.stops.slice(-2);
+    expect(lines(before!.id)).toContain('324');
+    expect(leavingFrom(network, end!.id)!.rows.some(({ ways }) => ways.includes(way))).toBe(false);
+  });
+
+  it('tells apart what does not come at present, and knows nothing of a stop of its own', () => {
+    const { rows, leftOut } = leavingFrom(network, '1:4576')!;
+    expect(rows.some(({ ways }) => ways.some(({ key }) => key === '1:R97505/1:01'))).toBe(false);
+    expect(leftOut.map(({ key }) => key)).toContain('1:R97505/1:01');
+    expect(leavingFrom(network, 'nowhere')).toBeNull();
+  });
+
+  it('is offered only where it adds something to the trip', () => {
+    const from = (stopId: string) => leavesMoreThan(leavingFrom(network, stopId)!, readyKojoriTrips('toTbilisi', stopId).toTbilisi);
+    expect(from('1:3645')).toBe(true);
+    expect(from('1:3078')).toBe(false);
+    // The trip has one of the two there.
+    const both = readyKojoriTrips('toTbilisi', '1:3078').toTbilisi;
+    const one: Favorite = { ...both, boardings: both.boardings.filter(({ route }) => route.shortName === '380') };
+    expect(leavesMoreThan(leavingFrom(network, '1:3078')!, one)).toBe(true);
   });
 });
 

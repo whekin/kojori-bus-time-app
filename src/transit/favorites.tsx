@@ -14,11 +14,14 @@ import { prefillStopNames } from "@/hooks/use-stop-names";
 import { hydrateTtcOfflineData, loadBakedData } from "@/services/ttc-offline";
 import { flushTtcQueryLog, hydrateTtcQueryLog } from "@/services/ttc-query-log";
 import { wasUsedBefore } from "@/services/used-before";
+import type { StopInfo } from "@/services/ttc";
 import { hydrateTransitCache } from "./data";
 import { migrateLegacyFavorites, readStoredFavorites } from "./legacy";
 import { FavoritesContextValue as Context } from "./favorites-context";
+import { withExit } from "./trip-exit";
 import {
   readFavoritesState,
+  tripStops,
   type Favorite,
   type FavoritesState,
 } from "./model";
@@ -162,10 +165,17 @@ export function FavoritesProvider({ children }: { children: React.ReactNode }) {
     setState((prev) => ({
       ...prev,
       favorites: prev.favorites.map((f) =>
-        f.id === id && f.boardings.some((b) => b.stop.id === stopId)
+        f.id === id && tripStops(f).some((stop) => stop.id === stopId)
           ? { ...f, stopId }
           : f,
       ),
+    }));
+  }
+  function setExit(id: string, exit: StopInfo | null) {
+    protectStored.current = false;
+    setState((prev) => ({
+      ...prev,
+      favorites: prev.favorites.map((f) => (f.id === id ? withExit(f, exit) : f)),
     }));
   }
   function remove(id: string) {
@@ -213,6 +223,7 @@ export function FavoritesProvider({ children }: { children: React.ReactNode }) {
         saveError,
         select,
         setStop,
+        setExit,
         save,
         remove,
         restore,

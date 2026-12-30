@@ -14,10 +14,10 @@ import { SQUEEZE, toScene, type ScenePoint } from './projection';
 import { SceneBus } from './scene-bus';
 import { SCENE_INK, sceneLookFor } from './scene-look';
 import { SceneMap, SceneMarker, type SceneCamera, type SceneMapHandle } from './scene-map';
-import { RiderDot, type SignKind } from './scene-pins';
+import { RiderDot } from './scene-pins';
 import { depth, ORDINARY_RANK, SceneSigns, signAt, signsInView, type SceneSign } from './scene-signs';
 import { sceneRoutes } from './scene-trip';
-import { numberSpots } from './spread';
+import { CLOSEST_SCALE, numberSpots } from './spread';
 import { PlaceNames } from './trip-scene';
 import { busesInView, useDrivenBuses } from './use-driven-buses';
 import { useWinterMap } from './use-scene-look';
@@ -27,10 +27,10 @@ type LatLon = { latitude: number; longitude: number };
 /** What the map should look at. It goes there once, whenever `key` changes; after that it is the rider's. */
 export type CityView = { key: string } & (
   /** `zoom` is how much closer than usual, 1 as on Buses. */
-  | { at: LatLon; zoom: number }
+  | { at: LatLon; zoom: number; /** Comes nearer if need be, and stays as near as the rider is already. */ keeps?: boolean }
   | { all: LatLon[] }
 );
-export type CitySign = { stop: NetworkStop; kind: SignKind; rank: number };
+export type CitySign = Pick<SceneSign, 'kind' | 'rank' | 'label'> & { stop: NetworkStop };
 export type CityLine = { trip: Favorite; routes: TripRoute[] };
 
 /** Where the city is looked at before anybody has said anything. */
@@ -39,6 +39,8 @@ export const CENTER: LatLon = { latitude: 41.6985, longitude: 44.7995 };
 const FRAME_DP = { top: 60, right: 60, bottom: 44, left: 40 };
 /** Half of the longest name of a place to go: it stands over the middle of its flag. */
 const GOAL_DP = 78;
+/** The same for a long name, which takes up to `GOAL_WIDTH`. */
+const nameRoom = (name: string) => Math.min(Math.max(GOAL_DP, name.length * 4.8 + 22), GOAL_WIDTH / 2);
 /** What the map needs to know of a bus here: nothing opens on a tap. */
 export type CityVehicle = Pick<TripMapVehicle, 'key' | 'line' | 'routeKey' | 'fix'>;
 const NO_VEHICLES: CityVehicle[] = [];
@@ -52,7 +54,7 @@ export function everyStop(network: Network): CitySign[] {
 
 /** The illustrated city for somebody who has no trip yet: stops to tap, and what they are choosing from. */
 export function CityScene({
-  signs, line, drawn = true, vehicles = NO_VEHICLES, rider, area, goal, view, onTapStop, insets, focus, hiddenBottom = 0, width, isActive, themeMode, colors,
+  signs, line, drawn = true, vehicles = NO_VEHICLES, rider, area, start, goal, view, onTapStop, insets, focus, hiddenBottom = 0, width, isActive, themeMode, colors,
 }: {
   signs: CitySign[];
   /** The line being chosen, or those that `vehicles` run on. */
@@ -63,6 +65,8 @@ export function CityScene({
   rider: LngLat | null;
   /** The phone gave only the area: a circle with this many metres to its edge. */
   area?: (LatLon & { meters: number }) | null;
+  /** Where the rider gets on, named under its sign. */
+  start?: (LatLon & { name: string }) | null;
   /** Where the rider wants to go. */
   goal?: (LatLon & { name: string }) | null;
   view: CityView;
@@ -92,10 +96,10 @@ export function CityScene({
   // Thousands of stops, each looked up on the hills: once for a list, not for every step of a bus.
   const placed = useMemo(() => {
     const known = new Map(routes.flatMap(route => route.stops).map(stop => [stop.id, stop]));
-    return signs.flatMap(({ stop, kind, rank }): SceneSign[] => {
+    return signs.flatMap(({ stop, kind, rank, label }): SceneSign[] => {
       const on = known.get(stop.id);
       const at = on ?? toScene(stop.lat, stop.lon);
-      return at ? [{ x: at.x, y: at.y, heading: on?.heading ?? 0, id: stop.id, stop: { id: stop.id, label: stop.name.en, lat: stop.lat, lon: stop.lon }, mode: stop.mode, kind, rank }] : [];
+      return at ? [{ x: at.x, y: at.y, heading: on?.heading ?? 0, id: stop.id, stop: { id: stop.id, label: stop.name.en, lat: stop.lat, lon: stop.lon }, mode: stop.mode, kind, rank, label }] : [];
     });
   }, [routes, signs]);
   const byId = useMemo(() => new Map(signs.map(({ stop }) => [stop.id, stop])), [signs]);
@@ -106,17 +110,21 @@ export function CityScene({
   }), isActive);
   const riderAt = rider ? toScene(rider[1], rider[0]) : null;
   const areaAt = area ? toScene(area.latitude, area.longitude) : null;
+  const startAt = start ? toScene(start.latitude, start.longitude) : null;
   const goalAt = goal ? toScene(goal.latitude, goal.longitude) : null;
 
   const place = useEffectEvent(() => {
     const spots = ('all' in view ? view.all : [view.at]).flatMap(({ latitude, longitude }) => toScene(latitude, longitude) ?? []);
     if (!spots.length) return;
     if ('all' in view && spots.length > 1) {
-      const side = goal ? GOAL_DP : 0;
+      const side = goal ? nameRoom(goal.name) : 0;
+      const edge = start ? nameRoom(start.name) : 0;
+      const middle = (Math.min(...spots.map(({ x }) => x)) + Math.max(...spots.map(({ x }) => x))) / 2;
+      const onLeft = startAt != null && startAt.x < middle;
       map.current?.fit(spots, {
-        top: FRAME_DP.top + insets.top, right: Math.max(FRAME_DP.right, side), bottom: FRAME_DP.bottom + insets.bottom, left: Math.max(FRAME_DP.left, side),
+        top: FRAME_DP.top + insets.top, right: Math.max(FRAME_DP.right, side, onLeft ? 0 : edge), bottom: FRAME_DP.bottom + insets.bottom, left: Math.max(FRAME_DP.left, side, onLeft ? edge : 0),
       });
-    } else map.current?.flyTo(spots[0]!, { reset: true });
+    } else map.current?.flyTo(spots[0]!, { reset: !('at' in view && view.keeps) });
   });
   useEffect(() => {
     if (ready) place();
@@ -132,7 +140,7 @@ export function CityScene({
       routes={drawn ? routes : NO_ROUTES}
       initial={(first && toScene(first.latitude, first.longitude)) ?? toScene(CENTER.latitude, CENTER.longitude)!}
       scaleAt={scaleAt}
-      maxScale={0.9}
+      maxScale={CLOSEST_SCALE}
       wholeWorld
       isActive={isActive}
       focus={focus}
@@ -160,6 +168,13 @@ export function CityScene({
             />
             {riderAt && !area ? (
               <SceneMarker camera={camera} at={riderAt} zIndex={depth(riderAt, 'rider')} glideMs={800} anchor="center"><RiderDot color={ink.rider} /></SceneMarker>
+            ) : null}
+            {start && startAt ? (
+              <SceneMarker camera={camera} at={startAt} zIndex={depth(startAt, 'callout')} steady>
+                <View style={styles.startStand} pointerEvents="none">
+                  <Text style={styles.start} numberOfLines={1} maxFontSizeMultiplier={1.3}>{start.name}</Text>
+                </View>
+              </SceneMarker>
             ) : null}
             {goal && goalAt ? (
               <SceneMarker camera={camera} at={goalAt} zIndex={depth(goalAt, 'callout')} steady>
@@ -211,6 +226,11 @@ const areaStyle = { position: 'absolute', left: 0, top: 0, borderWidth: 2 } as c
 
 const GOAL_WIDTH = 220;
 const getStyles = createThemedStyles((C: AppColors) => StyleSheet.create({
+  startStand: { position: 'absolute', left: -GOAL_WIDTH / 2, top: 8, width: GOAL_WIDTH, alignItems: 'center' },
+  start: {
+    maxWidth: GOAL_WIDTH, paddingHorizontal: 10, paddingVertical: 3, borderRadius: 12, overflow: 'hidden',
+    color: C.text, backgroundColor: C.surface, fontSize: 13, lineHeight: 18, fontWeight: '800',
+  },
   goalStand: { position: 'absolute', left: -GOAL_WIDTH / 2, bottom: 6, width: GOAL_WIDTH, alignItems: 'center' },
   goal: {
     maxWidth: GOAL_WIDTH, flexDirection: 'row', alignItems: 'center', gap: 5, paddingHorizontal: 12, paddingVertical: 6,

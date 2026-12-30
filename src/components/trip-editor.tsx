@@ -17,6 +17,7 @@ import {
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { Heading, useHeadingFace } from '@/components/heading';
+import { ExitRow } from '@/components/trip-exit';
 import { alpha, MaxContentWidth, type AppColors } from '@/constants/theme';
 import { useAppColors } from '@/hooks/use-app-colors';
 import { useI18n } from '@/hooks/use-i18n';
@@ -52,6 +53,8 @@ import {
 } from '@/transit/model';
 import { servedInstead } from '@/transit/detours';
 import { patternLabel, routeName } from '@/transit/kojori';
+import { withExit } from '@/transit/trip-exit';
+import { tripWithoutStop } from '@/transit/trip-stops';
 import type { TripEditorHandle } from '@/transit/trip-ui';
 import { RouteTag, routeColor, transitModeIcon, tripAccent, useFavoriteTitle } from '@/transit/ui';
 import type { StopInfo } from '@/services/ttc';
@@ -254,7 +257,7 @@ export function TripEditor({ ref, id, onClose }: {
   }
 
   function removeStop(stopId: string) {
-    setDraft({ ...draft, boardings: draft.boardings.filter(b => b.stop.id !== stopId) });
+    setDraft(tripWithoutStop(draft, stopId) ?? draft);
   }
 
   function commit() {
@@ -478,11 +481,13 @@ export function TripEditor({ ref, id, onClose }: {
                       <Text style={styles.rowTitle} numberOfLines={1}>
                         {localizedStopName(stop)}
                       </Text>
-                      <Text style={[styles.rowSub, styles.nums]} numberOfLines={1}>
-                        {served.map(b => b.route.shortName).join(' · ')}
-                      </Text>
+                      {served.length ? (
+                        <Text style={[styles.rowSub, styles.nums]} numberOfLines={1}>
+                          {served.map(b => b.route.shortName).join(' · ')}
+                        </Text>
+                      ) : null}
                     </View>
-                    {tripStops(draft).length > 1 ? (
+                    {tripWithoutStop(draft, stop.id) ? (
                       <RemoveButton
                         label={copy('tripRemoveStop', { stop: localizedStopName(stop) })}
                         onPress={() => removeStop(stop.id)}
@@ -501,6 +506,9 @@ export function TripEditor({ ref, id, onClose }: {
                 }}
               />
             </View>
+
+            <SectionLabel label={t('exitTitle')} />
+            <ExitRow trip={draft} onChange={exit => setDraft(withExit(draft, exit))} />
 
             <Pressable
               accessibilityRole="button"

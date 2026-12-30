@@ -8,6 +8,7 @@ import { patternLabel } from "./kojori";
 import {
   isMinibus,
   isPlainBus,
+  ownBoardings,
   tripAccentIndex,
   tripRouteAccentIndex,
   type Favorite,
@@ -85,5 +86,5 @@ export function useFavoriteTitle() {
   const { t, resolvedLanguage } = useI18n();
   return (favorite: Favorite) =>
     favorite.title.trim() ||
-    [...new Set(favorite.boardings.map((boarding) => patternLabel(boarding, t, resolvedLanguage)))].join(" / ");
+    [...new Set(ownBoardings(favorite).map((boarding) => patternLabel(boarding, t, resolvedLanguage)))].join(" / ");
 }

@@ -5,23 +5,23 @@ import Animated, { useAnimatedStyle, type SharedValue } from 'react-native-reani
 
 import { Heading } from '@/components/heading';
 import { RenameStop } from '@/components/rename-stop';
+import { ExitRow } from '@/components/trip-exit';
 import { UnderCover } from '@/components/under-cover';
 import type { AppColors } from '@/constants/theme';
 import { useAppColors } from '@/hooks/use-app-colors';
 import { useI18n } from '@/hooks/use-i18n';
-import type { useStopInHand } from '@/hooks/use-stop-in-hand';
+import type { AllLines, StopBoard } from '@/hooks/use-stop-board';
 import { useFavorites } from '@/transit/favorites';
 import type { Favorite } from '@/transit/model';
-import { hasCoordinates, stopAdditions, tripHasStop, tripWithoutStop } from '@/transit/trip-stops';
+import { waysBetween } from '@/transit/trip-exit';
+import { hasCoordinates, tripHasStop, tripWithoutStop } from '@/transit/trip-stops';
 import { createThemedStyles } from '@/utils/themed-styles';
 
-type StopInHand = ReturnType<typeof useStopInHand>;
-
 /** The stop whose buses are listed below: its name, and what can be done with it. */
-export function StopHeader({ trip, stop, patternStops, onNameHeight, onHeight, brief }: {
+export function StopHeader({ trip, stop, joined, network, all, onNameHeight, onHeight, brief }: Pick<StopBoard, 'stop' | 'joined' | 'network'> & {
   trip: Favorite;
-  stop: StopInHand;
-  patternStops: Parameters<typeof stopAdditions>[1];
+  /** Set where more leaves than the trip has. */
+  all: AllLines | null;
   onNameHeight?: (height: number) => void;
   /** Of the name and what can be done with the stop together. */
   onHeight?: (height: number) => void;
@@ -32,6 +32,7 @@ export function StopHeader({ trip, stop, patternStops, onNameHeight, onHeight, b
   const styles = getStyles(colors);
   const { t, localizedStopName, officialStopName } = useI18n();
   const [renaming, setRenaming] = useState(false);
+  const { setExit } = useFavorites();
   const { shown, looking, order, total, lookBack } = stop;
 
   const name = localizedStopName(shown);
@@ -76,24 +77,56 @@ export function StopHeader({ trip, stop, patternStops, onNameHeight, onHeight, b
         </Pressable>
         {looking ? <IconAction icon="close" label={t('sceneMyStop')} onPress={lookBack} /> : walk}
       </View>
-      {looking ? (
-        // Lowered, the sheet ends right under the name: whatever is below would stick out from behind the tabs.
-        <Animated.View style={noteStyle}>
-          <UnderCover covered={lowered} style={null}>
-            <LookingActions trip={trip} stop={stop} patternStops={patternStops} name={name}>{walk}</LookingActions>
-          </UnderCover>
-        </Animated.View>
-      ) : null}
+      {/* Lowered, the sheet ends right under the name: whatever is below would stick out from behind the tabs. */}
+      <Animated.View style={noteStyle}>
+        <UnderCover covered={lowered} style={null}>
+          {looking ? <LookingActions trip={trip} stop={stop} joined={joined} name={name}>{walk}</LookingActions> : null}
+          <ExitRow
+            key={trip.id}
+            trip={trip}
+            onChange={exit => setExit(trip.id, exit)}
+            here={looking ? {
+              stop: looking,
+              reached: network != null && !!waysBetween(network, stop.boarding.id, looking.id)?.ways.length,
+              onPick() {
+                setExit(trip.id, looking);
+                lookBack();
+              },
+            } : undefined}
+          />
+          {all ? <WhichBuses all={all} /> : null}
+        </UnderCover>
+      </Animated.View>
       {renaming ? <RenameStop stop={{ id: shown.id, label: official }} onClose={() => setRenaming(false)} /> : null}
     </View>
   );
 }
 
+/** Whose buses are listed: the trip's, or everything that leaves from the stop. */
+function WhichBuses({ all: { shown, show } }: { all: AllLines }) {
+  const styles = getStyles(useAppColors());
+  const { t } = useI18n();
+  return (
+    <View style={styles.which} accessibilityRole="radiogroup">
+      {([[false, 'stopMyTrip'], [true, 'stopAllBuses']] as const).map(([value, label]) => (
+        <Pressable
+          key={label}
+          accessibilityRole="radio"
+          aria-checked={shown === value}
+          hitSlop={{ top: 5, bottom: 5 }}
+          onPress={() => show(value)}
+          testID={value ? 'stop-all-buses' : 'stop-my-trip'}
+          style={({ pressed }) => [styles.choice, shown === value && styles.chosen, pressed && styles.pressed]}>
+          <Text style={[styles.choiceText, shown === value && styles.chosenText]} numberOfLines={1} adjustsFontSizeToFit minimumFontScale={0.8} maxFontSizeMultiplier={1.3}>{t(label)}</Text>
+        </Pressable>
+      ))}
+    </View>
+  );
+}
+
 /** For a stop that is only looked at: board there from now on, or keep it among the trip's stops. */
-function LookingActions({ trip, stop: { shown, lookBack }, patternStops, name, children }: {
+function LookingActions({ trip, stop: { shown, lookBack }, joined, name, children }: Pick<StopBoard, 'stop' | 'joined'> & {
   trip: Favorite;
-  stop: StopInHand;
-  patternStops: Parameters<typeof stopAdditions>[1];
   name: string;
   children: React.ReactNode;
 }) {
@@ -101,19 +134,18 @@ function LookingActions({ trip, stop: { shown, lookBack }, patternStops, name, c
   const { t } = useI18n();
   const { save, setStop } = useFavorites();
   const saved = tripHasStop(trip, shown.id);
-  const additions = saved ? [] : stopAdditions(trip, patternStops, shown);
   const withoutStop = saved ? tripWithoutStop(trip, shown.id) : null;
-  const reachable = saved || additions.length > 0;
+  const reachable = saved || joined != null;
 
   function boardHere() {
     if (saved) setStop(trip.id, shown.id);
-    else save({ ...trip, boardings: [...trip.boardings, ...additions], stopId: shown.id });
+    else if (joined) save({ ...joined, stopId: shown.id });
     lookBack();
   }
 
   function toggleSaved() {
     if (withoutStop) save(withoutStop);
-    else if (additions.length) save({ ...trip, boardings: [...trip.boardings, ...additions] });
+    else if (joined) save(joined);
   }
 
   return (
@@ -131,7 +163,7 @@ function LookingActions({ trip, stop: { shown, lookBack }, patternStops, name, c
         icon={saved ? 'star' : 'star-outline'}
         label={t(saved ? 'mapRemoveSavedStopA11y' : 'mapSaveStopA11y', { stop: name })}
         selected={saved}
-        disabled={saved ? !withoutStop : !additions.length}
+        disabled={saved ? !withoutStop : !joined}
         onPress={toggleSaved}
       />
       {children}
@@ -172,6 +204,11 @@ const getStyles = createThemedStyles((C: AppColors) => StyleSheet.create({
   actions: { flexDirection: 'row', alignItems: 'center', gap: 10, paddingTop: 8 },
   board: { flex: 1, minHeight: 46, borderRadius: 23, paddingHorizontal: 18, alignItems: 'center', justifyContent: 'center', backgroundColor: C.primary },
   boardText: { color: C.bg, fontSize: 16, lineHeight: 22, fontWeight: '800' },
+  which: { flexDirection: 'row', marginTop: 8, padding: 3, borderRadius: 20, backgroundColor: C.surfaceHigh },
+  choice: { flex: 1, minHeight: 34, borderRadius: 17, paddingHorizontal: 8, alignItems: 'center', justifyContent: 'center' },
+  chosen: { backgroundColor: C.surface },
+  choiceText: { color: C.textDim, fontSize: 14, lineHeight: 20, fontWeight: '700' },
+  chosenText: { color: C.text, fontWeight: '800' },
   icon: { width: 46, height: 46, borderRadius: 23, alignItems: 'center', justifyContent: 'center', backgroundColor: C.surfaceHigh },
   pressed: { opacity: 0.6 },
   off: { opacity: 0.4 },

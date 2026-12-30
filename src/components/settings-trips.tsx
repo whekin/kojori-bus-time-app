@@ -90,6 +90,7 @@ export function SettingsTripsCard() {
     const stopDetail = stops.length > 1
       ? `${stopLabel} · ${formatCount('stops', stops.length)}`
       : stopLabel;
+    const way = trip.exit ? `${stopDetail} → ${localizedStopName(trip.exit)}` : stopDetail;
     const routes = tripRoutes(trip);
     const canAddReturn = !reverseTrip(trip, trips);
     const isFirst = index === 0;
@@ -101,17 +102,17 @@ export function SettingsTripsCard() {
           <Pressable
             accessibilityRole="button"
             accessibilityLabel={copy('tripsEdit', { title })}
-            accessibilityHint={stopDetail}
+            accessibilityHint={way}
             onPress={() => openEditor({ id: trip.id })}
             style={({ pressed }) => [styles.tripMain, pressed && { backgroundColor: colors.panel }]}>
             <View style={styles.badgeRow}>
               {routes.map(route => <RouteTag key={route.id} route={route} trip={trip} />)}
             </View>
             <Heading style={styles.tripTitle} numberOfLines={2}>{title}</Heading>
-            {stopDetail ? (
+            {way ? (
               <View style={styles.stopLine}>
                 <MaterialCommunityIcons name="map-marker-outline" size={13} color={colors.textFaint} />
-                <Text style={styles.stopText} numberOfLines={1}>{stopDetail}</Text>
+                <Text style={styles.stopText} numberOfLines={trip.exit ? 2 : 1}>{way}</Text>
               </View>
             ) : null}
           </Pressable>

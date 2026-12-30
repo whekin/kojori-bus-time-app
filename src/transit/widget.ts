@@ -1,4 +1,4 @@
-import type { SchedulePeriod } from "@/services/ttc";
+import type { SchedulePeriod, StopInfo } from "@/services/ttc";
 import { localizedStopName, type OwnStopNames } from "@/i18n/stop-names";
 import { translate } from "@/i18n/translations";
 import type { ResolvedLanguage } from "@/i18n/languages";
@@ -8,14 +8,18 @@ import {
   boardingKey,
   favoriteTitle,
   lookupStopId,
+  ownBoardings,
   patternKey,
   tripRouteAccentIndex,
   scheduledDepartures,
   transitTime,
+  tripStopId,
+  tripStops,
   type Boarding,
   type Favorite,
 } from "./model";
 import { servedInstead } from "./detours";
+import type { RideTrouble } from "./trip-exit";
 import { bakedTypical, dayType, typicalSlotAt, typicalSlotFor, usualEnd, usualLead } from "./typical";
 
 export const FAVORITES_WIDGET_SCHEMA = 3;
@@ -63,7 +67,7 @@ export type WidgetInks = { surface: string; raised: string; text: string; dim: s
 export type WidgetChrome = Record<"dark" | "light", WidgetInks>;
 
 export function buildFavoritesWidget(
-  favorites: Favorite[],
+  favorites: (Favorite & { trouble?: RideTrouble | null })[],
   schedules: Map<string, SchedulePeriod[]>,
   language: ResolvedLanguage,
   /** Route colours to write with, and `fills` of the same routes to put white text on. */
@@ -118,17 +122,19 @@ export function buildFavoritesWidget(
         time: transitTime(dep.epochMs),
         departureEpochMs: dep.epochMs,
       }));
+    const stopId = tripStopId(favorite);
+    const nameOf = (stop: StopInfo, locale: ResolvedLanguage) => localizedStopName(stop, locale, undefined, ownStopNames);
+    // The trip is as it is boarded now, see WidgetSync; with an exit it still has its other stops along.
     const stopLabels = (locale: ResolvedLanguage) =>
       [
-        ...new Set(
-          favorite.boardings.map((b) => localizedStopName(b.stop, locale, undefined, ownStopNames)),
-        ),
-      ].join(" · ");
+        [...new Set(tripStops(favorite).filter(({ id }) => id === stopId).map((stop) => nameOf(stop, locale)))].join(" · "),
+        ...(favorite.exit ? [nameOf(favorite.exit, locale)] : []),
+      ].join(" → ");
     const title =
       favorite.title.trim() ||
       [
         ...new Set(
-          favorite.boardings.map((b) =>
+          ownBoardings(favorite).map((b) =>
             patternLabel(b, (key) => translate(language, key), language),
           ),
         ),
@@ -142,18 +148,22 @@ export function buildFavoritesWidget(
       routeNumbers: [
         ...new Set(favorite.boardings.map((b) => b.route.shortName)),
       ].join(" + "),
-      stopId: favorite.boardings[0]?.stop.id ?? "",
+      stopId,
       stopLabel: stopLabels(language),
       syncedAtEpochMs: now,
       status: items.length ? "ready" : "empty",
-      message: without ? translate(language, "stopNotServed", { route: without.route.shortName }) : translate(language, "widgetNoDepartures"),
+      message: without
+        ? translate(language, "stopNotServed", { route: without.route.shortName })
+        : favorite.exit && favorite.trouble
+          ? translate(language, ({ unknown: "exitUnknown", here: "exitIsHere", none: "exitNone", "left-out": "exitNone" } as const)[favorite.trouble], { stop: nameOf(favorite.exit, language) })
+          : translate(language, "widgetNoDepartures"),
       items,
       periodGroups,
       iosStop: {
         id: favorite.id,
         favoriteId: favorite.id,
-        stopId: favorite.boardings[0]?.stop.id ?? "",
-        direction: `${[...new Set(favorite.boardings.map((b) => b.route.shortName))].join(" + ")} · ${title}`,
+        stopId,
+        direction: [[...new Set(favorite.boardings.map((b) => b.route.shortName))].join(" + "), title].filter(Boolean).join(" · "),
         names: {
           en: stopLabels("en"),
           ru: stopLabels("ru"),

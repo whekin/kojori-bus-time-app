@@ -40,6 +40,7 @@ import { cardKey, readTurn, TURNED_BY_HAND_MS } from '@/transit/card-turns';
 import { FavoritesProvider, useFavorites } from '@/transit/favorites';
 import { FollowProvider } from '@/transit/follow-context';
 import { nearbyFavorite, tripStopId } from '@/transit/model';
+import type { NearbyRide } from '@/transit/nearby-ride';
 import { startGroups, tripTowards } from '@/transit/start-hints';
 import { TripUiContext, type TripEditorHandle, type TripEditorOptions } from '@/transit/trip-ui';
 
@@ -78,7 +79,7 @@ function AppReady() {
   const [dismissedStart, setDismissedStart] = useState(false);
   /** Opened over Buses to pick another trip, or gone back to from there; `null` while it is not asked for. */
   const [askedStart, setAskedStart] = useState<'over' | 'back' | null>(null);
-  const [editor, setEditor] = useState<{ key: number; options: TripEditorOptions; nearby?: NearbyRequest } | null>(null);
+  const [editor, setEditor] = useState<{ key: number; options: TripEditorOptions; look?: { nearby: NearbyRequest } | { ride: NearbyRide } } | null>(null);
   /** Where a first trip was taken that the rider has thought better of. */
   const [resume, setResume] = useState<FinderPlace>();
   const noTrips = state.favorites.length === 0;
@@ -223,6 +224,7 @@ function AppReady() {
       if (noTrips) openStart('over');
       else setEditor(prev => ({ key: (prev?.key ?? 0) + 1, options }));
     },
+    openRide: (ride: NearbyRide) => setEditor({ key: Date.now(), options: {}, look: { ride } }),
   };
 
   function handleTaken() {
@@ -233,9 +235,9 @@ function AppReady() {
     handleStartDone();
   }
 
-  // Android's Tab and Enter would still find what lies under the buses nearby. Fabric gives only this frame no size and
+  // Android's Tab and Enter would still find what lies under the buses nearby or a line. Fabric gives only this frame no size and
   // leaves what it holds as it was, scrolled where it was.
-  const away = Platform.OS === 'android' && editor?.nearby ? styles.away : undefined;
+  const away = Platform.OS === 'android' && editor?.look ? styles.away : undefined;
 
   return (
     <TripUiContext.Provider value={tripUi}>
@@ -247,7 +249,8 @@ function AppReady() {
           <UnderCover covered={showStart || editor !== null} style={away}>
             <AppTabs
               backEnabled={!showStart && !editor}
-              covered={showStart}
+              // Under a line that is looked at the map and the list it was opened from ask for nothing.
+              covered={showStart || editor?.look != null}
               onReminder={handleStartDone}
               onLeave={opensOnStart ? () => openStart('back') : undefined}
             />
@@ -272,7 +275,7 @@ function AppReady() {
               <StartScreen
                 active={!editor}
                 onDone={handleStartDone}
-                onNearby={() => setEditor({ key: Date.now(), options: {}, nearby: requestNearby() })}
+                onNearby={() => setEditor({ key: Date.now(), options: {}, look: { nearby: requestNearby() } })}
               />
             </UnderCover>
           )}
@@ -283,7 +286,7 @@ function AppReady() {
           {editor.options.id ? (
             <TripEditor ref={editorRef} key={editor.key} id={editor.options.id} onClose={() => setEditor(null)} />
           ) : (
-            <FinderHost key={editor.key} start={editor.nearby ? { nearby: editor.nearby } : 'search'} wayBackOf={editor.options.reverseOf} onTaken={handleTaken} onClose={() => setEditor(null)} />
+            <FinderHost key={editor.key} start={editor.look ?? 'search'} wayBackOf={editor.options.reverseOf} onTaken={handleTaken} onClose={() => setEditor(null)} />
           )}
         </View>
       ) : null}

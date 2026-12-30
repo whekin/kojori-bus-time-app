@@ -64,6 +64,12 @@ export function tripFrom(trip: Favorite, patternStops: readonly (StopInfo[] | un
   return additions.length ? { ...trip, boardings: [...trip.boardings, ...additions], stopId: stop.id } : null;
 }
 
+/** The trip with one more stop to board at; null when it cannot be boarded there. */
+export function tripWithStop(trip: Favorite, patternStops: readonly (StopInfo[] | undefined)[], stop: StopInfo): Favorite | null {
+  const additions = stopAdditions(trip, patternStops, stop);
+  return additions.length ? { ...trip, boardings: [...trip.boardings, ...additions] } : null;
+}
+
 /** NaN, which no comparison holds for, when nobody knows where one of them is. */
 function metersApart(a: StopInfo | undefined, b: StopInfo | undefined) {
   if (!a || !b || !hasCoordinates(a) || !hasCoordinates(b)) return NaN;
@@ -95,22 +101,29 @@ function withoutItsEnd(trip: Favorite, back: Favorite | undefined, stopsOf: Stop
 
 /**
  * `trip` with only the stops one starts from. One by its other end may be saved to see when a bus comes by, but nobody
- * rides on from it.
+ * rides on from it. With an exit they may, and it is the ride from the chosen stop that everything tells of, also when
+ * none goes from there: so that stop stays.
  */
 export function tripFromStart(trip: Favorite, back: Favorite | undefined, stopsOf: StopsOf) {
-  return withoutItsEnd(trip, back && withoutItsEnd(back, trip, stopsOf), stopsOf);
+  const start = withoutItsEnd(trip, back && withoutItsEnd(back, trip, stopsOf), stopsOf);
+  const chosen = tripStopId(trip);
+  if (!trip.exit || tripStopId(start) === chosen) return start;
+  return { ...trip, boardings: trip.boardings.filter(boarding => boarding.stop.id === chosen || start.boardings.includes(boarding)) };
 }
 
 export function tripHasStop(trip: Favorite, stopId: string) {
-  return trip.boardings.some(boarding => boarding.stop.id === stopId);
+  return tripStops(trip).some(stop => stop.id === stopId);
 }
 
 /** The trip without one saved stop, or null when it is the last one. */
 export function tripWithoutStop(trip: Favorite, stopId: string): Favorite | null {
   if (tripStops(trip).length <= 1) return null;
   const boardings = trip.boardings.filter(boarding => boarding.stop.id !== stopId);
+  // Without a line of its own it would be no trip once its exit is taken away.
   if (!boardings.length) return null;
-  const { stopId: activeStopId, ...rest } = trip;
+  const { stopId: activeStopId, exitFrom, ...others } = trip;
+  const from = exitFrom?.filter(stop => stop.id !== stopId);
+  const rest = from?.length ? { ...others, exitFrom: from } : others;
   return activeStopId && activeStopId !== stopId
     ? { ...rest, boardings, stopId: activeStopId }
     : { ...rest, boardings };

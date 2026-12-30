@@ -15,6 +15,7 @@ import { useI18n } from "@/hooks/use-i18n";
 import { useDetours } from "@/hooks/use-detours";
 import { servedInstead } from "./detours";
 import { plannedByList } from "./near-board";
+import { MOST_PLACED } from "./trip-exit";
 import { useOneRowPerBus } from "./use-one-row-per-bus";
 import {
   arrivalsQuery,
@@ -115,6 +116,8 @@ export function useFavoriteDepartures(
     (b, i, all) =>
       all.findIndex((other) => patternKey(b) === patternKey(other)) === i,
   );
+  // To a trip's exit there may be thirty lines: TTC is not asked where the buses of all of them are.
+  const crowded = patterns.length > MOST_PLACED;
   const resting = glance ? RESTS_AFTER_REFUSAL : null;
   const schedules = useQueries({
     queries: patterns.map((b) => glance && !bakedKey(b)
@@ -130,7 +133,7 @@ export function useFavoriteDepartures(
   });
   // The picture above the card asks for the same positions more often; both read one cache.
   const wantsPositions = patterns.map((b, i) =>
-    places || requiresVehicleEvidence(b) || passageMatters(b, schedules[i]?.data ?? [], now, bakedTypical(b)));
+    (places && !crowded) || requiresVehicleEvidence(b) || passageMatters(b, schedules[i]?.data ?? [], now, bakedTypical(b)));
   const positions = useQueries({
     queries: patterns.map((b, i) => ({ ...positionsQuery(b, active && wantsPositions[i]!, 30_000), ...resting })),
   });
@@ -387,6 +390,8 @@ export function useFavoriteDepartures(
     approaches,
     starts,
     tripStarts,
+    /** Too many lines to know where their buses are: that none is seen says nothing. */
+    crowded,
     passedEarly: earlyToShow(early, boardings.map((boarding) => ({ boarding, schedule: scheduleFor(boarding) })), [...rows, ...overdue]),
     missingStops,
     notServed: boardings.filter((boarding) => !isServed(boarding)),

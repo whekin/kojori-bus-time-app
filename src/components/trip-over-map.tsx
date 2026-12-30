@@ -13,11 +13,14 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import Svg, { Defs, LinearGradient, Rect, Stop } from 'react-native-svg';
 import { scheduleOnRN } from 'react-native-worklets';
 
+import { AllAtStop } from '@/components/all-at-stop';
 import { DepartureBoard } from '@/components/departure-board';
+import { FollowedStrip } from '@/components/followed-strip';
 import { LiveDot } from '@/components/live-dot';
 import { StopHeader } from '@/components/stop-header';
 import { HEADER_HEIGHT } from '@/components/trip-header';
 import { ThemeMotif } from '@/components/theme-motif';
+import { NoRide, useExitTrouble } from '@/components/trip-exit';
 import { TripMapPane } from '@/components/trip-map-pane';
 import { UnderCover } from '@/components/under-cover';
 import { ScrollAlong, useScrollAlong } from '@/components/unfold';
@@ -110,8 +113,9 @@ function MapAndSheet({ trip, isActive, suspendMap, now, size: { width, height } 
   const tabInset = useBottomTabInset();
   const reduceMotion = useReducedMotion();
   const { t } = useI18n();
-  const { stop, patternStops, board, boardTrip } = useStopBoard(trip, isActive, now);
+  const { stop, joined, network, board, boardTrip, ride, all } = useStopBoard(trip, isActive, now);
   const { looking, requestedAt } = stop;
+  const noRide = useExitTrouble()(ride, trip.exit);
 
   const sheet = useRef<BottomSheet>(null);
   const area = useRef<React.ComponentRef<typeof View>>(null);
@@ -171,6 +175,9 @@ function MapAndSheet({ trip, isActive, suspendMap, now, size: { width, height } 
     if (requestedAt) meet();
   }, [requestedAt]);
   useBackStep(isActive && stand === RAISED, () => moveTo(USUAL));
+  // The other list is read from its beginning.
+  const allShown = all?.shown === true;
+  useEffect(() => list.current?.scrollTo({ y: 0, animated: false }), [allShown, list]);
 
   // A wheel has no finger to pull the sheet with.
   const wheel = useEffectEvent((event: WheelEvent) => {
@@ -214,10 +221,12 @@ function MapAndSheet({ trip, isActive, suspendMap, now, size: { width, height } 
       <StopHeader
         trip={trip}
         stop={stop}
-        patternStops={patternStops}
+        joined={joined}
+        network={network}
+        all={all}
         onNameHeight={setNameHeight}
         onHeight={setHeadHeight}
-        brief={{ shown: lowering, line: <BriefBus board={board} trip={boardTrip} />, open: faded ? () => moveTo(USUAL) : undefined }}
+        brief={{ shown: lowering, line: all?.shown || noRide ? <Text style={themed.briefText} numberOfLines={1}>{all?.shown ? t('stopAllBuses') : noRide!.title}</Text> : <BriefBus board={board} trip={boardTrip} />, open: faded ? () => moveTo(USUAL) : undefined }}
       />
     </>
   );
@@ -260,15 +269,19 @@ function MapAndSheet({ trip, isActive, suspendMap, now, size: { width, height } 
                 }}
                 contentContainerStyle={{ paddingTop: listTop, paddingBottom: insets.bottom + tabInset + 24 }}>
                 <ScrollAlong value={scroller}>
-                  <DepartureBoard
-                    board={board}
-                    trip={boardTrip}
-                    passing={looking != null}
-                    timeFirst={looking != null || low}
-                    onTimeHeight={setTimeHeight}
-                    onOpenRow={() => moveTo(RAISED)}
-                    hints={stand !== RAISED}
-                  />
+                  {all?.shown ? <AllAtStop key={all.stop.id} all={all} isActive={isActive} now={now} /> : ride.trouble && trip.exit ? (
+                    <View style={styles.noRide}><FollowedStrip board={board} opened={null} /><NoRide ride={ride} exit={trip.exit} /></View>
+                  ) : (
+                    <DepartureBoard
+                      board={board}
+                      trip={boardTrip}
+                      passing={looking != null}
+                      timeFirst={looking != null || low}
+                      onTimeHeight={setTimeHeight}
+                      onOpenRow={() => moveTo(RAISED)}
+                      hints={stand !== RAISED}
+                    />
+                  )}
                 </ScrollAlong>
               </BottomSheetScrollView>
             </UnderCover>
@@ -340,6 +353,7 @@ const styles = StyleSheet.create({
   handle: { height: HANDLE_HEIGHT, alignItems: 'center', justifyContent: 'center' },
   brief: { flexDirection: 'row', alignItems: 'center', gap: 8 },
   shrink: { flexShrink: 1 },
+  noRide: { paddingHorizontal: 16 },
 });
 
 const getStyles = createThemedStyles((C: AppColors) => StyleSheet.create({

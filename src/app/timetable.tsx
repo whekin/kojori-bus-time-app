@@ -28,6 +28,7 @@ import {
 import { RetryButton } from "@/components/retry-button";
 import { StopSelector } from "@/components/stop-selector";
 import { ThemeMotif } from "@/components/theme-motif";
+import { ExitRow, NoRide } from "@/components/trip-exit";
 import { TripHeader } from "@/components/trip-header";
 import { TtcStatusButton } from "@/components/ttc-status-button";
 import {
@@ -51,6 +52,7 @@ import { useNotServed } from "@/hooks/use-not-served";
 import { capitalize } from "@/i18n/capitalize";
 import { formatDate, type DateLanguage } from "@/i18n/dates";
 import { useReducedMotion } from "@/hooks/use-reduced-motion";
+import { useRide } from "@/hooks/use-ride";
 import { useStopNames } from "@/hooks/use-stop-names";
 import { useTtcStatusRefresh } from "@/hooks/use-ttc-status-refresh";
 import { useTransitCopy } from "@/transit/copy";
@@ -397,11 +399,12 @@ function NoTrip() {
   );
 }
 
-export default function TimetableScreen({
-  isActive = true,
-}: {
-  isActive?: boolean;
-}) {
+export default function TimetableScreen({ isActive = true }: { isActive?: boolean }) {
+  const { selected } = useFavorites();
+  return selected ? <TripTimetable trip={selected} isActive={isActive} /> : <NoTrip />;
+}
+
+function TripTimetable({ trip, isActive }: { trip: Favorite; isActive: boolean }) {
   const colors = useAppColors();
   const styles = useTimetableStyles();
   const { t, formatDuration, formatRelativeDuration, localizedStopName } =
@@ -410,7 +413,9 @@ export default function TimetableScreen({
   const { notServed, servedNearest } = useNotServed();
   const insets = useSafeAreaInsets();
   const tabInset = useBottomTabInset();
-  const { selected: trip, setStop } = useFavorites();
+  const { setStop, setExit } = useFavorites();
+  // With an exit, the lines that go there from the boarding stop.
+  const ride = useRide(trip);
   const { lookAt } = useMapFocus();
   const { refreshTtcStatus } = useTtcStatusRefresh();
   const stopNames = useStopNames();
@@ -429,34 +434,32 @@ export default function TimetableScreen({
   const covered = insets.bottom + tabInset;
   const { list, scroller, ...along } = useScrollAlong({ covered });
 
-  const stops = (trip ? tripStops(trip) : []).map((stop) => ({
+  const stops = tripStops(trip).map((stop) => ({
     ...stop,
     label: stopNames[stop.id] ?? localizedStopName(stop),
   }));
-  const stopId = trip ? tripStopId(trip) : "";
-  const closest = useClosestTripStop(stops, stopId, isActive && Boolean(trip));
+  const stopId = tripStopId(trip);
+  const closest = useClosestTripStop(stops, stopId, isActive);
   const closestStopId =
     closest.status === "available" && closest.closestStop
       ? closest.closestStop.id
       : null;
 
   // Every pattern of the trip, so switching boarding stops is instant.
-  const patterns = trip ? tripPatterns(trip) : [];
+  const patterns = tripPatterns(ride.trip);
   const schedules = useQueries({
     queries: patterns.map((b) => ({ ...scheduleQuery(b), enabled: isActive })),
   });
 
   // The same buses as on the Buses tab, so that the two never name different times.
-  const live = useFavoriteDepartures(trip, isActive, now);
-
-  if (!trip) return <NoTrip />;
+  const live = useFavoriteDepartures(ride.trouble ? undefined : ride.trip, isActive, now);
 
   const periods: PeriodsByPattern = {};
   patterns.forEach((b, i) => {
     periods[patternKey(b)] = schedules[i]?.data;
   });
 
-  const boardings = activeBoardings(trip);
+  const boardings = activeBoardings(ride.trip);
   const routes = boardingRoutes(boardings);
   const filter = routes.some((r) => r.id === routeFilter) ? routeFilter : null;
   // Schedules of the boardings on screen that have no data yet: the grid is
@@ -483,7 +486,7 @@ export default function TimetableScreen({
     !coming.has(row.key) && row.epochMs < now + (coming.size ? EARLIEST_MS : -MINUTE_MS);
   const rowsOn = (date: string) => timetableRows(boardings, periods, date, filter);
   // Once today's last bus has gone, everybody asks about tomorrow.
-  const over = !missing && rowsOn(today).every(isPast) && rowsOn(tomorrow).length > 0;
+  const over = !missing && !ride.trouble && rowsOn(today).every(isPast) && rowsOn(tomorrow).length > 0;
   const nearest = over ? tomorrow : today;
   const plans = dayPlans(boardings, periods, nearest);
   const plan = plans.find(({ dates }) => dates.includes(pickedDate ?? nearest)) ?? plans[0];
@@ -570,7 +573,7 @@ export default function TimetableScreen({
         {pictured ? (
           <>
             <View style={styles.stillWrap}>
-              <StopStill trip={trip} height={insets.top + STILL_HEIGHT} covered={SHEET_OVERLAP} />
+              <StopStill trip={ride.drawn} height={insets.top + STILL_HEIGHT} covered={SHEET_OVERLAP} />
               <TripHeader sky={mapTint(colors, look).sky} ink={colors.text} top={insets.top} actions={<TtcStatusButton large />} />
             </View>
             <View style={styles.stopSheet}>
@@ -598,6 +601,8 @@ export default function TimetableScreen({
           </View>
         )}
 
+        <ExitRow key={trip.id} trip={trip} onChange={(exit) => setExit(trip.id, exit)} testID="timetable-exit" />
+
         {routes.length > 1 || plans.length > 1 ? (
           <View style={styles.choices}>
             {routes.length > 1 ? (
@@ -613,7 +618,7 @@ export default function TimetableScreen({
                     testID={`timetable-route-${route.shortName}`}
                     style={({ pressed }) => [filter && filter !== route.id && styles.routeOff, pressed && styles.pressed]}
                   >
-                    <RouteTag route={route} trip={trip} />
+                    <RouteTag route={route} trip={ride.trip} />
                   </Pressable>
                 ))}
               </View>
@@ -669,7 +674,7 @@ export default function TimetableScreen({
                     hour={hour.hour}
                     gone={gone}
                     ruled={index > 0}
-                    trip={trip}
+                    trip={ride.trip}
                     opened={hour.data.some((row) => row.key === openedBus?.key) ? openedBus : undefined}
                     another={openedBus != null}
                   >
@@ -677,7 +682,7 @@ export default function TimetableScreen({
                       <Minutes
                         key={row.key}
                         row={row}
-                        color={routeColor(row.boarding.route, colors, trip)}
+                        color={routeColor(row.boarding.route, colors, ride.trip)}
                         showRoute={routes.length > 1 && !filter}
                         past={date === today && isPast(row)}
                         next={row === nextRow}
@@ -693,7 +698,9 @@ export default function TimetableScreen({
               })}
             </View>
           </ScrollAlong>
-        ) : earlierCount > 0 ? null : missing === "loading" ? (
+        ) : earlierCount > 0 ? null : ride.trouble && trip.exit ? (
+          <View style={styles.noRide}><NoRide ride={ride} exit={trip.exit} /></View>
+        ) : missing === "loading" ? (
           <View style={styles.loadingCenter}>
             <ActivityIndicator color={accentColor} size="large" />
           </View>
@@ -738,6 +745,7 @@ function createStyles(C: AppColors) {
     stopRowTextSelected: { fontWeight: "800" },
     pressed: { opacity: 0.6 },
 
+    noRide: { paddingTop: 16 },
     choices: { flexDirection: "row", flexWrap: "wrap", alignItems: "center", columnGap: 16, rowGap: 12, paddingTop: 14 },
     routes: { flexDirection: "row", flexWrap: "wrap", gap: 8 },
     routeOff: { opacity: 0.35 },

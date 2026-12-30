@@ -8,6 +8,7 @@ import { MapSky } from '@/components/map-sky';
 import { RoundButton } from '@/components/round-button';
 import { useFarEnd } from '@/hooks/use-far-end';
 import { useI18n } from '@/hooks/use-i18n';
+import { useMapFocus } from '@/hooks/use-map-focus';
 import { useFavorites } from '@/transit/favorites';
 import { reverseTrip } from '@/transit/model';
 import { useTripUi } from '@/transit/trip-ui';
@@ -47,6 +48,12 @@ export function TripHeader({ sky, ink, top, actions, hints = false, children }: 
   const { state, selected, select } = useFavorites();
   const boardAtFarEnd = useFarEnd();
   const { openPicker } = useTripUi();
+  const { showAllAt } = useMapFocus();
+  /** A trip that is picked, this one too, opens with its own buses. */
+  function pickTrip() {
+    showAllAt(null);
+    openPicker();
+  }
   const tripTitle = useFavoriteTitle();
   if (!selected) return null;
   const reverse = reverseTrip(selected, state.favorites);
@@ -59,7 +66,7 @@ export function TripHeader({ sky, ink, top, actions, hints = false, children }: 
         <Pressable
           accessibilityRole="button"
           accessibilityLabel={destination}
-          onPress={openPicker}
+          onPress={pickTrip}
           testID={reverse ? undefined : 'boarding-direction-toggle'}
           style={({ pressed }) => [styles.titlePress, pressed && { opacity: 0.6 }]}>
           <Heading
@@ -86,7 +93,7 @@ export function TripHeader({ sky, ink, top, actions, hints = false, children }: 
               boardAtFarEnd(reverse, selected);
               select(reverse.id);
             }}
-            onLongPress={openPicker}
+            onLongPress={pickTrip}
             testID="boarding-direction-toggle"
             large
           />

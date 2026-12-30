@@ -15,6 +15,7 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { BrandMark } from '@/components/brand-mark';
 import { StartLandscape } from '@/components/start-landscape';
+import { useExitTrouble } from '@/components/trip-exit';
 import { TtcStatusButton } from '@/components/ttc-status-button';
 import { alpha, TripFonts, type AppColors } from '@/constants/theme';
 import { useAppColors } from '@/hooks/use-app-colors';
@@ -24,6 +25,7 @@ import { useOnboardingText } from '@/hooks/use-onboarding-text';
 import { useNotServed } from '@/hooks/use-not-served';
 import { capitalize } from '@/i18n/capitalize';
 import { useReducedMotion } from '@/hooks/use-reduced-motion';
+import { useRide } from '@/hooks/use-ride';
 import { useStopNames } from '@/hooks/use-stop-names';
 import { placeForHint, type RiderPlace } from '@/services/rider-place';
 import { useTransitCopy } from '@/transit/copy';
@@ -175,7 +177,7 @@ function CardSchedule({
   notServed,
   overdue,
   gone,
-  stopName,
+  from: origin,
   trip,
 }: {
   departures: ServiceDeparture[];
@@ -187,7 +189,8 @@ function CardSchedule({
   overdue: { route: TransitRoute; time: string } | null;
   /** A bus that left before its time; told before the next one, in place of the one after it. */
   gone: string | null;
-  stopName: string;
+  /** The stop, and where to when the rider has said so. */
+  from: string;
   trip: Favorite;
 }) {
   const colors = useAppColors();
@@ -197,7 +200,7 @@ function CardSchedule({
 
   const from = (
     <Text style={styles.cardFrom} numberOfLines={2}>
-      {t('startFrom', { origin: stopName })}
+      {origin}
     </Text>
   );
   const overdueLine = overdue ? (
@@ -313,12 +316,15 @@ function TripCard({
   const other = trips.find(item => item.id !== trip.id);
   const near = nearest && hint != null && boardsNear(trip, hint.place, hint.at);
   const inScene = !list && tripInScene(trip);
-  const data = useFavoriteDepartures(trip, active, now, { places: false });
+  // With an exit, whatever goes there from the stop on the card. The trip itself still names and pictures it.
+  const ride = useRide(trip);
+  const data = useFavoriteDepartures(ride.trouble ? undefined : ride.trip, active, now, { places: false });
   const departures = data.rows.slice(0, 2)
     .map(dep => toServiceDeparture(dep, now));
   const words = useNotServed();
-  const notServed = !departures.length && data.notServed[0] ? words.notServed(data.notServed[0]) : null;
-  const without = notServed ? 'none' : data.loading ? 'loading' : data.hasSchedule && !data.missingSchedules ? 'none' : 'unknown';
+  const noRide = useExitTrouble()(ride, trip.exit)?.title;
+  const notServed = noRide ?? (!departures.length && data.notServed[0] ? words.notServed(data.notServed[0]) : null);
+  const without = notServed ? 'none' : ride.trouble || data.loading ? 'loading' : data.hasSchedule && !data.missingSchedules ? 'none' : 'unknown';
   // A bus that may still come is not silently replaced by the next one.
   const lastOverdue = data.overdue[data.overdue.length - 1];
   const overdue = lastOverdue
@@ -330,6 +336,8 @@ function TripCard({
   const gone = lastGone && t('homePassedTitle', { route: lastGone.boarding.route.shortName, time: transitTime(lastGone.scheduledAt) });
   const stop = tripStops(trip).find(s => s.id === tripStopId(trip));
   const stopName = stop ? stopNames[stop.id] ?? localizedStopName(stop) : '';
+  const exitName = trip.exit ? localizedStopName(trip.exit) : null;
+  const from = [t('startFrom', { origin: stopName }), exitName].filter(Boolean).join(' → ');
   const title = tripTitle(trip);
   const destination = list && trip.title.trim() ? tripTitle({ ...trip, title: '' }) : '';
   const subtitle = destination !== title ? destination : '';
@@ -368,7 +376,7 @@ function TripCard({
       departures: visible.map(dep => `${dep.route.shortName} ${departureClock(dep, t)}`).join(', '),
     })
     : t('startGoTo', { place });
-  const label = [goTo, gone, notServed].filter(Boolean).join('. ');
+  const label = [goTo, exitName && t('exitTo', { stop: exitName }), gone, notServed].filter(Boolean).join('. ');
   // Separate tap targets keep the way back out of the trip button on the web.
   const pick = (
     <Pressable
@@ -391,7 +399,7 @@ function TripCard({
   if (list) {
     const size = width < 350 ? 46 : width < 380 ? 54 : 66;
     const soon = primary && !primary.daysUntil && !primary.notLeft && primary.minsUntil < 6;
-    const route = primary?.route ?? activeBoardings(trip)[0].route;
+    const route = primary?.route ?? (activeBoardings(ride.trip)[0] ?? trip.boardings[0]!).route;
     return (
       <View style={[styles.row, pressed && { backgroundColor: colors.surfaceHigh }]}>
         {pick}
@@ -409,8 +417,8 @@ function TripCard({
               </Text>
               {subtitle ? <Text style={styles.rowDestination} numberOfLines={2}>{subtitle}</Text> : null}
               <View style={styles.rowOrigin}>
-                <RouteTag route={route} trip={trip} compact />
-                <Text style={styles.rowFrom} numberOfLines={2}>{t('startFrom', { origin: stopName })}</Text>
+                <RouteTag route={route} trip={ride.trip} compact />
+                <Text style={styles.rowFrom} numberOfLines={2}>{from}</Text>
               </View>
             </View>
             {editing ? <MaterialCommunityIcons name="pencil-outline" size={22} color={colors.primary} />
@@ -490,7 +498,7 @@ function TripCard({
           accessibilityElementsHidden
           importantForAccessibility="no-hide-descendants"
           style={flipStyle}>
-          <CardSchedule departures={departures} without={without} notServed={notServed} overdue={overdue} gone={gone} stopName={stopName} trip={trip} />
+          <CardSchedule departures={departures} without={without} notServed={notServed} overdue={overdue} gone={gone} from={from} trip={ride.trip} />
         </Animated.View>
       </View>
       {other ? (

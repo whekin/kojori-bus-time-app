@@ -1,5 +1,5 @@
 import MaterialCommunityIcons from '@expo/vector-icons/MaterialCommunityIcons';
-import { useQueries } from '@tanstack/react-query';
+import { useQueries, useQueryClient } from '@tanstack/react-query';
 import * as Location from 'expo-location';
 import React, { useEffect, useEffectEvent, useMemo, useRef, useState } from 'react';
 import { Linking, Platform, Pressable, ScrollView, StyleSheet, Text, useWindowDimensions, View } from 'react-native';
@@ -42,8 +42,10 @@ import { useOnScreen } from '@/hooks/use-on-screen';
 import { MEDIUM_COLUMN_WIDTH, useBottomTabInset, useMapBeside, useScreenSize } from '@/hooks/use-layout';
 import { useReducedMotion } from '@/hooks/use-reduced-motion';
 import { useSettings } from '@/hooks/use-settings';
-import { useStopInHand } from '@/hooks/use-stop-in-hand';
+import { useRide } from '@/hooks/use-ride';
+import { useLookedAt, useSettled, useStopInHand } from '@/hooks/use-stop-in-hand';
 import { useTabNav } from '@/hooks/use-tab-nav';
+import { fillFromNetwork } from '@/hooks/use-take-trip';
 import { combineData, useTripRoutes, useTripVehicles } from '@/hooks/use-trip-map';
 import { useTtcStatusRefresh } from '@/hooks/use-ttc-status-refresh';
 import { useWatchedPosition } from '@/map';
@@ -150,7 +152,7 @@ function MountedMap({ trip, isActive, suspended = false, cover }: TripMapPanePro
   const { colors, themeMode } = theme;
   const styles = getStyles(colors);
   const winter = useWinterMap();
-  const { t, formatCount, resolvedLanguage } = useI18n();
+  const { t, formatCount, resolvedLanguage, ttcLocale } = useI18n();
   const insets = useSafeAreaInsets();
   const tabInset = useBottomTabInset();
   const mapBeside = useMapBeside();
@@ -170,8 +172,15 @@ function MountedMap({ trip, isActive, suspended = false, cover }: TripMapPanePro
   const gone = suspended && mapKind === 'street';
   const mapReady = readyMap === mapKind && !gone;
 
-  const routes = useTripRoutes(trip, isActive);
-  const { vehicles, known, settled } = useTripVehicles(trip, routes, isActive, { refreshMs: REFRESH_MS, demoNow });
+  // With an exit the lines that go there are drawn, also those from another stop that is looked at. The ready Kojori trip
+  // has other lines without one.
+  const { trip: ridden, drawn } = useRide(trip, useSettled(useLookedAt(trip)));
+  const routes = useTripRoutes(drawn, isActive);
+  const client = useQueryClient();
+  useEffect(() => {
+    if (isActive && (drawn.exit || drawn !== trip)) void fillFromNetwork(client, [drawn], ttcLocale);
+  }, [client, drawn, isActive, trip, ttcLocale]);
+  const { vehicles, known, settled } = useTripVehicles(drawn, routes, isActive, { refreshMs: REFRESH_MS, demoNow });
   const { boarding, looking, shown, previous, next, requestedAt, look, lookBack } = useStopInHand(trip, routes.map(({ stops }) => stops));
   const [hasUserLocation, setHasUserLocation] = useState(false);
   const userPosition = useWatchedPosition(isActive && hasUserLocation);
@@ -198,7 +207,7 @@ function MountedMap({ trip, isActive, suspended = false, cover }: TripMapPanePro
 
   // Estimates walk the route in steps of 500 m for every bus.
   const buses = useMemo(() => vehicles.map(({ key, route, fix, track, waiting, nextStopId }) => {
-    const boards = trip.boardings.some(item => item.stop.id === boarding.id && patternKey(item) === route.key);
+    const boards = ridden.boardings.some(item => item.stop.id === boarding.id && patternKey(item) === route.key);
     // How far away it is says nothing before it sets off.
     const leftOut = servedInstead(route.key, boarding.id, now) != null;
     const byRoad = boards && !waiting && !leftOut ? estimateVehicleEtaMinutes(fix, track, boarding) : null;
@@ -220,7 +229,7 @@ function MountedMap({ trip, isActive, suspended = false, cover }: TripMapPanePro
       mode: line.mode,
       fix,
       track,
-      accent: routeColor(line, colors, trip),
+      accent: routeColor(line, colors, drawn),
       title: t('mapVehicleTitle', { route: line.shortName, headsign: patternLabel({ route: line, pattern }, t, resolvedLanguage) }),
       subtitle: etaMinutes != null && stopsAway >= 0
         ? stopsAway ? t('homeStopsAway', { stops: formatCount('stops', stopsAway) }) : capitalize(t('homeYourStopNext'))
@@ -230,17 +239,18 @@ function MountedMap({ trip, isActive, suspended = false, cover }: TripMapPanePro
         : t(boards && !leftOut && vehiclePassedStop(fix, track, boarding) ? 'mapVehiclePassed' : 'mapVehicleNoTime'),
     };
     return { marker, etaMinutes };
-  }), [boarding, colors, formatCount, now, routes, schedules, t, trip, vehicles]);
+  }), [boarding, colors, drawn, formatCount, now, resolvedLanguage, ridden, routes, schedules, t, vehicles]);
   const markers = useMemo(() => buses.map(({ marker }) => marker), [buses]);
 
   const stops = useMemo((): TripMapStop[] => {
     const own = tripStops(trip);
     const curatedIds = kojoriDirection ? getCuratedStopIds(kojoriDirection) : [];
     const all = new Map<string, StopInfo>();
-    const candidates = [...routes.flatMap(route => route.stops), ...own, ...curatedIds.flatMap(id => findStop(id) ?? [])];
+    const { exit } = trip;
+    const candidates = [...routes.flatMap(route => route.stops), ...own, ...(exit ? [exit] : []), ...curatedIds.flatMap(id => findStop(id) ?? [])];
     for (const stop of candidates) if (!all.has(stop.id)) all.set(stop.id, stop);
     const ranks = {
-      first: routes[0]?.stops[0]?.id, saved: new Set(own.map(({ id }) => id)), curated: new Set(curatedIds), kojori: kojoriDirection != null,
+      first: routes[0]?.stops[0]?.id, saved: new Set([...own, ...(exit ? [exit] : [])].map(({ id }) => id)), curated: new Set(curatedIds), kojori: kojoriDirection != null,
     };
     return [...all.values()].filter(hasCoordinates)
       .map(stop => ({
@@ -431,7 +441,7 @@ function MountedMap({ trip, isActive, suspended = false, cover }: TripMapPanePro
         hitSlop={TAG_REACH}
         onPress={() => showRoute(route)}
         testID={`route-tag-${line.shortName}`}
-        style={({ pressed }) => [styles.tag, { backgroundColor: routeColor(line, colors, trip) }, pressed && styles.tagPressed]}>
+        style={({ pressed }) => [styles.tag, { backgroundColor: routeColor(line, colors, drawn) }, pressed && styles.tagPressed]}>
         {isPlainBus(line) ? null : <MaterialCommunityIcons name={transitModeIcon(line)} size={16} color={colors.bg} />}
         <Text style={styles.tagText} maxFontSizeMultiplier={1.3}>{line.shortName}</Text>
       </Pressable>
@@ -443,7 +453,7 @@ function MountedMap({ trip, isActive, suspended = false, cover }: TripMapPanePro
       <Animated.View style={[styles.map, { top: -spare }, slide]} pointerEvents={cover?.raised ? 'none' : 'auto'}>
         <TripMap
           ref={mapRef}
-          trip={trip}
+          trip={drawn}
           accent={mapTripAccent(trip, colors)}
           routes={routes}
           stops={stops}
@@ -532,7 +542,8 @@ function MountedMap({ trip, isActive, suspended = false, cover }: TripMapPanePro
           {routes.length > TAGS_IN_VIEW
             ? <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={styles.tagRow}>{tags}</ScrollView>
             : tags}
-          <AlsoGoes trip={trip} />
+          {/* With an exit whatever goes there is among them already. */}
+          {trip.exit ? null : <AlsoGoes trip={trip} />}
         </Animated.View>
       </TripHeader>
     </View>
