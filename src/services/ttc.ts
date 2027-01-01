@@ -9,6 +9,7 @@ import { FetchTimeoutError, withTimeout } from '@/services/fetch-timeout';
 import type { TtcAsk, TtcAskKind } from '@/services/ttc-stats';
 import { countTtcRequest } from '@/services/ttc-stats-store';
 import { TTC_BASE as BASE, TTC_API_KEY as API_KEY } from '@/services/ttc-endpoint';
+import { askTtc } from '@/services/ttc-transport';
 import { webPath } from '@/utils/web-base';
 
 const headers = { 'x-api-key': API_KEY };
@@ -33,7 +34,7 @@ export async function fetchTtcJson<T>(url: string, kind: TtcQueryKind, signal?: 
     const target = browser && url.startsWith(BASE) ? `${webPath('/ttc')}?path=${encodeURIComponent(url.slice(BASE.length))}` : url;
     // A stalled connection fails after the default deadline instead of hanging.
     const data = await withTimeout(async timed => {
-      const res = await fetch(target, { headers: browser ? undefined : headers, signal: timed });
+      const res = await askTtc(target, { headers: browser ? undefined : headers, signal: timed });
       statusCode = res.status;
       retryAfter = res.headers.get('retry-after');
 

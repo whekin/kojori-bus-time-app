@@ -1,0 +1,9 @@
+{
+  "expo": {
+    "name": "Gzaap demo",
+    "slug": "gzaap-demo",
+    "platforms": ["web"],
+    "web": { "output": "single", "bundler": "metro" },
+    "experiments": { "baseUrl": "/demo", "reactCompiler": true }
+  }
+}

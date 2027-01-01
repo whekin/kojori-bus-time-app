@@ -20,6 +20,7 @@ import { useReducedMotion } from '@/hooks/use-reduced-motion';
 import { CityScene } from '@/scene/city-scene';
 import { sceneLookFor } from '@/scene/scene-look';
 import { useWinterMap } from '@/scene/use-scene-look';
+import { HOST } from '@/services/host';
 import { useTransitCopy } from '@/transit/copy';
 import { createThemedStyles } from '@/utils/themed-styles';
 
@@ -209,7 +210,7 @@ function ListSheet({ usual, most, raise = 0, side, head, body }: {
     return true;
   });
   useEffect(() => {
-    if (Platform.OS !== 'web') return;
+    if (Platform.OS !== 'web' || !HOST.ownsWheel) return;
     const node = area.current as unknown as HTMLElement;
     let movedAt = 0;
     const onWheel = (event: WheelEvent) => {
@@ -301,7 +302,8 @@ function Credit() {
   const styles = getStyles(useAppColors());
   return (
     <Pressable
-      accessibilityRole="link"
+      accessibilityRole={HOST.opensLinks ? 'link' : 'text'}
+      disabled={!HOST.opensLinks}
       accessibilityLabel="© OpenStreetMap"
       hitSlop={8}
       onPress={() => void Linking.openURL('https://www.openstreetmap.org/copyright')}

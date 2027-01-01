@@ -33,5 +33,3 @@ Until 17 December every 380 drove the loop through Baratashvili and Mazniashvili
 - One bus did drive 150 m into the loop and back, on 19 December at 22:49, the last one of the day.
 
 What it does not mend: farther down the line TTC's live times are too late with or without the loop, as buses drive faster than planned (at Tabakhmela by some 6 minutes).
-
-The website's departure board (`site/landing.js`, `site/board.ts`) goes by the same entry: `scripts/site-board.ts` works its times out with the app's rules when the site is built. It asks TTC only about the stop, so it cannot notice that the loop is driven again: that takes the entry out and a new build.

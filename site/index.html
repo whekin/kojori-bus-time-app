@@ -21,7 +21,7 @@
   </script>
   <title data-i18n="metaTitle">Gzaap — Tbilisi Bus Times</title>
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-  <meta name="description" data-i18n-content="metaDescription" content="Live departures, offline timetables and a live map for the TTC buses, metro and cable cars you ride in Tbilisi. Free, no account, no ads.">
+  <meta name="description" data-i18n-content="metaDescription" content="Offline timetables and an illustrated map for the TTC buses, metro and cable cars you ride in Tbilisi, with live times in the Android app. Free, no account, no ads.">
   <link rel="canonical" href="https://gzaap.whekin.dev/">
   <link rel="alternate" hreflang="en" href="https://gzaap.whekin.dev/">
   <link rel="alternate" hreflang="ka" href="https://gzaap.whekin.dev/ka/">
@@ -33,7 +33,7 @@
   <meta property="og:site_name" content="Gzaap">
   <meta property="og:title" data-i18n-content="metaTitle" content="Gzaap — Tbilisi Bus Times">
   <meta property="og:locale" data-i18n-content="ogLocale" content="en_US">
-  <meta property="og:description" data-i18n-content="ogDescription" content="Your saved TTC trips: next departure, live buses on the map and timetables that work offline.">
+  <meta property="og:description" data-i18n-content="ogDescription" content="Your saved TTC trips, your stops on the map and timetables that work offline.">
   <meta property="og:url" content="https://gzaap.whekin.dev/">
   <meta property="og:image" content="https://gzaap.whekin.dev/img/og.png">
   <meta property="og:image:width" content="1200">
@@ -69,8 +69,8 @@
       <div class="wrap hero-grid">
         <div class="hero-copy">
           <p class="eyebrow rise"><span class="dot"></span><span data-i18n="eyebrow">Buses, metro and cable cars · Tbilisi</span></p>
-          <h1 class="rise" data-i18n-html="title">Your bus, <em>to the minute.</em></h1>
-          <p class="lead rise" data-i18n="lead">Save the routes you ride. Gzaap shows when the next one leaves your stop, puts the buses on a map and keeps working offline.</p>
+          <h1 class="rise" data-i18n-html="title">Your bus, <em>your stop.</em></h1>
+          <p class="lead rise" data-i18n="lead">Save the routes you ride and choose where to get off. Gzaap has their timetables, shows your stops on a map and works offline.</p>
           <div class="cta rise">
             <a class="btn primary" href="/app/"><span data-i18n="ctaOpen">Open the web app</span><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 12h14M13 6l6 6-6 6"/></svg></a>
             <a class="btn" href="#get" data-i18n="ctaPhone">Get it on your phone</a>
@@ -78,53 +78,19 @@
           <p class="fineprint rise" data-i18n="fineprint">Free · no account · no ads</p>
         </div>
 
-        <!-- A real trip in the look of the app's Buses screen, filled in by landing.js from the
-             TTC proxy the app uses, or from what the app knows by itself when TTC does not answer. -->
-        <div class="board rise" id="board">
-          <div class="board-top">
-            <p class="board-dir">
-              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 12h16M14 6l6 6-6 6"/></svg>
-              <span id="trip-to" data-i18n="bKojori">Kojori</span>
-            </p>
-            <button class="flip" id="flip" type="button" aria-label="Reverse direction" data-i18n-label="bFlip">
-              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 8h14M14 4l4 4-4 4M20 16H6M10 12l-4 4 4 4"/></svg>
-            </button>
-          </div>
-          <p class="stop-title"><b id="trip-stop" data-i18n="bStopTbilisi">Flower Market</b> <small id="trip-from" data-i18n="bTbilisi">Tbilisi</small></p>
-          <div id="next" aria-live="polite">
-            <div class="next-card skeleton">
-              <div class="next-head"><span class="route-badge">···</span><span class="next-copy"><b data-i18n="bLoading">Asking TTC…</b></span></div>
-              <div class="next-times"><p class="next-hero">--:--</p></div>
-            </div>
-          </div>
-          <div id="later-block">
-            <p class="later-title" data-i18n="bLater">Later</p>
-            <ol class="later" id="later"></ol>
-          </div>
-          <p class="board-foot"><span class="pulse" aria-hidden="true"></span><span><span id="board-note" data-i18n="bFoot">Real TTC data, right now. Save your own trips in the app.</span> <a href="/app/" data-i18n="bOpen">Open app</a></span></p>
-          <div hidden>
-            <span data-msg="tbilisi" data-i18n="bTbilisi">Tbilisi</span>
-            <span data-msg="kojori" data-i18n="bKojori">Kojori</span>
-            <span data-msg="stopTbilisi" data-i18n="bStopTbilisi">Flower Market</span>
-            <span data-msg="stopKojori" data-i18n="bStopKojori">Kojori Center</span>
-            <span data-msg="nextDeparture" data-i18n="bNextDeparture">Next departure</span>
-            <span data-msg="live" data-i18n="bLive">live</span>
-            <span data-msg="scheduled" data-i18n="bScheduled">By the timetable</span>
-            <span data-msg="scheduledAt" data-i18n="bScheduledAt">scheduled at {time}</span>
-            <span data-msg="onTime" data-i18n="bOnTime">on time</span>
-            <span data-msg="now" data-i18n="bNow">now</span>
-            <span data-msg="usual" data-i18n="bUsual">Usual time</span>
-            <span data-msg="anyMinute" data-i18n="bAnyMinute">any minute</span>
-            <span data-msg="until" data-i18n="bUntil">until {time}</span>
-            <span data-msg="in-one" data-i18n="bInOne">in {count} min</span>
-            <span data-msg="in-few" data-i18n="bInFew">in {count} mins</span>
-            <span data-msg="in-many" data-i18n="bInMany">in {count} mins</span>
-            <span data-msg="in-other" data-i18n="bInOther">in {count} mins</span>
-            <span data-msg="in-hours" data-i18n="bInHours">in {hours} h {minutes} min</span>
-            <span data-msg="foot" data-i18n="bFoot">Real TTC data, right now. Save your own trips in the app.</span>
-            <span data-msg="footPlan" data-i18n="bFootPlan">Times from TTC's timetable and from when buses usually come. Save your own trips in the app.</span>
-            <span data-msg="empty" data-i18n="bEmpty">No buses on this trip in the next hour.</span>
-          </div>
+        <!-- App preview from scripts/site-pictures.ts. landing.js starts the real app over it, with made-up buses: /demo/, scripts/build-demo.ts. -->
+        <div class="demo rise" id="demo" aria-label="Gzaap demo" role="group" data-i18n-label="demoLabel">
+        <div class="phone hero-phone">
+          <picture class="on">
+            <source media="(prefers-color-scheme: light)" srcset="/img/screens/en/exit-light.webp" data-localize>
+            <img src="/img/screens/en/exit-dark.webp" data-localize width="780" height="1600" fetchpriority="high" alt="Choosing where to get off: Freedom Square on the illustrated map, with the routes that go there" data-i18n-alt="altExit">
+          </picture>
+          <button class="btn primary demo-start" type="button" id="demo-start" hidden><svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M8 5.5v13l11-6.5z"/></svg><span data-i18n="demoStart">Try it</span></button>
+        </div>
+        <div class="demo-bar">
+          <button class="btn small" type="button" id="demo-stop" hidden data-i18n="demoStop">Close demo</button>
+          <p id="demo-failed" role="status"><span hidden data-i18n="demoFailed">The demo didn't start. The web app works as usual.</span></p>
+        </div>
         </div>
       </div>
     </div>
@@ -136,7 +102,7 @@
           <div class="tabs" role="tablist" aria-labelledby="views-title">
             <button class="tab" role="tab" id="tab-buses" aria-selected="true" aria-controls="screen" data-view="buses">
               <span class="tab-num">1</span>
-              <span class="tab-text"><b data-i18n="s1Title">Buses</b><span data-i18n="s1Body">The live map and the next buses from your stop, on one screen.</span></span>
+              <span class="tab-text"><b data-i18n="s1Title">Buses</b><span data-i18n="s1Body">The map and the next buses from your stop, on one screen.</span></span>
               <span class="tab-progress" aria-hidden="true"></span>
             </button>
             <button class="tab" role="tab" id="tab-timetable" aria-selected="false" aria-controls="screen" data-view="timetable" tabindex="-1">
@@ -155,7 +121,7 @@
         <div class="phone reveal" id="screen" role="tabpanel" aria-labelledby="tab-buses">
           <picture class="on" data-screen="buses">
             <source media="(prefers-color-scheme: light)" srcset="/img/screens/en/buses-light.webp" data-localize>
-            <img src="/img/screens/en/buses-dark.webp" data-localize width="780" height="1600" alt="Buses: a live 380 on the illustrated map, one stop and three minutes from Kojori Center" data-i18n-alt="altBuses">
+            <img src="/img/screens/en/buses-dark.webp" data-localize width="780" height="1600" alt="Buses: a 380 on the illustrated map, one stop and three minutes from Kojori Center" data-i18n-alt="altBuses">
           </picture>
           <picture data-screen="timetable">
             <source media="(prefers-color-scheme: light)" srcset="/img/screens/en/timetable-light.webp" data-localize>
@@ -214,7 +180,7 @@
             </article>
             <article class="panel" id="panel-android" role="tabpanel" aria-labelledby="seg-android">
               <h3 data-i18n="androidTitle">Android app</h3>
-              <p data-i18n="androidBody">The full app with Home Screen widgets. Download the APK from the latest release and open it to install.</p>
+              <p data-i18n="androidBody">The full app with live times and Home Screen widgets. Download the APK from the latest release and open it to install.</p>
               <div class="actions">
                 <a class="btn primary" href="https://github.com/whekin/gzaap/releases/latest" rel="noopener" data-i18n="androidDownload">Download APK</a>
               </div>

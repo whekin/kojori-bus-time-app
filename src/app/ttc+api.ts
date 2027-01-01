@@ -9,8 +9,8 @@ import {
 } from "@/services/ttc-proxy-cache";
 
 /**
- * Same-origin read access to TTC for the web app and the landing page. This is
- * not an arbitrary URL proxy: only the public reads the app makes are allowed.
+ * Same-origin access to TTC for the web app. Only public reads used by the
+ * app are allowed.
  * Answers are shared between clients for a short time and upstream requests
  * are rate-limited (see src/services/ttc-proxy-cache.ts), so the number of
  * visitors does not decide how hard we hit TTC.

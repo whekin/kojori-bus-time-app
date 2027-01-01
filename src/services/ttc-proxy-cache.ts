@@ -1,8 +1,8 @@
 /**
  * Shared cache and rate limits for the web proxy (src/app/ttc+api.ts).
  *
- * Every browser on the web app and the landing page reaches TTC through one
- * server, one IP and one API key, and can encounter TTC failures or rate limits. Identical
+ * Web app clients share one server, IP and API key when they reach TTC.
+ * An upstream failure or rate limit can affect all of them. Identical
  * reads are answered from memory for a short time, concurrent identical reads
  * share one upstream request, and upstream requests are capped per client and
  * overall. Native apps call TTC directly and never pass through here.

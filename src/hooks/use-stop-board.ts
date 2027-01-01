@@ -7,6 +7,7 @@ import { useMapFocus } from '@/hooks/use-map-focus';
 import { useRide } from '@/hooks/use-ride';
 import { useLookedAt, useSettled, useStopInHand } from '@/hooks/use-stop-in-hand';
 import { useTripRoutes } from '@/hooks/use-trip-map';
+import { HOST } from '@/services/host';
 import type { Favorite } from '@/transit/model';
 import { leavesMoreThan, leavingFrom } from '@/transit/near-board';
 import type { Network } from '@/transit/network';
@@ -51,7 +52,8 @@ function useAllLines(network: Network | null, trip: Favorite, boardTrip: Favorit
   // The same object until something changes: the list keeps its order by it.
   // eslint-disable-next-line react-hooks/exhaustive-deps -- `leavingFrom` reads the detours by itself.
   const leaving = useMemo(() => network && leavingFrom(network, stopId), [detours, network, stopId]);
-  const more = leaving != null && leavesMoreThan(leaving, boardTrip);
+  // Another line is looked at as a trip of its own.
+  const more = HOST.keepsTrips && leaving != null && leavesMoreThan(leaving, boardTrip);
   const key = `${trip.id}/${stopId}`;
   const shown = more && allAt === key;
   const show = (next: boolean) => showAllAt(next ? key : null);

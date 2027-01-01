@@ -1,16 +1,10 @@
-// Landing page behaviour: language choice, the live departure board, the
-// view tabs, the install picker and scroll reveals. Each language is its own
-// static page (/, /ka/, /ru/) built by scripts/build-site.ts; text that this
-// script shows comes from hidden [data-msg] elements so it is translated too.
-import { capitalize } from '../src/i18n/capitalize';
-import { asksTtc, boardRows, minutesTo } from './board';
-
-/* global BOARD_TIMES -- put in by scripts/build-site.ts, worked out by scripts/site-board.ts */
+// Landing page behaviour: language choice, the view tabs, the install picker
+// and scroll reveals. Each language is its own static page (/, /ka/, /ru/)
+// built by scripts/build-site.ts.
 (() => {
   const $ = (selector, root = document) => root.querySelector(selector);
   const $$ = (selector, root = document) => [...root.querySelectorAll(selector)];
   const reducedMotion = matchMedia('(prefers-reduced-motion: reduce)').matches;
-  const lang = document.documentElement.lang || 'en';
 
   // Remember the switcher choice; the inline script in <head> reads it.
   for (const link of $$('[data-lang]')) {
@@ -23,151 +17,6 @@ import { asksTtc, boardRows, minutesTo } from './board';
   const onScroll = () => header.classList.toggle('scrolled', scrollY > 8);
   addEventListener('scroll', onScroll, { passive: true });
   onScroll();
-
-  /* ---------- Live departure board ---------- */
-  // Mirrors the app's Buses screen: the next bus on a card, then the later ones.
-  // Labels match the app's translations, and the times are worked out by its rules
-  // (site/board.ts), live where TTC answers and otherwise as buses usually come.
-  const board = $('#board');
-  if (board) {
-    const msg = (key, values = {}) => ($(`[data-msg="${key}"]`, board)?.textContent ?? key)
-      .replace(/\{(\w+)\}/g, (_, name) => String(values[name] ?? ''));
-    // Stops and patterns of the app's first trip, Tbilisi ⇄ Kojori.
-    const TRIPS = {
-      kojori: { ...BOARD_TIMES.toKojori, from: 'tbilisi', to: 'kojori', stopName: 'stopTbilisi' },
-      tbilisi: { ...BOARD_TIMES.toTbilisi, from: 'kojori', to: 'tbilisi', stopName: 'stopKojori' },
-    };
-    const REFRESH_MS = 30_000;
-    // TTC that did not answer is left alone for a while.
-    const RETRY_MS = 5 * 60_000;
-    const SHOWN = 4;
-    /** What TTC last said about each trip, and when it was asked. */
-    const cache = {};
-    const nextSlot = $('#next');
-    const laterBlock = $('#later-block');
-    const later = $('#later');
-    const heading = $('.board-dir', board);
-    const timeFormat = new Intl.DateTimeFormat(lang === 'en' ? 'en-GB' : lang, { hour: '2-digit', minute: '2-digit', hour12: false, timeZone: 'Asia/Tbilisi' });
-    const plural = new Intl.PluralRules(lang);
-    const clock = at => timeFormat.format(new Date(at));
-    const relative = minutes => {
-      if (minutes < 1) return msg('now');
-      if (minutes >= 60) return msg('in-hours', { hours: Math.floor(minutes / 60), minutes: minutes % 60 });
-      const form = plural.select(minutes);
-      return msg(['one', 'few', 'many'].includes(form) ? `in-${form}` : 'in-other', { count: minutes });
-    };
-    let dir = 'kojori';
-
-    const el = (tag, className, ...children) => {
-      const node = document.createElement(tag);
-      if (className) node.className = className;
-      node.append(...children);
-      return node;
-    };
-    const stale = entry => Date.now() - entry.at >= (entry.arrivals ? REFRESH_MS : RETRY_MS);
-    // Once a usual time has begun, its start says nothing any more.
-    const begun = (row, now) => !row.live && minutesTo(row.from, now) < 1;
-    const left = (row, now) => begun(row, now) ? msg('anyMinute') : relative(minutesTo(row.from, now));
-
-    function note(text) {
-      nextSlot.replaceChildren(el('div', 'next-card note', text));
-      laterBlock.hidden = true;
-    }
-
-    function nextCard(row, now) {
-      const source = row.live ? el('small', 'live', el('i'), msg('live')) : el('small', '', msg(row.usual ? 'usual' : 'scheduled'));
-      const head = el('div', 'next-head', el('span', 'route-badge', row.route), el('span', 'next-copy', el('b', '', msg('nextDeparture')), source));
-      const minutes = minutesTo(row.from, now);
-      const label = left(row, now);
-      const time = clock(row.from), scheduled = clock(row.scheduled);
-      const plan = time === scheduled ? row.live && msg('onTime') : msg('scheduledAt', { time: scheduled });
-      let hero, side;
-      if (row.live) {
-        // "In 20 mins" with a large number: what matters is how long is left.
-        const text = capitalize(label);
-        const match = minutes < 60 ? text.match(/\d+/) : null;
-        hero = el('p', 'next-hero');
-        if (match) hero.append(text.slice(0, match.index), el('em', '', match[0]), text.slice(match.index + match[0].length));
-        else hero.append(text);
-        side = el('p', 'next-side', el('b', '', time));
-      } else if (begun(row, now)) {
-        hero = el('p', 'next-hero words', capitalize(label));
-        side = el('p', 'next-side', el('b', '', msg('until', { time: clock(row.to) })));
-      } else {
-        hero = el('p', 'next-hero time', time);
-        side = el('p', 'next-side', row.usual ? el('b', '', label) : label);
-      }
-      if (plan) side.append(plan);
-      return el('div', `next-card r${row.route}`, head, el('div', 'next-times', hero, side));
-    }
-
-    function render(animate) {
-      const entry = cache[dir];
-      if (!entry) return;
-      const now = Date.now();
-      const rows = boardRows(TRIPS[dir].lines, entry.arrivals ? entry : null, now).slice(0, SHOWN);
-      const live = rows.some(row => row.live);
-      board.classList.toggle('planned', !live);
-      board.classList.toggle('settled', !animate);
-      $('#board-note').textContent = msg(live ? 'foot' : 'footPlan');
-      if (!rows.length) { note(msg('empty')); return; }
-      nextSlot.replaceChildren(nextCard(rows[0], now));
-      later.replaceChildren(...rows.slice(1).map(row => {
-        const meta = el('span', row.live ? 'row-meta live' : 'row-meta', ...(row.live ? [el('i')] : []), left(row, now));
-        return el('li', `r${row.route}`, el('span', 'bus-tag', row.route), el('span', 'row-time', clock(row.from)), meta);
-      }));
-      laterBlock.hidden = rows.length < 2;
-    }
-
-    async function askTtc(stopId) {
-      const path = `/v2/stops/${stopId}/arrival-times?locale=en&ignoreScheduledArrivalTimes=false`;
-      const response = await fetch(`/app/ttc?path=${encodeURIComponent(path)}`, { cache: 'no-store' });
-      if (!response.ok) throw new Error(String(response.status));
-      const data = await response.json();
-      return Array.isArray(data) ? data : [];
-    }
-
-    async function load(target) {
-      const { stopId, lines } = TRIPS[target];
-      let arrivals = null;
-      try { if (asksTtc(lines)) arrivals = await askTtc(stopId); } catch { /* as buses usually come */ }
-      cache[target] = { at: Date.now(), arrivals };
-      if (target === dir) render(true);
-    }
-
-    function showTrip(animate) {
-      const trip = TRIPS[dir];
-      board.dataset.dir = dir;
-      $('#trip-from').textContent = msg(trip.from);
-      $('#trip-to').textContent = msg(trip.to);
-      $('#trip-stop').textContent = msg(trip.stopName);
-      if (animate && !reducedMotion) {
-        heading.classList.remove('swap');
-        void heading.offsetWidth;
-        heading.classList.add('swap');
-      }
-      const entry = cache[dir];
-      if (entry && !stale(entry)) render(true);
-      else load(dir);
-    }
-
-    $('#flip').addEventListener('click', () => {
-      dir = dir === 'kojori' ? 'tbilisi' : 'kojori';
-      showTrip(true);
-    });
-    setInterval(() => {
-      if (document.hidden) return;
-      const entry = cache[dir];
-      if (!entry || stale(entry)) load(dir);
-      else render(false);
-    }, 15_000);
-    document.addEventListener('visibilitychange', () => {
-      if (!document.hidden && cache[dir] && stale(cache[dir])) load(dir);
-    });
-    showTrip(false);
-    // Warm the way back so the flip is instant.
-    setTimeout(() => { if (!cache.tbilisi) load('tbilisi'); }, 1500);
-  }
 
   /* ---------- Tabs (shared by the views and the install picker) ---------- */
   function tablist(list, onSelect) {
@@ -191,6 +40,106 @@ import { asksTtc, boardRows, minutesTo } from './board';
     });
     for (const tab of tabs) tab.addEventListener('click', () => select(tab, false));
     return { tabs, select };
+  }
+
+  /* ---------- The app in the phone ---------- */
+  // /demo/ is the app itself with made-up buses, in a sandbox that shares nothing with the real one. The picture stays
+  // under it: that is what there is before, after, without it, and when it fails.
+  const demo = $('#demo');
+  if (demo) {
+    const START_MS = 25_000;
+    const AWAY_MS = 45_000;
+    const phone = $('.hero-phone', demo);
+    const [start, stop] = [$('#demo-start'), $('#demo-stop')];
+    const failed = $('#demo-failed span');
+    // By itself only for a mouse. A finger has to scroll past the phone, and may be on a paid connection.
+    let byItself = matchMedia('(hover: hover) and (pointer: fine)').matches && !reducedMotion
+      && !navigator.connection?.saveData && !(navigator.deviceMemory < 4);
+    let frame = null, timer = 0, away = 0, seen = false, loaded = document.readyState === 'complete', asked = false;
+
+    function show(state) {
+      demo.classList.toggle('starting', state === 'starting');
+      demo.classList.toggle('running', state === 'running');
+      start.hidden = state === 'running' || (state === 'starting' && !asked);
+      start.setAttribute('aria-busy', String(state === 'starting'));
+      stop.hidden = state !== 'running';
+      failed.hidden = state !== 'failed';
+      // What is under the running app is not there for a screen reader.
+      $('picture', phone).setAttribute('aria-hidden', String(state === 'running'));
+    }
+    function close(state = 'idle') {
+      clearTimeout(timer);
+      frame?.remove();
+      frame = null;
+      show(state);
+    }
+    function open(byHand) {
+      if (frame) return;
+      asked = byHand;
+      // Keep the sample-time label clear of the sticky header when the visitor starts the demo.
+      if (byHand) {
+        const box = demo.getBoundingClientRect();
+        if (box.top < header.getBoundingClientRect().bottom || box.bottom > innerHeight) {
+          demo.scrollIntoView({ block: 'start', behavior: 'instant' });
+        }
+      }
+      frame = document.createElement('iframe');
+      frame.title = demo.getAttribute('aria-label');
+      frame.setAttribute('sandbox', 'allow-scripts');
+      frame.referrerPolicy = 'no-referrer';
+      frame.src = `/demo/?lang=${document.documentElement.lang}`;
+      phone.append(frame);
+      show('starting');
+      waitForDemo();
+    }
+    // A background tab can suspend the animation frames the demo needs before it reports that it is ready.
+    function waitForDemo() {
+      clearTimeout(timer);
+      if (!document.hidden && demo.classList.contains('starting')) timer = setTimeout(fail, START_MS);
+    }
+    function fail() {
+      byItself = false;
+      close('failed');
+    }
+
+    addEventListener('message', event => {
+      // A sandboxed page has no origin; the window is what tells it from any other.
+      if (!frame || event.source !== frame.contentWindow || event.origin !== 'null') return;
+      if (event.data === 'gzaap-demo:failed') return fail();
+      if (event.data !== 'gzaap-demo:ready' || demo.classList.contains('running')) return;
+      clearTimeout(timer);
+      show('running');
+      if (asked) frame.focus({ preventScroll: true });
+    });
+    start.addEventListener('click', () => open(true));
+    // The picture shows buttons, so a press on it means the same.
+    $('picture', phone).addEventListener('click', () => open(true));
+    stop.addEventListener('click', () => {
+      byItself = false;
+      close();
+      start.focus({ preventScroll: true });
+    });
+
+    const fit = () => phone.style.setProperty('--demo-scale', (phone.clientWidth - 20) / 360);
+    new ResizeObserver(fit).observe(phone);
+    fit();
+
+    const maybe = () => { if (byItself && seen && loaded && !document.hidden) open(false); };
+    // The page comes first: its own files and letters are there before the app is asked for.
+    if (!loaded) addEventListener('load', () => { loaded = true; maybe(); });
+    document.addEventListener('visibilitychange', () => {
+      waitForDemo();
+      maybe();
+    });
+    new IntersectionObserver(([entry]) => {
+      seen = entry.intersectionRatio >= 0.35;
+      maybe();
+      clearTimeout(away);
+      // Far down the page the app only takes memory. A mouse finds it running again on the way back.
+      if (!entry.isIntersecting) away = setTimeout(() => close(), AWAY_MS);
+    }, { threshold: [0, 0.35] }).observe(phone);
+    show('idle');
+    start.hidden = byItself;
   }
 
   /* ---------- The three screens ---------- */

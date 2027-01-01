@@ -12,6 +12,7 @@ import { useAppColors } from '@/hooks/use-app-colors';
 import { useI18n } from '@/hooks/use-i18n';
 import type { AllLines, StopBoard } from '@/hooks/use-stop-board';
 import { useFavorites } from '@/transit/favorites';
+import { HOST } from '@/services/host';
 import type { Favorite } from '@/transit/model';
 import { waysBetween } from '@/transit/trip-exit';
 import { hasCoordinates, tripHasStop, tripWithoutStop } from '@/transit/trip-stops';
@@ -51,7 +52,7 @@ export function StopHeader({ trip, stop, joined, network, all, onNameHeight, onH
   const walkStyle = useAnimatedStyle(() => ({ transform: [{ translateY: brief ? -rise * brief.shown.get() : 0 }] }));
 
   // Walking there is Google Maps' job.
-  const directions = hasCoordinates(shown)
+  const directions = HOST.opensLinks && hasCoordinates(shown)
     ? `https://www.google.com/maps/dir/?api=1&destination=${encodeURIComponent(`${shown.lat},${shown.lon}`)}&travelmode=walking`
     : null;
   const walk = directions ? (

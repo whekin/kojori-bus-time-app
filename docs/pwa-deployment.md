@@ -54,7 +54,7 @@ docker run --rm -p 8097:8081 gzaap-pwa
 ```
 
 Before deployment, run the source checks from AGENTS.md. After deployment,
-check the landing page (`/`, `/ka/`, `/ru/`, `/privacy`, `/terms`), all four app pages
+check the landing page (`/`, `/ka/`, `/ru/`, `/privacy`, `/terms`), its demo (`/demo/`), all four app pages
 (`/app/`, `/app/explore`, `/app/timetable`, `/app/settings`), the redirect from
 `/explore` to `/app/explore`, `/app/manifest.webmanifest`, icons,
 `/app/sw.js`, `/sw.js` (the worker that retires the old root worker), and a
@@ -72,6 +72,39 @@ successful online visit.
 
 Check the `gzaap-pwa` application in Coolify for the current deployment status
 and deployed commit.
+
+## Demo on the landing page
+
+The phone at the top of the landing page runs the app itself with made-up buses, from `/demo/`. A mouse finds it running;
+on touch screens, with reduced motion, data saving or little memory it starts from a button. The picture under it stays
+for everything else: loading, no script, a failure.
+
+It is a second export (`scripts/build-demo.ts`, part of `web:build`) of the same screens into `dist/demo`. Its own project
+in `scripts/demo` leaves the app's Metro and Expo configs alone; `scripts/demo/swaps.js` lists the modules that `src/demo`
+stands in for: storage, TTC, timetable, router, location, links, worker, push, installing, settings.
+
+- **Data**: `src/demo/simulation.ts` lays one plan per line around the moment the page opens. Timetable, live times and
+  places on the map are read off it, day and night, whatever the baked timetable says. All of it is in memory.
+- **Apart from the app**: the frame has `sandbox="allow-scripts"`, and `serve-web.ts` sends `/demo/` with
+  `Content-Security-Policy: sandbox allow-scripts; connect-src 'none'; …`, so also by itself it has no origin, storage,
+  worker or network. It lives outside `/app/`, the scope of the app's worker. The build fails if its files mention any of these.
+- **To the page** it says only `gzaap-demo:ready` or `gzaap-demo:failed`; the page believes only its own frame.
+- A module of the app that starts to store, send or open something needs a line in `swaps.js`. `src/services/host.ts` is
+  for screens that have to leave something out: links, the rider's place, other trips, the mouse wheel.
+- Do not remove or loosen the headers of `/demo/` at a proxy.
+
+Check it on a real build (Chrome, the Playwright of `scripts/miniature`, about a minute; nothing leaves the machine):
+
+```sh
+bun run web:build
+bun scripts/check-demo.ts            # or some of: apart mouse finger late without looks
+bun scripts/check-demo.ts safari     # also check the embedded demo with Playwright WebKit
+```
+
+`DEMO_SHOTS=<folder>` saves screenshots, `MAP_DIR=<folder>` gives them the sharp tiles.
+Set `DEMO_WEBKIT` to a Playwright WebKit executable to use a specific build and include it in the default run.
+For older WebKit builds, set `DEMO_WEBKIT_CORE` to the matching `playwright-core` package directory.
+The reverse proxy must preserve the public Host header so the sandbox can use the HTTPS origin for its assets.
 
 ## Web Push reminders
 

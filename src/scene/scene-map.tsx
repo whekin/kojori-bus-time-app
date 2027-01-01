@@ -15,6 +15,7 @@ import Animated, {
 import { scheduleOnRN, scheduleOnUI } from 'react-native-worklets';
 
 import { useReducedMotion } from '@/hooks/use-reduced-motion';
+import { HOST } from '@/services/host';
 
 import {
   cameraFitting,
@@ -623,6 +624,8 @@ export function SceneMap({
 
   // A mouse wheel or a trackpad zooms, and the keyboard moves, as on any web map.
   const onWheel = useEffectEvent((event: WheelEvent) => {
+    // A trackpad pinch comes as a wheel with Ctrl. The rest may be meant for the page around the app.
+    if (!HOST.ownsWheel && !event.ctrlKey) return;
     event.preventDefault();
     const box = (event.currentTarget as HTMLElement).getBoundingClientRect();
     const unit = event.deltaMode === 1 ? 18 : 1;

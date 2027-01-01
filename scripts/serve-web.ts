@@ -5,8 +5,31 @@ import { resolve, sep } from 'node:path';
 // files are addressed without the prefix inside dist/. The landing page in
 // dist/site owns everything else.
 const BASE = '/app';
+const DEMO = '/demo';
 const client = resolve('dist/client');
 const site = resolve('dist/site');
+const demo = resolve('dist/demo');
+// The demo in the phone on the landing page. It lives outside BASE, so no worker of the app ever sees it, and `sandbox`
+// takes the site's origin away from it, also when it is opened by itself: it cannot reach the storage, the worker or
+// the permissions of the real app. It may load its own files and the map, and connect to nothing.
+const DEMO_HEADERS = {
+  'Permissions-Policy': 'geolocation=(), camera=(), microphone=(), display-capture=(), clipboard-read=(), clipboard-write=()',
+  'Referrer-Policy': 'no-referrer',
+  'X-Content-Type-Options': 'nosniff',
+  'X-Robots-Tag': 'noindex',
+};
+// Some WebKit versions cannot resolve 'self' for resources inside a sandboxed frame.
+// TLS ends at the reverse proxy. Use the public HTTPS origin and allow local test servers on their own ports.
+function demoPolicy(url: URL) {
+  const source = url.hostname === 'gzaap.whekin.dev' ? 'https://gzaap.whekin.dev'
+    : ['127.0.0.1', 'localhost', '[::1]'].includes(url.hostname) ? url.origin : "'self'";
+  return [
+    'sandbox allow-scripts', "default-src 'none'", `script-src ${source}`, `style-src ${source} 'unsafe-inline'`, `img-src ${source} data:`,
+    `font-src ${source}`, "connect-src 'none'", "worker-src 'none'", "frame-src 'none'", "form-action 'none'", "base-uri 'none'", "frame-ancestors 'self'",
+  ].join('; ');
+}
+// Every file but the page has a hash of its content in its name.
+const DEMO_FILE = /^\/(?:_expo|assets)\/.+[.-][0-9a-f]{32}\.[a-z0-9]+$/;
 // Map tiles that are not in the app. They are too many for the image, so they come from a volume (docs/pwa-deployment.md).
 const map = resolve(process.env.MAP_DIR ?? 'scripts/miniature/out/map');
 const MAP_TILE = /^\/map(\/[a-z0-9-]+-[0-9a-f]{10}\/(?:art|front)\/\d_\d+_\d+\.avif)$/;
@@ -30,6 +53,17 @@ async function serveFile(root: string, pathname: string, headers: Record<string,
 function forwardToApp(request: Request, url: URL, pathname: string) {
   url.pathname = pathname;
   return handler(new Request(url, request));
+}
+
+async function serveDemo(pathname: string, url: URL) {
+  if (pathname === '/') return await serveFile(demo, '/index.html', {
+    ...DEMO_HEADERS, 'Content-Security-Policy': demoPolicy(url),
+  }) ?? new Response('Not found', { status: 404 });
+  // Letters are always asked for with CORS, and a page without an origin is nobody's. These are public files.
+  const file = DEMO_FILE.test(pathname) && await serveFile(demo, pathname, {
+    'Cache-Control': 'public, max-age=31536000, immutable', 'Access-Control-Allow-Origin': '*', 'X-Content-Type-Options': 'nosniff',
+  });
+  return file || new Response('Not found', { status: 404 });
 }
 
 async function serveSite(pathname: string) {
@@ -57,6 +91,9 @@ const server = Bun.serve({
       return (tile && await serveFile(map, tile, { 'Cache-Control': 'public, max-age=31536000, immutable' }))
         || new Response('Not found', { status: 404 });
     }
+
+    if (pathname === DEMO) return new Response(null, { status: 301, headers: { Location: `${DEMO}/${url.search}` } });
+    if (pathname.startsWith(DEMO + '/')) return serveDemo(pathname.slice(DEMO.length), url);
 
     if (pathname === BASE || pathname.startsWith(BASE + '/')) {
       const inner = pathname.slice(BASE.length) || '/';

@@ -3,7 +3,9 @@
  *
  *   NODE_ENV=production bunx expo export -p web --output-dir /tmp/gzaap-web
  *   bun scripts/site-pictures.ts /tmp/gzaap-web
+ *   bun scripts/site-pictures.ts /tmp/gzaap-web exit   # only the picture at the top of the page
  *
+ * - site/img/screens/<lang>/exit-<light|dark>.webp: the phone at the top of the page, choosing where to get off;
  * - site/img/screens/<lang>/<buses|timetable|trips>-<light|dark>.webp: a phone;
  * - site/img/screens/<lang>/looks.webp: one wide screen in all six themes;
  * - site/img/hills-<light|dark>.svg and stars.svg: the hills, the fortress and the night sky of the
@@ -27,6 +29,7 @@ import sharp from './miniature/node_modules/sharp';
 
 const root = resolve(import.meta.dir, '..');
 const build = resolve(process.argv[2] ?? 'dist');
+const onlyExit = process.argv[3] === 'exit';
 const pictures = resolve(root, 'site/img');
 
 const LANGUAGES = { en: 'en-GB', ka: 'ka-GE', ru: 'ru-RU' } as const;
@@ -181,6 +184,11 @@ async function openApp({ lang, theme, mode, width, height, scale }: {
     }
     return route.fulfill({ status: 503, body: '' });
   });
+  // Tiles baked on this machine need no network.
+  await page.route('**/map/**', async route => {
+    const tile = Bun.file(resolve(root, `${process.env.MAP_DIR ?? 'scripts/miniature/out/map'}${new URL(route.request().url()).pathname.slice(4)}`));
+    return await tile.exists() ? route.fulfill({ contentType: 'image/avif', body: Buffer.from(await tile.arrayBuffer()) }) : route.continue();
+  });
   await page.goto(`http://localhost:${server.port}/`);
   await run(page, 3000);
   return { page, context };
@@ -233,6 +241,39 @@ async function tripList(lang: Language, mode: Mode) {
   await context.close();
 }
 
+/** Shindisi Center, where five lines leave for Freedom Square. */
+const SHINDISI = '1:3645';
+const FREEDOM_SQUARE = '3639';
+
+/** The map of stops to get off at, with Freedom Square looked at and not taken yet. */
+async function exitMap(lang: Language, mode: Mode) {
+  const { page, context } = await openApp({ lang, theme: 'hillside', mode, width: 390, height: 800, scale: 2 });
+  await page.evaluate(trip => {
+    localStorage.setItem('@kojori_favorites_v1', JSON.stringify({ version: 2, favorites: [trip], selectedId: trip.id }));
+    const key = '@kojori_settings_v2';
+    localStorage.setItem(key, JSON.stringify({ ...JSON.parse(localStorage.getItem(key)!), launchBehavior: 'remember' }));
+  }, readyKojoriTrips('toTbilisi', SHINDISI).toTbilisi);
+  await page.reload();
+  await run(page, 4500);
+  await page.getByTestId('exit-choose').first().click();
+  await run(page, 1000);
+  // What was typed leads the map to the place.
+  await page.getByTestId('exit-search').fill(FREEDOM_SQUARE);
+  await run(page, 1000);
+  await page.getByTestId('exit-on-map').click();
+  await run(page, 2000);
+  const sign = await page.getByTestId('exit-map').getByRole('button', { name: new RegExp(`, #${FREEDOM_SQUARE}$`) }).boundingBox();
+  if (!sign) throw new Error('Freedom Square is not on the map');
+  await page.touchscreen.tap(sign.x + sign.width / 2, sign.y + sign.height * 0.75);
+  await run(page, 2000);
+  await page.getByTestId('exit-take').waitFor();
+  // Sharp tiles come from the network, on real time.
+  await page.waitForTimeout(3000);
+  await run(page, 1000);
+  await save(page, `${lang}/exit-${mode}.webp`);
+  await context.close();
+}
+
 /** One screen, cut into six strips, each in a theme of its own, day and night in turn. */
 async function looks(lang: Language) {
   const [width, height, scale] = [1176, 660, 1.5];
@@ -274,12 +315,17 @@ function stars() {
 }
 
 try {
-  await writeFile(resolve(pictures, 'stars.svg'), stars());
-  for (const mode of ['light', 'dark'] as const) await writeFile(resolve(pictures, `hills-${mode}.svg`), hills(mode));
+  if (!onlyExit) {
+    await writeFile(resolve(pictures, 'stars.svg'), stars());
+    for (const mode of ['light', 'dark'] as const) await writeFile(resolve(pictures, `hills-${mode}.svg`), hills(mode));
+  }
   for (const lang of Object.keys(LANGUAGES) as Language[]) {
     await mkdir(resolve(pictures, 'screens', lang), { recursive: true });
-    await Promise.all([phone(lang, 'light'), phone(lang, 'dark'), tripList(lang, 'light'), tripList(lang, 'dark')]);
-    await looks(lang);
+    await Promise.all([exitMap(lang, 'light'), exitMap(lang, 'dark')]);
+    if (!onlyExit) {
+      await Promise.all([phone(lang, 'light'), phone(lang, 'dark'), tripList(lang, 'light'), tripList(lang, 'dark')]);
+      await looks(lang);
+    }
     console.log(`${lang} ✓`);
   }
 } finally {

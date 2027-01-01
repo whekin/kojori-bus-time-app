@@ -36,6 +36,7 @@ import { MEDIUM_COLUMN_WIDTH, ScreenSizeProvider, useBottomTabInset, useScreenSi
 import { useReducedMotion } from '@/hooks/use-reduced-motion';
 import { useStopBoard } from '@/hooks/use-stop-board';
 import { capitalize } from '@/i18n/capitalize';
+import { HOST } from '@/services/host';
 import type { Favorite } from '@/transit/model';
 import { isApproximate, isFresh, waitUntil } from '@/transit/rider-departure';
 import { RouteTag } from '@/transit/ui';
@@ -200,7 +201,7 @@ function MapAndSheet({ trip, isActive, suspendMap, now, size: { width, height } 
     return moveTo(stand - 1), true;
   });
   useEffect(() => {
-    if (Platform.OS !== 'web') return;
+    if (Platform.OS !== 'web' || !HOST.ownsWheel) return;
     const node = area.current as unknown as HTMLElement;
     let movedAt = 0;
     const onWheel = (event: WheelEvent) => {

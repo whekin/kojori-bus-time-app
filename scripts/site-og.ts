@@ -68,8 +68,8 @@ const html = `<!doctype html>
 </style></head><body>
   <div class="copy">
     <div class="brand">${logo}Gzaap</div>
-    <h1>Your bus,<br><em>to the minute.</em></h1>
-    <p>Live departures, offline timetables and a live map for buses, metro and cable cars in Tbilisi.</p>
+    <h1>Your bus,<br><em>your stop.</em></h1>
+    <p>Offline timetables and an illustrated map for buses, metro and cable cars in Tbilisi.</p>
     <div class="foot"><i></i>gzaap.whekin.dev · free, no account, no ads</div>
   </div>
   <div class="map">

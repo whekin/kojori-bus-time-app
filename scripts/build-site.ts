@@ -2,12 +2,10 @@
  * Builds the static landing site into dist/site: copies site/ and renders the
  * English template (site/index.html) once per language — `/`, `/ka/`, `/ru/` —
  * so every language is a real, indexable page. Text comes from the
- * data-i18n* attributes and scripts/site-strings.ts. The page's script is
- * bundled with the times of its departure board (scripts/site-board.ts).
+ * data-i18n* attributes and scripts/site-strings.ts.
  */
 import { cp, mkdir, readFile, rm, writeFile } from 'node:fs/promises';
 import { resolve } from 'node:path';
-import { boardTimes } from './site-board';
 import { SITE_STRINGS, type SiteLanguage } from './site-strings';
 
 const ORIGIN = 'https://gzaap.whekin.dev';
@@ -83,11 +81,6 @@ if (import.meta.main) {
   }
   await rm(out, { recursive: true, force: true });
   await cp(resolve('site'), out, { recursive: true, filter: source => !source.endsWith('.ts') });
-  const script = await Bun.build({
-    entrypoints: [resolve('site/landing.js')], outdir: out, target: 'browser', format: 'iife', minify: true,
-    define: { BOARD_TIMES: JSON.stringify(boardTimes(Date.now())) },
-  });
-  if (!script.success) throw new AggregateError(script.logs, 'The landing page script did not build');
   for (const lang of LANGUAGES) {
     const dir = resolve(out, '.' + pagePath(lang));
     await mkdir(dir, { recursive: true });

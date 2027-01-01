@@ -1,6 +1,9 @@
 # Changelog
 
 ## [UNRELEASED]
+### New
+- Try Gzaap right on the website: the phone at the top of the page runs the app with sample buses. Pick a stop, turn the trip around, choose your exit, open the timetable or change the theme. It is marked as a demo and doesn’t touch your own trips and settings.
+
 ### Improved
 - Buses shows what comes soon: the next bus and the ones within two hours, five at most. Each tells in large type how long you have left, and its clock comes second. Once six buses are left today, all of them are there and the last one says so.
 - The next bus says when to be at the stop, next to TTC’s time. A green dot and a short line tell whether somebody sees the bus now or its time comes from past trips or the timetable. Once it can come at any moment, the card says until when to wait.

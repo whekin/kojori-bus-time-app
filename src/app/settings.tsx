@@ -25,6 +25,7 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { BAKED_AT } from '@/assets/ttc-baked';
 import { ThemeMotif } from '@/components/theme-motif';
+import { ThemeModeCard } from '@/components/theme-mode-card';
 import { THEME_NAMES, ThemePicker } from '@/components/theme-picker';
 import { ScrollableBottomSheet } from '@/components/scrollable-bottom-sheet';
 import { SettingsSwitch } from '@/components/settings-switch';
@@ -544,49 +545,6 @@ function DataRefreshCard({
         </>
       ) : null}
     </View>
-  );
-}
-
-function ThemeModeCard<T extends string>({
-  option,
-  selected,
-  colors,
-  onSelect,
-}: {
-  /** One word or two: with three in a row there is no room for an explanation, it goes under the row. */
-  option: { value: T; label: string };
-  selected: boolean;
-  colors: AppColors;
-  onSelect: (value: T) => void;
-}) {
-  const { styles } = useStyles();
-  const selectedBackground = alpha(colors.primary, '14');
-
-  return (
-    <Pressable
-      accessibilityRole="button"
-      accessibilityLabel={option.label}
-      accessibilityState={{ selected }}
-      onPress={() => onSelect(option.value)}
-      style={styles.themeModePressable}>
-      <View
-        style={[
-          styles.themeModeButton,
-          {
-            backgroundColor: selected ? selectedBackground : colors.panel,
-            borderColor: selected ? colors.primary : colors.border,
-            transform: [{ translateY: selected ? -1 : 0 }],
-          },
-        ]}>
-        <Text
-          style={[styles.themeModeLabel, { color: selected ? colors.text : colors.textDim }]}
-          numberOfLines={1}
-          adjustsFontSizeToFit
-          minimumFontScale={0.72}>
-          {option.label}
-        </Text>
-      </View>
-    </Pressable>
   );
 }
 
@@ -1150,7 +1108,6 @@ export default function SettingsScreen({ isActive = true, onSubmenuChange }: {
               <ThemeModeCard
                 option={{ value: 'device', label: t('settingsColorsDevice') }}
                 selected={shownColorSource === 'device'}
-                colors={colors}
                 onSelect={() => pickColors('device')}
               />
             </View>
@@ -1171,7 +1128,6 @@ export default function SettingsScreen({ isActive = true, onSubmenuChange }: {
                   key={option.value}
                   option={option}
                   selected={selectedThemeMode === option.value}
-                  colors={colors}
                   onSelect={value => {
                     setSelectedThemeMode(value);
                     scheduleAppearanceUpdate({ themeMode: value });
@@ -1198,7 +1154,6 @@ export default function SettingsScreen({ isActive = true, onSubmenuChange }: {
                 key={option.value}
                 option={option}
                 selected={settings.winterMap === option.value}
-                colors={colors}
                 onSelect={winterMap => update({ winterMap })}
               />
             ))}
@@ -1978,20 +1933,7 @@ function createStyles(C: AppColors) {
     themeModeRow: { flexDirection: 'row', gap: 10, padding: 12 },
     themes: { padding: 12, gap: 10 },
     themeOfPhone: { flexDirection: 'row' },
-    themeModePressable: { flex: 1 },
-    themeModeButton: {
-      minHeight: 48,
-      borderRadius: 16,
-      borderWidth: 1,
-      borderColor: C.border,
-      backgroundColor: C.panel,
-      paddingHorizontal: 10,
-      paddingVertical: 12,
-      justifyContent: 'center',
-      alignItems: 'center',
-    },
     optionNote: { color: C.textDim, fontSize: 13, lineHeight: 18, paddingHorizontal: 16, paddingBottom: 14 },
-    themeModeLabel: { fontSize: 15, fontWeight: '700', letterSpacing: 0 },
     infoRow: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', paddingHorizontal: 18, paddingVertical: 14, gap: 12 },
     infoLabel: { color: C.textDim, fontSize: 14, fontWeight: '500' },
     infoValue: { color: C.text, fontSize: 14, fontWeight: '500' },

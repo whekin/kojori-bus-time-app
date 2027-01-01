@@ -9,6 +9,7 @@ import { RoundButton } from '@/components/round-button';
 import { useFarEnd } from '@/hooks/use-far-end';
 import { useI18n } from '@/hooks/use-i18n';
 import { useMapFocus } from '@/hooks/use-map-focus';
+import { HOST } from '@/services/host';
 import { useFavorites } from '@/transit/favorites';
 import { reverseTrip } from '@/transit/model';
 import { useTripUi } from '@/transit/trip-ui';
@@ -66,6 +67,7 @@ export function TripHeader({ sky, ink, top, actions, hints = false, children }: 
         <Pressable
           accessibilityRole="button"
           accessibilityLabel={destination}
+          disabled={!HOST.keepsTrips}
           onPress={pickTrip}
           testID={reverse ? undefined : 'boarding-direction-toggle'}
           style={({ pressed }) => [styles.titlePress, pressed && { opacity: 0.6 }]}>
@@ -80,8 +82,8 @@ export function TripHeader({ sky, ink, top, actions, hints = false, children }: 
             {selected.title.trim() ? null : '\u00A0'}
             {destination}
             {/* Part of the text, so that it follows the last word; the space before it does not break. */}
-            {'\u00A0'}
-            <MaterialCommunityIcons name="chevron-down" size={Math.round(fontSize * 0.5) + 10} color={ink} />
+            {HOST.keepsTrips ? '\u00A0' : null}
+            {HOST.keepsTrips ? <MaterialCommunityIcons name="chevron-down" size={Math.round(fontSize * 0.5) + 10} color={ink} /> : null}
           </Heading>
         </Pressable>
         {actions}
@@ -93,7 +95,7 @@ export function TripHeader({ sky, ink, top, actions, hints = false, children }: 
               boardAtFarEnd(reverse, selected);
               select(reverse.id);
             }}
-            onLongPress={pickTrip}
+            onLongPress={HOST.keepsTrips ? pickTrip : undefined}
             testID="boarding-direction-toggle"
             large
           />

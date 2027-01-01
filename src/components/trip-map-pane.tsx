@@ -32,6 +32,7 @@ import { mapTint } from '@/constants/map-tints';
 import { alpha, type AppColors } from '@/constants/theme';
 import { useAppColors, useResolvedAppThemeMode } from '@/hooks/use-app-colors';
 import { useBackStep } from '@/hooks/use-back-step';
+import { HOST } from '@/services/host';
 import { findPlace, type RiderPlace } from '@/services/rider-place';
 import { getClosestStopCandidate } from '@/hooks/use-closest-stop';
 import { markTold } from '@/hooks/use-hints';
@@ -487,7 +488,8 @@ function MountedMap({ trip, isActive, suspended = false, cover }: TripMapPanePro
       <Animated.View pointerEvents="box-none" style={[styles.overSheet, slot && styles.inFront, overSheet]}>
         {scene ? (
           <Pressable
-            accessibilityRole="link"
+            accessibilityRole={HOST.opensLinks ? 'link' : 'text'}
+            disabled={!HOST.opensLinks}
             accessibilityLabel="© OpenStreetMap"
             hitSlop={8}
             onPress={() => void Linking.openURL('https://www.openstreetmap.org/copyright')}
@@ -514,13 +516,13 @@ function MountedMap({ trip, isActive, suspended = false, cover }: TripMapPanePro
           <RefreshButton />
           <View style={styles.controlRow} pointerEvents="box-none">
             {looking || strayed ? <RoundButton icon="map-marker-radius" label={t('sceneMyStop')} onPress={lookBack} /> : null}
-            <RoundButton
+            {HOST.findsRider ? <RoundButton
               icon={locating ? 'crosshairs-question' : 'crosshairs-gps'}
               label={t(locating ? 'mapLocatingMe' : 'mapLocateMe')}
               color={locating ? colors.primary : undefined}
               onPress={() => void locate()}
               disabled={locating}
-            />
+            /> : null}
             <View style={styles.steps}>
               <RoundButton icon="chevron-left" label={t('scenePreviousStop')} onPress={() => previous && look(previous)} disabled={!previous} joined />
               <View style={styles.stepRule} />
