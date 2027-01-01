@@ -73,6 +73,16 @@ describe("departures on Buses", () => {
     expect(list([[LINE, periods]], at("2026-12-22T04:00"))).toMatchObject({ shown: ["07:00", "07:30", "23:40", "00:40", "02:30"], last: "02:30", over: false });
   });
 
+  it("goes on past four where buses run all night", () => {
+    const night = daily(every(15, 4 * 60, 27 * 60 + 45));
+    // 03:45 is neither the last bus of today nor 04:00 the first of a day to come.
+    expect(list([[LINE, night]], at("2026-12-22T03:40"))).toMatchObject({ shown: ["03:45", "04:00", "04:15", "04:30", "04:45"], last: null, rest: null, over: false });
+    expect(list([[LINE, night]], at("2026-12-22T03:50"))).toMatchObject({ shown: ["04:00", "04:15", "04:30", "04:45", "05:00"], last: null, rest: null, over: false });
+    expect(list([[LINE, night]], at("2026-12-22T12:00"))).toMatchObject({ last: null, rest: null });
+    // A break of more than two hours ends the day.
+    expect(list([[LINE, daily(["05:31", "06:00", "27:30"])]], at("2026-12-22T03:00"))).toMatchObject({ shown: ["03:30"], last: "03:30", rest: "first 05:31" });
+  });
+
   it("counts from the first bus once tonight is over", () => {
     const now = at("2026-12-21T23:45");
     expect(list([[LINE, daily(every(20, 7 * 60, 23 * 60))]], now)).toMatchObject({ shown: ["07:00", "07:20", "07:40", "08:00", "08:20"], over: true, last: null, rest: null });

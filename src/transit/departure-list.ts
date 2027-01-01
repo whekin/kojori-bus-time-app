@@ -6,6 +6,8 @@ import type { EstimatedDeparture } from "./our-times";
 const NEAR_MS = 2 * 60 * 60_000;
 /** Buses on the screen, with the next one. */
 const MOST_NEAR = 5;
+/** Where the buses before and after the end of the service day are no further apart than this, they go on all night. */
+const NIGHT_BREAK_MS = NEAR_MS;
 /** With no more than this left today, all of them are there, down to the last. */
 const LAST_FEW = 6;
 
@@ -41,10 +43,14 @@ export function departureList<T extends Listed>(rows: readonly T[], nowMs: numbe
   doubled: boolean;
 }) {
   const { end } = serviceDayBounds(nowMs);
-  const today = rows.filter((dep) => dep.epochMs < end);
+  const tonight = rows.filter((dep) => dep.epochMs < end);
   const opening = rows.find((dep) => dep.epochMs >= end);
   const nextEnd = opening && serviceDayBounds(opening.epochMs).end;
-  const nextDay = nextEnd == null ? [] : rows.filter((dep) => dep.epochMs >= end && dep.epochMs < nextEnd);
+  const following = nextEnd == null ? [] : rows.filter((dep) => dep.epochMs >= end && dep.epochMs < nextEnd);
+  // Then no bus is the last of the day or the first of the next one: the list goes on as if the day did not end.
+  const allNight = opening != null && opening.epochMs - (tonight.at(-1)?.epochMs ?? nowMs) <= NIGHT_BREAK_MS;
+  const today = allNight ? [...tonight, ...following] : tonight;
+  const nextDay = allNight ? [] : following;
 
   // Once tonight is over, the two hours count from the first bus of the next service day.
   const over = !today.length;
@@ -56,7 +62,7 @@ export function departureList<T extends Listed>(rows: readonly T[], nowMs: numbe
   const final = today.at(-1);
   // A live bus that stands for an earlier departure leaves its own, the last one, to another bus.
   const taken = doubled && today.some((dep) => dep.live && dep.scheduledEpochMs >= final!.scheduledEpochMs);
-  const last = complete && final && !taken ? final : null;
+  const last = complete && final && !taken && !allNight ? final : null;
 
   let rest: RestOfDay<T> | null = null;
   if (last && today.length > shown.length) rest = { count: today.length - shown.length, last };

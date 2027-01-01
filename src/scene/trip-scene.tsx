@@ -2,6 +2,7 @@ import React, { useEffect, useImperativeHandle, useMemo, useRef, useState } from
 import { StyleSheet, useWindowDimensions } from 'react-native';
 import { useAnimatedStyle, useDerivedValue, useSharedValue } from 'react-native-reanimated';
 
+import { frameWithin } from '@/components/map-frame';
 import type { TripMapProps, TripMapStop } from '@/components/trip-map';
 import { VehicleCallout } from '@/components/vehicle-callout';
 import { useI18n } from '@/hooks/use-i18n';
@@ -67,11 +68,9 @@ export function TripScene({
       if (place) scene.current?.flyTo(place);
       return place != null;
     },
-    showAll(points, open = insets) {
+    showAll(points, { open = insets, firstCounts } = {}) {
       const places = points.flatMap(({ latitude, longitude }) => toScene(latitude, longitude) ?? []);
-      scene.current?.fit(places, {
-        ...FRAME_DP, top: FRAME_DP.top + open.top, bottom: FRAME_DP.bottom + open.bottom,
-      });
+      scene.current?.fit(places, frameWithin(FRAME_DP, open, scene.current.camera().height), { firstCounts });
     },
     signSpot() {
       const camera = scene.current?.camera();

@@ -2,6 +2,7 @@ import MaterialCommunityIcons from '@expo/vector-icons/MaterialCommunityIcons';
 import React, { useEffect, useImperativeHandle, useMemo, useRef, useState } from 'react';
 import { Animated, Easing, Platform, StyleSheet, Text, View } from 'react-native';
 
+import { frameWithin } from '@/components/map-frame';
 import type { TripMapProps, TripMapStop, TripMapVehicle, TripRoute } from '@/components/trip-map';
 import { VehicleCallout } from '@/components/vehicle-callout';
 import { alpha, type AppColors } from '@/constants/theme';
@@ -78,13 +79,9 @@ function toLngLat(point: { latitude: number; longitude: number }): LngLat {
   return [point.longitude, point.latitude];
 }
 
-function framePadding(insets: TripMapProps['insets']) {
-  return { ...FRAME_PADDING, top: FRAME_PADDING.top + insets.top, bottom: FRAME_PADDING.bottom + insets.bottom };
-}
-
 function initialCameraFor(points: PolylinePoint[], size: Size, insets: TripMapProps['insets']): CameraPosition {
   const routeBounds = points.length < 2 ? null : boundsOf(points.map(toLngLat));
-  return cameraForBounds(routeBounds ?? DEFAULT_FRAME, size, framePadding(insets), {
+  return cameraForBounds(routeBounds ?? DEFAULT_FRAME, size, frameWithin(FRAME_PADDING, insets, size.height), {
     minZoom: MAP_MIN_ZOOM,
     maxZoom: FOCUS_ZOOM,
   });
@@ -710,9 +707,9 @@ export function StreetMap({
       });
       return true;
     },
-    showAll(points, open = insets) {
+    showAll(points, { open = insets } = {}) {
       const bounds = boundsForCoordinates(points);
-      if (bounds) mapRef.current?.fitBounds(bounds, { padding: framePadding(open), maxZoom: FOCUS_ZOOM });
+      if (bounds) mapRef.current?.fitBounds(bounds, { padding: frameWithin(FRAME_PADDING, open, windowHeight), maxZoom: FOCUS_ZOOM });
     },
   }));
 

@@ -14,6 +14,7 @@
 ### Fixed
 - The Timetable no longer runs under the phone’s clock when you scroll it.
 - **Find it on the map** is always there when you add a trip. It used to be missing when the app knew where you are.
+- Where buses run all night, the list goes on past 04:00. The bus before it is no longer called the last one.
 - On lines that run often the day no longer ends too early on Buses: the 310 seemed to have its last bus at 15:12, not at 23:39.
 
 ## v2026.12.31

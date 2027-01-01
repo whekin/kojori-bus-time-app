@@ -284,7 +284,7 @@ function MountedMap({ trip, isActive, suspended = false, cover }: TripMapPanePro
     const near = buses.filter(({ etaMinutes }) => etaMinutes != null && etaMinutes <= NEARBY_BUS_MINUTES)
       .sort((a, b) => a.etaMinutes! - b.etaMinutes!)[0];
     setStrayed(false);
-    mapRef.current?.showAll([{ latitude: place.lat, longitude: place.lon }, ...(near ? [near.marker.fix.rawCoordinate] : [])]);
+    mapRef.current?.showAll([{ latitude: place.lat, longitude: place.lon }, ...(near ? [near.marker.fix.rawCoordinate] : [])], { firstCounts: true });
   });
   useEffect(() => {
     if (!mapReady) {
@@ -373,7 +373,7 @@ function MountedMap({ trip, isActive, suspended = false, cover }: TripMapPanePro
       setMessage({ text: t(known[routes.indexOf(route)] ? 'mapNoRouteVehicles' : 'mapRouteVehiclesUnknown', { bus: route.boarding.route.shortName }) });
     }
     cover?.lower();
-    mapRef.current?.showAll(places.length ? places : route.points, cover ? openInsets(true) : undefined);
+    mapRef.current?.showAll(places.length ? places : route.points, cover ? { open: openInsets(true) } : undefined);
   }
 
   function pressVehicle(key: string) {

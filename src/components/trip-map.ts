@@ -43,8 +43,11 @@ export type TripMapVehicle = {
 export type TripMapHandle = {
   /** Brings a place into view. False when this map does not reach that far. */
   show: (point: PolylinePoint, what: 'place' | 'vehicle') => boolean;
-  /** Brings all the points into view. `open` is what the header and the sheet are about to cover, if not what they cover now. */
-  showAll: (points: PolylinePoint[], open?: { top: number; bottom: number }) => void;
+  /**
+   * Brings all the points into view. `open` is what the header and the sheet are about to cover, if not what they cover
+   * now. With `firstCounts` the drawn map shows the first point alone where all of them would make it too small to read.
+   */
+  showAll: (points: PolylinePoint[], options?: { open?: { top: number; bottom: number }; firstCounts?: boolean }) => void;
   /** Where on this map a small sign stands with room for a note over it. Null when there is none, or no telling. */
   signSpot?: () => { x: number; y: number } | null;
 };

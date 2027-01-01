@@ -88,6 +88,8 @@ const SHEET_EDGE = 32;
 const CLOUDY = { width: 420, height: 700 };
 /** Flying to a place from far out comes at least this close to its usual zoom, or it would stay a speck. */
 const LEAST_ZOOM = 0.8;
+/** Further out than this part of the usual zoom, streets and signs can no longer be read. */
+const LEAST_TO_READ = 0.4;
 /**
  * On Android the gesture library reports a cancelled touch halfway through ending the gesture. Failing it then as well
  * crashes the app, for example when the tab swipe takes the finger that was on the map.
@@ -142,8 +144,8 @@ export type Padding = { top: number; right: number; bottom: number; left: number
 export type SceneMapHandle = {
   /** Goes to a place, keeping the zoom the rider chose unless `reset`. */
   flyTo: (target: ScenePoint, options?: { reset?: boolean }) => void;
-  /** Brings all the points into view, no closer than the usual zoom there. */
-  fit: (points: ScenePoint[], padding: Padding) => void;
+  /** Brings all the points into view, no closer than the usual zoom there; the first one alone if it counts more and all of them need a far view. */
+  fit: (points: ScenePoint[], padding: Padding, options?: { firstCounts?: boolean }) => void;
   /** Moves no more than it takes for the place to have this much room around it. */
   giveRoom: (place: ScenePoint, room: Padding) => void;
   /** What the map looks at right now, and the size of its view. */
@@ -384,9 +386,13 @@ export function SceneMap({
     const chosen = reset ? 1 : Math.max(scale.get() / scaleAt({ x: x.get(), y: y.get() }), LEAST_ZOOM);
     fly({ x: target.x, y: target.y, scale: scaleAt(target) * chosen });
   }
-  function goToAll(rect: SceneRect, padding: Padding) {
+  function goToAll(rect: SceneRect, padding: Padding, first: ScenePoint | null) {
     'worklet';
-    fly(cameraFitting(rect, viewport(), padding, scaleAt({ x: (rect.left + rect.right) / 2, y: (rect.top + rect.bottom) / 2 })));
+    const usual = scaleAt({ x: (rect.left + rect.right) / 2, y: (rect.top + rect.bottom) / 2 });
+    const all = cameraFitting(rect, viewport(), padding, usual);
+    fly(first && all.scale < usual * LEAST_TO_READ
+      ? cameraFitting({ left: first.x, right: first.x, top: first.y, bottom: first.y }, viewport(), padding, scaleAt(first))
+      : all);
   }
   function giveRoom(place: ScenePoint, room: Padding) {
     'worklet';
@@ -397,14 +403,15 @@ export function SceneMap({
     flyTo(target, { reset = false } = {}) {
       scheduleOnUI(goTo, { x: target.x, y: target.y }, reset);
     },
-    fit(points, padding) {
-      if (!points.length) return;
+    fit(points, padding, { firstCounts = false } = {}) {
+      const [first] = points;
+      if (!first) return;
       scheduleOnUI(goToAll, {
         left: Math.min(...points.map(point => point.x)),
         top: Math.min(...points.map(point => point.y)),
         right: Math.max(...points.map(point => point.x)),
         bottom: Math.max(...points.map(point => point.y)),
-      }, padding);
+      }, padding, firstCounts ? { x: first.x, y: first.y } : null);
     },
     giveRoom(place, room) {
       scheduleOnUI(giveRoom, { x: place.x, y: place.y }, room);
