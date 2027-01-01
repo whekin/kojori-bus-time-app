@@ -1,6 +1,6 @@
 import type { EtaPreviewPrediction } from "./eta-preview";
 import { boardingKey, type TransitDeparture } from "./model";
-import { typicalSlotFor, type TypicalModel } from "./typical";
+import { typicalSlotFor, type Measured, type TypicalModel } from "./typical";
 
 /** Where a departure's headline time comes from, best evidence first. */
 export type TimeBasis = "ours_live" | "ttc_live" | "typical" | "timetable";
@@ -17,7 +17,7 @@ export type EstimatedDeparture = TransitDeparture & {
    */
   altScheduledEpochMs: number | null;
   /** When buses in this timetable slot usually come, from past passages. */
-  typical: { at: number; from: number; to: number; samples: number } | null;
+  typical: { at: number; from: number; to: number; samples: number; measured: Measured } | null;
   /** A bus our model sees that fits no timetable slot. */
   unscheduled: boolean;
   /** TTC has lost the bus since, and this is when it last timed it; see held-live.ts. */
@@ -149,6 +149,7 @@ export function withOurTimes(
           from: row.scheduledEpochMs + slot.offsetFromMs,
           to: row.scheduledEpochMs + slot.offsetToMs,
           samples: slot.samples,
+          measured: slot.measured,
         }
       : null;
     const basis: TimeBasis = row.live ? "ttc_live" : usual ? "typical" : "timetable";

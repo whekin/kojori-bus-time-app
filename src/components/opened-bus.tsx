@@ -1,5 +1,5 @@
 import React from 'react';
-import { StyleSheet, Text, useWindowDimensions, View, type StyleProp, type ViewStyle } from 'react-native';
+import { StyleSheet, Text, View, type StyleProp, type ViewStyle } from 'react-native';
 import Animated, { interpolate, useAnimatedStyle, type SharedValue } from 'react-native-reanimated';
 
 import { BELL_SIZE, FollowBell, FollowedMark, MARK_SIZE } from '@/components/follow-button';
@@ -17,7 +17,7 @@ import { canCompare, isFresh, type RiderDeparture } from '@/transit/rider-depart
 import { RouteTag } from '@/transit/ui';
 import { createThemedStyles } from '@/utils/themed-styles';
 
-// A bus in one line, and the small card it opens to. The same under "Later" on Buses and in the timetable.
+// The small card a bus opens to, on Buses and in the timetable, where the card has the bus in one line as well.
 
 export const LINE_HEIGHT = 52;
 /** From the edge of the card to what stands in it, and to its bell. */
@@ -45,40 +45,34 @@ export function useSpokenLine() {
   };
 }
 
-/** Route, clock and what is left. */
-export function BusLine({ dep, trip, tagged, counted, open, mark }: {
+/** Route, clock and what is left, which goes below where there is no room beside the clock. */
+export function BusLine({ dep, trip, tagged, counted }: {
   dep: RiderDeparture;
   trip: Favorite;
   tagged: boolean;
   counted: boolean;
-  open: boolean;
-  /** For a followed bus, how far it is open: the bell there takes the place of its mark. */
-  mark?: SharedValue<number>;
 }) {
   const styles = getStyles(useAppColors());
   const { clock, shortCountdown } = useCountdown();
-  const fresh = isFresh(dep);
-  // Enlarged, it leaves no room for the bell, and what opens tells the timetable's time as well.
-  const tight = useWindowDimensions().fontScale > 1.1 && open;
   return (
-    <>
-      {tagged ? <RouteTag route={dep.route} trip={trip} /> : null}
-      <Text style={styles.time} numberOfLines={1} maxFontSizeMultiplier={1.4}>{clock(dep)}</Text>
-      {dep.driftMinutes && !tight ? <PlannedTime time={dep.scheduledTime!} /> : null}
-      {mark ? <Mark opening={mark} /> : null}
+    <View style={styles.line}>
+      <View style={styles.when}>
+        {tagged ? <RouteTag route={dep.route} trip={trip} quiet /> : null}
+        <Text style={styles.time} numberOfLines={1} maxFontSizeMultiplier={1.4}>{clock(dep)}</Text>
+        {dep.driftMinutes ? <PlannedTime time={dep.scheduledTime!} /> : null}
+      </View>
       {counted ? (
         <View style={styles.left}>
-          {fresh ? <LiveDot /> : null}
-          <Text style={[styles.leftText, fresh && styles.leftLive]} numberOfLines={3} maxFontSizeMultiplier={1.4}>
-            {shortCountdown(dep)}
-          </Text>
+          {isFresh(dep) ? <LiveDot /> : null}
+          <Text style={styles.leftText} numberOfLines={2} maxFontSizeMultiplier={1.4}>{capitalize(shortCountdown(dep))}</Text>
         </View>
       ) : null}
-    </>
+    </View>
   );
 }
 
-function Mark({ opening }: { opening: SharedValue<number> }) {
+/** Says that a bus is followed, until its line is open: the bell there takes its place. */
+export function LineMark({ opening }: { opening: SharedValue<number> }) {
   // Gives its room up to the bell as well.
   const style = useAnimatedStyle(() => {
     const left = 1 - opening.get();
@@ -97,15 +91,17 @@ export function LineBell({ dep, trip, opening }: { dep: RiderDeparture; trip: Fa
 }
 
 /** What an opened bus lies on. */
-export function CardSurface({ opening, on, style }: {
+export function CardSurface({ opening, on, flat = false, style }: {
   opening: SharedValue<number>;
+  /** Without an edge of its own, inside something that has one. */
+  flat?: boolean;
   /** The colour around its corners, when something else would show there. */
   on?: string;
   style?: StyleProp<ViewStyle>;
 }) {
   const styles = getStyles(useAppColors());
   const shown = useAnimatedStyle(() => ({ opacity: interpolate(opening.get(), [0, 0.6], [0, 1], 'clamp') }));
-  return <Animated.View style={[styles.under, style, { backgroundColor: on }, shown]}><View style={styles.card} /></Animated.View>;
+  return <Animated.View style={[styles.under, style, { backgroundColor: on }, shown]}><View style={flat ? styles.flat : styles.card} /></Animated.View>;
 }
 
 /** Every time we have for a bus, or where its only one comes from. */
@@ -118,7 +114,7 @@ export function BusDetails({ dep }: { dep: RiderDeparture }) {
     : t('homeSourceTimetable');
   return (
     <View style={styles.details}>
-      {canCompare(dep.sources) ? <TimeSourcesPanel sources={dep.sources} /> : <Text style={styles.source}>{capitalize(source)}</Text>}
+      {canCompare(dep.sources) ? <TimeSourcesPanel dep={dep} /> : <Text style={styles.source}>{capitalize(source)}</Text>}
     </View>
   );
 }
@@ -130,12 +126,14 @@ const fixed = StyleSheet.create({
 
 const getStyles = createThemedStyles((C: AppColors) => StyleSheet.create({
   time: { flexShrink: 0, color: C.text, fontSize: 20, lineHeight: 26, fontWeight: '700', fontVariant: ['tabular-nums'] },
-  left: { flex: 1, minWidth: 0, flexDirection: 'row', alignItems: 'center', justifyContent: 'flex-end', gap: 7 },
+  line: { flex: 1, minHeight: LINE_HEIGHT, paddingVertical: 4, flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', alignContent: 'center', columnGap: LINE_GAP },
+  when: { flexDirection: 'row', alignItems: 'center', gap: LINE_GAP },
+  left: { flexShrink: 1, flexGrow: 1, flexDirection: 'row', alignItems: 'center', justifyContent: 'flex-end', gap: 7 },
   leftText: { flexShrink: 1, color: C.textDim, fontSize: 15, lineHeight: 20, fontWeight: '600', textAlign: 'right', fontVariant: ['tabular-nums'] },
-  leftLive: { color: C.live, fontWeight: '700' },
   details: { paddingHorizontal: CARD_SIDE, paddingBottom: 13 },
   source: { color: C.textDim, fontSize: 14, lineHeight: 19, fontWeight: '600' },
   under: { position: 'absolute' },
+  flat: { flex: 1, backgroundColor: C.bg },
   card: { flex: 1, borderRadius: 18, borderWidth: 1, borderColor: C.border, backgroundColor: C.surface },
 }));
 

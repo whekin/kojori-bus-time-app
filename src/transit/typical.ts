@@ -15,14 +15,25 @@ const typicalDemo = typeof __DEV__ !== "undefined" && __DEV__ && process.env.EXP
 const base = process.env.EXPO_PUBLIC_GZAAP_API_URL ?? "https://gzaap-api.whekin.dev";
 const supported = new Set(["1:R97505/0:01", "1:R97505/1:01", "1:R98445/0:01", "1:R98445/1:01"]);
 const DAY_TYPES: TypicalDayType[] = ["weekday", "saturday", "sunday"];
-const MAX_OFFSET_MS = 90 * 60_000;
+/** No bus usually runs further off the timetable than this. */
+export const MAX_OFFSET_MS = 90 * 60_000;
 const MAX_SLOTS = 2000;
 
 export function typicalBoardingEnabled(boarding: Boarding) {
   return (typicalEnabled || typicalDemo) && supported.has(`${boarding.route.id}/${boarding.pattern.patternSuffix}`);
 }
 
-export type TypicalSlot = Omit<TypicalWireSlot, "dayType" | "scheduled">;
+/** What a usual time was measured on, as that decides what may be said of it. */
+export type Measured =
+  /** This departure over a month: eight buses in ten came inside the window. */
+  | { on: "month" }
+  /** By the server, whose window holds fewer of them and may lean on the departures around. */
+  | { on: "server" }
+  /** All departures of a line that has changed, since then: they share one window. See usualSince. */
+  | { on: "line"; since: number }
+  /** This departure before its line has changed, moved by how much sooner or later buses come since then. */
+  | { on: "moved"; since: number };
+export type TypicalSlot = Omit<TypicalWireSlot, "dayType" | "scheduled"> & { measured: Measured };
 /** Slots keyed by `${dayType}/${minutes after service midnight}`. */
 export type TypicalModel = {
   modelKey: string;
@@ -73,7 +84,7 @@ export function decodeTypical(value: unknown, boarding: Boarding, receivedAt: nu
     ) throw new Error("Invalid typical slot");
     slots.set(`${s.dayType}/${minutes}`, {
       offsetMs: s.offsetMs, offsetFromMs: s.offsetFromMs, offsetToMs: s.offsetToMs,
-      samples: s.samples, basis: s.basis as TypicalSlot["basis"],
+      samples: s.samples, basis: s.basis as TypicalSlot["basis"], measured: { on: "server" },
     });
   }
   // Never trust a server deadline beyond an hour of the phone's own clock.
@@ -97,7 +108,7 @@ function demoModel(): TypicalModel {
   const slots = new Map<string, TypicalSlot>();
   for (const dayType of DAY_TYPES)
     for (let minutes = 0; minutes < 26 * 60; minutes += 1)
-      slots.set(`${dayType}/${minutes}`, { offsetMs: 180_000, offsetFromMs: 60_000, offsetToMs: 300_000, samples: 12, basis: "slot" });
+      slots.set(`${dayType}/${minutes}`, { offsetMs: 180_000, offsetFromMs: 60_000, offsetToMs: 300_000, samples: 12, basis: "slot", measured: { on: "server" } });
   return { modelKey: "demo", slots, validUntil: Date.now() + 3_600_000 };
 }
 
@@ -146,7 +157,7 @@ export function bakedTypical(boarding: Boarding): TypicalModel | null {
       const [minutes, from, middle, to, samples] = row.split(",").map(Number) as [number, number, number, number, number];
       slots.set(`${DAY_TYPES[i]}/${minutes}`, {
         offsetFromMs: from * HALF_MINUTE_MS, offsetMs: middle * HALF_MINUTE_MS, offsetToMs: to * HALF_MINUTE_MS,
-        samples, basis: "slot",
+        samples, basis: "slot", measured: { on: "month" },
       });
     }
   });

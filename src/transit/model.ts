@@ -740,25 +740,6 @@ export function serviceDayBounds(nowMs: number) {
   return { start, end: start + DAY_MS };
 }
 
-/** Below this many departures left today, the list runs on into the next day. */
-const CARRY_OVER_BELOW = 6;
-
-/**
- * Today's departures, plus the next service day's once today is thin or over,
- * so the home list keeps showing the timetable through the evening and night.
- */
-export function departureWindow<T extends TransitDeparture>(rows: T[], nowMs: number) {
-  const { end } = serviceDayBounds(nowMs);
-  const today = rows.filter((dep) => dep.epochMs < end);
-  const first = rows.find((dep) => dep.epochMs >= end);
-  if (!first || today.length >= CARRY_OVER_BELOW) {
-    return { today, carryOver: [] as T[] };
-  }
-  const nextEnd = serviceDayBounds(first.epochMs).end;
-  const carryOver = rows.filter((dep) => dep.epochMs >= end && dep.epochMs < nextEnd);
-  return { today, carryOver };
-}
-
 const weekdayOf = (date: string) => new Date(`${date}T12:00:00Z`).getUTCDay();
 
 function coversWeekday({ fromDay, toDay }: SchedulePeriod, weekday: number) {

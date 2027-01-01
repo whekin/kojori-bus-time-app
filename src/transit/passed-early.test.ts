@@ -39,7 +39,7 @@ const early = (buses: ReturnType<typeof to>[], now: string, { times = HOURLY, us
   passedEarly(mine, [line(times)], buses, ms(now), usual, lastLive);
 const usually = (from: number, middle: number, until: number) => ({
   modelKey: "m", validUntil: Infinity,
-  slots: new Map([["weekday/968", { offsetFromMs: from * 60_000, offsetMs: middle * 60_000, offsetToMs: until * 60_000, samples: 9, basis: "slot" as const }]]),
+  slots: new Map([["weekday/968", { offsetFromMs: from * 60_000, offsetMs: middle * 60_000, offsetToMs: until * 60_000, samples: 9, basis: "slot" as const, measured: { on: "month" } as const }]]),
 });
 
 describe("passedEarly", () => {

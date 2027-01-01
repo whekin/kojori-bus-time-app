@@ -24,7 +24,7 @@ export function UsualTimeHint({ wanted, calm, card, gap }: {
   const unfolding = useUnfold(shown, { around: card });
   return (
     <Unfold unfolding={unfolding} gap={gap}>
-      <HintBubble testID="hint-usual" text={say('usualTime')} tip="up" tipAt={{ right: 58 }} onClose={close} moves={false} style={{ marginTop: TIP_ROOM }} />
+      <HintBubble testID="hint-usual" text={say('usualTime')} tip="up" tipAt={{ left: 40 }} onClose={close} moves={false} style={{ marginTop: TIP_ROOM }} />
     </Unfold>
   );
 }

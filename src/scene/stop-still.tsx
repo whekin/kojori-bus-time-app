@@ -21,11 +21,13 @@ const FOOT_DP = 30;
  * The trip's boarding stop as a still piece of the illustrated map: the same place,
  * sign and line Departures opens on. Null for a trip off the picture.
  */
-export function StopStill({ trip, height, covered = 0 }: {
+export function StopStill({ trip, height, covered = 0, foot = FOOT_DP }: {
   trip: Favorite;
   height: number;
   /** How much of the bottom something lies over, in dp. */
   covered?: number;
+  /** Lower where the picture is, so that the sign stays clear of the trip's name. */
+  foot?: number;
 }) {
   const look = useSceneLook();
   const { width } = useScreenSize();
@@ -43,7 +45,7 @@ export function StopStill({ trip, height, covered = 0 }: {
   if (!at) return <View style={{ height, backgroundColor: SCENE_INK[look].sky }} />;
   const mode = activeBoardings(trip)[0]?.route.mode ?? 'BUS';
   return (
-    <SceneStill look={look} routes={routes} at={at} scale={usualScale(width)(at)} focus={(height - covered - FOOT_DP) / height} style={{ height }}>
+    <SceneStill look={look} routes={routes} at={at} scale={usualScale(width)(at)} focus={(height - covered - foot) / height} style={{ height }}>
       <StillPin at={at}>
         <StopPlace look={look} kind="here" mode={mode} heading={0} />
       </StillPin>

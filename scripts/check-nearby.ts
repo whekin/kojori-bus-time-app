@@ -96,6 +96,7 @@ const browser = await chromium.launch({ channel: 'chrome', args: ['--host-resolv
  * find the rider. `scroll`: a long list is where it was left, and out of reach meanwhile. `silent`: the end of a long list
  * stays in place while TTC, which has refused, is asked again.
  * `first`: on the first launch a row is still a trip at once.
+ * `add`: one more trip is found on the map, also when the phone knows where the rider is.
  * `stop`: Buses opens with the trip's own buses, and all of the stop's stand behind one tap until the stop changes.
  * `stop-silent`: the same with TTC refusing: no time is made up.
  * `shared`: with no exit the ready trip has every line that goes as far as 380 and 316 go together, from the stop in hand;
@@ -107,7 +108,7 @@ const browser = await chromium.launch({ channel: 'chrome', args: ['--host-resolv
  * `exit-map-back`: from across the street, where one line skips a stop and another does not go as far.
  * `brought`: a link with an exit to a trip that is there already takes over the exit and the stop, and one tap undoes it.
  */
-type Mode = 'preview' | 'denied' | 'save' | 'no-timetable' | 'rough' | 'hung' | 'over' | 'kojori' | 'road' | 'lost' | 'scroll' | 'silent' | 'first' | 'stop' | 'stop-silent' | 'shared' | 'shared-unread' | 'exit' | 'exit-unread' | 'exit-map' | 'exit-map-back' | 'brought';
+type Mode = 'preview' | 'denied' | 'save' | 'no-timetable' | 'rough' | 'hung' | 'over' | 'kojori' | 'road' | 'lost' | 'scroll' | 'silent' | 'first' | 'add' | 'stop' | 'stop-silent' | 'shared' | 'shared-unread' | 'exit' | 'exit-unread' | 'exit-map' | 'exit-map-back' | 'brought';
 type Look = { name: string; language: 'ru' | 'en' | 'ka'; width: number; height: number; scheme: 'light' | 'dark'; moves?: true };
 const PHONE: Look = { name: '', language: 'ru', width: 390, height: 844, scheme: 'light' };
 
@@ -168,7 +169,7 @@ async function check(mode: Mode, look = PHONE) {
     let state = 'prompt';
     const query = navigator.permissions.query.bind(navigator.permissions);
     Object.defineProperty(navigator.permissions, 'query', { value: (p: PermissionDescriptor) =>
-      p.name === 'geolocation' ? Promise.resolve({ state }) : query(p) });
+      p.name === 'geolocation' ? Promise.resolve({ state: 'allowed' in window ? 'granted' : state }) : query(p) });
     const locate = (ok: PositionCallback, fail: PositionErrorCallback) => {
       sessionStorage.located = Number(sessionStorage.located ?? 0) + 1;
       if (mode === 'hung') {
@@ -236,8 +237,8 @@ async function check(mode: Mode, look = PHONE) {
       await id(`looking-stop-${stopId}`).waitFor();
     }
   };
-  /** The 324 of `arrivals`, among the buses to wait for. */
-  const seen324 = page.locator('[aria-label*="324"]').filter({ hasText: /324[\s\S]*13:45/ }).first();
+  /** The 324 of `arrivals`, among the buses to wait for: the next one has its route first, and the ones after it have it last. */
+  const seen324 = page.locator('[aria-label*="324"]').filter({ hasText: /324[\s\S]*13:45|13:45[\s\S]*324/ }).first();
 
   await page.goto(origin + '/app/' + (mode === 'brought' ? '#trip=tbilisi.3639.to*851~kojori.3084' : ''));
   if (mode === 'brought') {
@@ -272,6 +273,31 @@ async function check(mode: Mode, look = PHONE) {
     assert.deepEqual(errors, []);
     await context.close();
     console.log('Nearby first passed');
+    return;
+  }
+  if (mode === 'add') {
+    // Allowed only now: a phone that knows the place at once would leave the start screen for the trip.
+    await id('start-add-trip').waitFor();
+    await page.evaluate(() => Object.assign(window, { allowed: true }));
+    await id('start-add-trip').click();
+    // The place is known: the lines around the rider are there, and the map beside them.
+    await page.locator('[data-testid^="near-line-"]').first().waitFor();
+    await capture('add');
+    await id('find-on-map').click();
+    await id('city-map').waitFor();
+    await page.waitForTimeout(1_500);
+    await capture('add-map');
+    // The rider stands at the stop, and the map is centred on them.
+    const map = (await id('city-map').boundingBox())!;
+    const sheet = (await page.getByText('Покажем, что от неё идёт').boundingBox())!;
+    const [top, bottom] = [60, sheet.y - 18];
+    await page.touchscreen.tap(map.x + map.width / 2, top + (bottom - top) * 0.58);
+    await press(row);
+    await page.waitForFunction(k => (JSON.parse(localStorage.getItem(k)!) as FavoritesState).favorites.length === 3, key);
+    assert((await stored()).favorites.some(({ stopId, boardings }) => stopId === stop.id && boardings.some(b => b.route.id === way.route.id)));
+    assert.deepEqual(errors, []);
+    await context.close();
+    console.log('Nearby add passed');
     return;
   }
   if (atStop) {
@@ -777,9 +803,9 @@ async function check(mode: Mode, look = PHONE) {
     // The map has asked for the stops of the line by now: with them the app can tell a bus that has not left.
     await page.waitForFunction(k => Object.keys(localStorage).some(name => name.includes('"stops"') && name.includes(k)), way.route.id);
     await press(row);
-    await id('ride-bus').first().filter({ hasText: /13:43[\s\S]*TTC онлайн[\s\S]*7\s*мин/ }).waitFor();
+    await id('ride-bus').first().filter({ hasText: /до вас[\s\S]*7\s*мин[\s\S]*13:43/ }).waitFor();
     await page.waitForTimeout(500);
-    assert.match(await id('ride-bus').first().innerText(), /13:43[\s\S]*TTC онлайн/);
+    assert.match(await id('ride-bus').first().innerText(), /до вас[\s\S]*13:43/);
     assert.doesNotMatch(await ride.innerText(), /не выехал/i, 'The bus on its way is not the one that stands at the start');
     await capture('road-ride');
     assert.equal(asked.filter(path => path === `/v3/routes/${way.route.id}/schedule ${way.patternSuffix}`).length, 1);
@@ -1041,9 +1067,9 @@ async function check(mode: Mode, look = PHONE) {
       await id('ride-trouble').filter({ hasText: 'Это не значит, что автобусов нет' }).waitFor();
       assert.doesNotMatch(await ride.innerText(), noTime);
     } else {
-      await id('ride-bus').first().filter({ hasText: russian ? /13:45[\s\S]*TTC онлайн[\s\S]*11\s*мин/ : /13:45/ }).waitFor();
+      await id('ride-bus').first().filter({ hasText: russian ? /(TTC онлайн|Следующая — ваша)[\s\S]*11\s*мин[\s\S]*13:45/ : /13:45/ }).waitFor();
       if (mode === 'no-timetable') await id('ride-trouble').filter({ hasText: 'Не удалось загрузить расписание' }).waitFor();
-      else await id('ride-bus').nth(1).filter({ hasText: russian ? /14:05[\s\S]*Расписание TTC/ : /14:05/ }).waitFor();
+      else await id('ride-bus').nth(1).filter({ hasText: russian ? /31\s*мин[\s\S]*14:05/ : /14:05/ }).waitFor();
     }
     if (russian) assert.match(await ride.innerText(), denied ? /324[\s\S]*Бараташвили/ : /324[\s\S]*Бараташвили[\s\S]*1 мин пешком/);
     await capture(denied ? 'denied-ride' : mode === 'preview' ? 'ride' : `${mode}-ride`);
@@ -1123,7 +1149,7 @@ async function check(mode: Mode, look = PHONE) {
 const only = process.argv.slice(2);
 const all = ([
   ['preview'], ['denied'], ['save'], ['no-timetable'], ['rough'], ['hung'], ['over'], ['kojori'], ['road'], ['lost'], ['silent'], ['scroll'], ['scroll', { ...PHONE, name: 'moves-', moves: true }],
-  ['scroll', { ...PHONE, name: 'wide-', width: 1_100, height: 800 }], ['first'],
+  ['scroll', { ...PHONE, name: 'wide-', width: 1_100, height: 800 }], ['first'], ['add'],
   ['stop'], ['stop-silent'], ['stop', { name: 'wide-', language: 'ru', width: 1_100, height: 800, scheme: 'light' }],
   ['stop', { name: 'ka-narrow-dark-', language: 'ka', width: 320, height: 640, scheme: 'dark' }], ['stop', { ...PHONE, name: 'en-', language: 'en' }],
   ['shared'], ['shared-unread'], ['shared', { name: 'ka-narrow-dark-', language: 'ka', width: 320, height: 640, scheme: 'dark' }], ['shared', { name: 'en-wide-', language: 'en', width: 1_100, height: 800, scheme: 'light' }],

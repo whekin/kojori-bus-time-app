@@ -36,6 +36,15 @@ export function localizedStopName(stop: StopOrId, language: ResolvedLanguage, fa
   return own?.[id] ?? LANDMARKS.get(id)?.[language] ?? officialStopName(stop, language, fallback);
 }
 
+/** The same for someone who waits at `here`: in Kojori the village in front of "Kojori, Udzo Street" tells nothing. */
+export function stopNameFrom(here: StopOrId, stop: StopOrId, language: ResolvedLanguage, fallback?: string, own?: OwnStopNames) {
+  const name = localizedStopName(stop, language, fallback, own);
+  // Georgian names of the same village end differently, so the two are compared in English.
+  const [village, street] = officialStopName(stop, 'en', fallback).split(', ');
+  const same = street != null && officialStopName(here, 'en').includes(village!);
+  return same && name === officialStopName(stop, language, fallback) ? name.slice(name.indexOf(', ') + 2) : name;
+}
+
 export function localizedStopNames(language: ResolvedLanguage, source: Record<string, string> = {}, own: OwnStopNames = {}) {
   const ids = new Set([...OFFICIAL.keys(), ...Object.keys(source), ...Object.keys(own)]);
   return Object.fromEntries([...ids].map(id => [id, localizedStopName(id, language, source[id], own)]));

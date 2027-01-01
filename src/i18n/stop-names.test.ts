@@ -2,7 +2,7 @@
 import { expect, test } from 'bun:test';
 
 import { LANDMARK_NAMES, OFFICIAL_NAMES } from './stop-name-table';
-import { localizedStopName, localizedStopNames, officialStopName, readOwnStopNames, renameStop } from './stop-names';
+import { localizedStopName, localizedStopNames, officialStopName, readOwnStopNames, renameStop, stopNameFrom } from './stop-names';
 
 const flowers = { id: '1:3932', label: 'Nikoloz Baratashvili Street' };
 
@@ -39,4 +39,14 @@ test('every stop is in the tables once', () => {
     const ids = table.flatMap(names => names.ids);
     expect(new Set(ids).size).toBe(ids.length);
   }
+});
+
+test('a street of the village one waits in goes without the village', () => {
+  const center = { id: '1:3436', label: 'Kojori Center' };
+  expect(stopNameFrom(center, '1:2856', 'ru')).toBe('улица Важа-Пшавела, 56');
+  expect(stopNameFrom(center, '1:2856', 'ka')).toBe('ვაჟა-ფშაველას ქუჩა #56');
+  expect(stopNameFrom(flowers, '1:2856', 'en')).toBe('Kojori, Vazha-Pshavela Street #56');
+  expect(stopNameFrom('', '1:2856', 'en')).toBe('Kojori, Vazha-Pshavela Street #56');
+  expect(stopNameFrom(center, '1:2856', 'ru', undefined, { '1:2856': 'Дом, у моста' })).toBe('Дом, у моста');
+  expect(stopNameFrom(center, '1:3932', 'ru')).toBe('Цветочный рынок');
 });

@@ -1,7 +1,7 @@
 import MaterialCommunityIcons from "@expo/vector-icons/MaterialCommunityIcons";
 import { StyleSheet, Text, View } from "react-native";
 
-import { Fonts, type AppColors } from "@/constants/theme";
+import { alpha, Fonts, type AppColors } from "@/constants/theme";
 import { useI18n } from "@/hooks/use-i18n";
 import { useAppColors } from "@/hooks/use-app-colors";
 import { patternLabel } from "./kojori";
@@ -39,30 +39,40 @@ export function transitModeIcon(route: Pick<TransitRoute, "mode" | "shortName">)
   return route.mode === "SUBWAY" ? "train" : route.mode === "GONDOLA" ? "gondola" : "bus";
 }
 
-/** The route's number on its colour, as on the tags of the map. */
+/**
+ * The route's number on its colour, as on the tags of the map. `quiet` for buses after the next one: on a mere tint, or
+ * a list of them would catch the eye before its times do.
+ */
 export function RouteTag({
   route,
   trip,
   large = false,
   compact = false,
+  quiet = false,
 }: {
   route: TransitRoute;
   trip: Favorite;
   large?: boolean;
   compact?: boolean;
+  quiet?: boolean;
 }) {
   const colors = useAppColors();
+  const color = routeColor(route, colors, trip);
+  const ink = quiet ? color : colors.bg;
   return (
-    <View style={[tagStyles.tag, large && tagStyles.tagLarge, compact && tagStyles.compact, { backgroundColor: routeColor(route, colors, trip) }]}>
+    <View style={[tagStyles.tag, large && tagStyles.tagLarge, compact && tagStyles.compact, { backgroundColor: quiet ? alpha(color, TINT) : color }]}>
       {!isPlainBus(route) ? (
-        <MaterialCommunityIcons name={transitModeIcon(route)} size={large ? 19 : 14} color={colors.bg} />
+        <MaterialCommunityIcons name={transitModeIcon(route)} size={large ? 19 : 14} color={ink} />
       ) : null}
-      <Text style={[tagStyles.text, large && tagStyles.textLarge, compact && tagStyles.compactText, { color: colors.bg }]} maxFontSizeMultiplier={1.3}>
+      <Text style={[tagStyles.text, large && tagStyles.textLarge, compact && tagStyles.compactText, { color: ink }]} maxFontSizeMultiplier={1.3}>
         {route.shortName}
       </Text>
     </View>
   );
 }
+
+/** How much of its colour a quiet tag has: 8%, as the end of a hex colour. With more, 316 gets hard to read on it. */
+const TINT = "14";
 
 const tagStyles = StyleSheet.create({
   tag: {

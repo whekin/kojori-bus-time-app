@@ -48,7 +48,7 @@ describe("passedDepartures", () => {
   it("goes by the usual time where it is known", () => {
     const usual = (minutes: number) => ({
       modelKey: "m", validUntil: Infinity,
-      slots: new Map([["weekday/1012", { offsetMs: minutes * 60_000, offsetFromMs: minutes * 60_000, offsetToMs: minutes * 60_000, samples: 9, basis: "slot" as const }]]),
+      slots: new Map([["weekday/1012", { offsetMs: minutes * 60_000, offsetFromMs: minutes * 60_000, offsetToMs: minutes * 60_000, samples: 9, basis: "slot" as const, measured: { on: "month" } as const }]]),
     });
     // Half-way between two departures: the 16:52 by its usual time, nobody's by the timetable.
     const run = (model?: ReturnType<typeof usual>) =>

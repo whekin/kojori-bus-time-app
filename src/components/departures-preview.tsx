@@ -4,6 +4,7 @@ import * as SplashScreen from 'expo-splash-screen';
 import React, { useEffect, useState } from 'react';
 import { Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
 
+import { OtherBuses } from '@/components/departure-board';
 import { DepartureRows } from '@/components/departure-rows';
 import { NextBusCard, type NextBusCardProps } from '@/components/next-bus-card';
 import { OverdueNotice } from '@/components/overdue-notice';
@@ -39,7 +40,7 @@ function bus(now: number, at: Boarding, planned: number, live?: number, more: Pa
   };
 }
 
-type Scene = { name: string; trip: Favorite; next?: EstimatedDeparture; card?: Partial<NextBusCardProps>; overdue?: EstimatedDeparture[]; later?: EstimatedDeparture[]; nextDay?: boolean; /** Which of the later buses stands open at first. */ open?: number };
+type Scene = { name: string; trip: Favorite; next?: EstimatedDeparture; card?: Partial<NextBusCardProps>; overdue?: EstimatedDeparture[]; later?: EstimatedDeparture[]; nextDay?: boolean; /** The last of the later ones is the last today. */ toLast?: boolean; /** Under the button: how many more there are and when the last one comes, or the day of the next first one; null when nobody knows. */ rest?: [count: number | 'widgetToday' | 'widgetTomorrow', time: string] | null; /** Which of the later buses stands open at first. */ open?: number };
 
 function scenes(now: number): Scene[] {
   const both = trip(B380, B316);
@@ -53,15 +54,18 @@ function scenes(now: number): Scene[] {
     minutesEarly: 8, unexpected, hideAt: now + 8 * MIN,
   });
   const usual = (from: number, to: number): Partial<EstimatedDeparture> => ({
-    basis: 'typical', typical: { at: now + (from + 2) * MIN, from: now + from * MIN, to: now + to * MIN, samples: 23 },
+    basis: 'typical', typical: { at: now + (from + 2) * MIN, from: now + from * MIN, to: now + to * MIN, samples: 23, measured: { on: 'month' } },
     window: { from: now + from * MIN + 5000, to: now + to * MIN }, epochMs: now + (from + 2) * MIN,
   });
   const tomorrow = (planned: number) => bus(now, B380, planned, undefined, usual(planned - 6, planned - 1));
   return [
-    { name: 'later, live and early', trip: both, next: bus(now, B380, 3, 3), card: away(1), later: [bus(now, B316, 24, 19), bus(now, B380, 41), bus(now, B316, 63)], open: 0 },
-    { name: 'later, from the timetable', trip: both, next: bus(now, B316, 12), later: [bus(now, B380, 28), bus(now, B316, 65), bus(now, B380, 121)], open: 1 },
+    { name: 'later, live and early', trip: both, next: bus(now, B380, 3, 3), card: away(1), later: [bus(now, B316, 24, 19), bus(now, B380, 41), bus(now, B316, 63), bus(now, B380, 83)], open: 0, rest: [17, '23:19'] },
+    { name: 'later, from the timetable', trip: both, next: bus(now, B316, 12), later: [bus(now, B380, 28), bus(now, B316, 65), bus(now, B380, 120)], open: 1, rest: [2, '23:19'] },
     { name: 'later, several times', trip: van, next: bus(now, B531, 6), later: [bus(now, B531, 17, 11, ours(11, 15)), bus(now, B531, 32, undefined, usual(24, 30)), bus(now, B531, 76)], open: 0 },
-    { name: 'tomorrow, several times', trip: both, next: bus(now, B380, 34), card: { news: 'homeLastDeparture' }, later: [tomorrow(1590), bus(now, B316, 1610), tomorrow(1640)], nextDay: true, open: 2 },
+    { name: 'the whole evening', trip: both, next: bus(now, B380, 11), later: [bus(now, B316, 12), bus(now, B380, 50), bus(now, B316, 51), bus(now, B380, 88), bus(now, B316, 89)], toLast: true, rest: ['widgetTomorrow', '07:17'] },
+    { name: 'the evening, last one open', trip: both, next: bus(now, B380, 11), later: [bus(now, B316, 50, 47), bus(now, B380, 89, undefined, usual(82, 87))], toLast: true, open: 1, rest: ['widgetTomorrow', '07:17'] },
+    { name: 'a timetable is missing', trip: both, next: bus(now, B380, 11), later: [bus(now, B380, 50), bus(now, B380, 88)], rest: null },
+    { name: 'tonight is over, several times', trip: both, next: bus(now, B380, 584), card: { news: 'homeFirstBusTomorrow', anotherDay: true }, later: [tomorrow(1590), bus(now, B316, 1610), tomorrow(1640)], nextDay: true, open: 2, rest: ['widgetTomorrow', '07:17'] },
     { name: 'live, two stops away, late', trip: van, next: bus(now, B531, -21, 3), card: away(2), later: [bus(now, B531, 17, 11), bus(now, B531, 32), bus(now, B531, 76)] },
     { name: 'live, your stop is next', trip: both, next: bus(now, B316, 1, 1), card: away(0), later: [bus(now, B380, 18, 14), bus(now, B316, 25), bus(now, B380, 41)] },
     { name: 'live, far away, early', trip: both, next: bus(now, B380, 19, 14), card: away(9) },
@@ -80,10 +84,15 @@ function scenes(now: number): Scene[] {
     { name: 'late leaving, first stop is yours', trip: both, next: bus(now, B380, -3, undefined, { window: { from: now, to: now + 1000 }, notLeft: { leavesAt: now - 3 * MIN, here: true } }), later: [bus(now, B380, 35)] },
     { name: 'first stop', trip: both, next: bus(now, B380, 26), card: { start: { waitingVehicleId: null } } },
     { name: 'first stop, bus is there', trip: both, next: bus(now, B380, 7), card: { start: { waitingVehicleId: 'v' } } },
-    { name: 'usual time, a range', trip: both, next: bus(now, B380, 10, undefined, { basis: 'typical', typical: { at: now + 14 * MIN, from: now + 12 * MIN, to: now + 17 * MIN, samples: 23 }, window: { from: now + 12 * MIN + 5000, to: now + 17 * MIN }, epochMs: now + 14 * MIN }) },
+    { name: 'usual time has begun', trip: both, next: bus(now, B380, 4, undefined, usual(-2, 9)) },
+    { name: 'usual time', trip: both, next: bus(now, B380, 11, undefined, usual(4, 9)), overdue: [bus(now, B316, -4), bus(now, B380, -6)] },
+    { name: 'usual time, over an hour', trip: both, next: bus(now, B380, 95, undefined, usual(88, 99)) },
+    { name: 'last bus today, live', trip: both, next: bus(now, B380, 10, 4, { ...usual(1, 9), basis: 'ttc_live', epochMs: now + 4 * MIN, window: { from: now + 4 * MIN + 5000, to: now + 4 * MIN + 5000 } }), card: { news: 'homeLastToday', ...away(3) } },
+    { name: 'first bus tomorrow, usual time', trip: both, next: tomorrow(584), card: { news: 'homeFirstBusTomorrow', anotherDay: true } },
+    { name: 'usual time, a range', trip: both, next: bus(now, B380, 10, undefined, { basis: 'typical', typical: { at: now + 14 * MIN, from: now + 12 * MIN, to: now + 17 * MIN, samples: 23, measured: { on: 'month' } }, window: { from: now + 12 * MIN + 5000, to: now + 17 * MIN }, epochMs: now + 14 * MIN }) },
     { name: 'metro', trip: trip(METRO), next: bus(now, METRO, 3) },
-    { name: 'last bus today', trip: both, next: bus(now, B380, 34), card: { news: 'homeLastDeparture' }, later: [bus(now, B380, 590), bus(now, B316, 610)], nextDay: true },
-    { name: 'first bus tomorrow', trip: both, next: bus(now, B380, 584), card: { news: 'homeFirstBusTomorrow' } },
+    { name: 'last bus today', trip: both, next: bus(now, B380, 34), card: { news: 'homeLastToday' }, rest: ['widgetTomorrow', '07:17'] },
+    { name: 'first bus tomorrow', trip: both, next: bus(now, B380, 584), card: { news: 'homeFirstBusTomorrow', anotherDay: true } },
     { name: 'loading', trip: both, card: { isLoading: true } },
     { name: 'nothing', trip: both },
   ];
@@ -118,7 +127,7 @@ export function DeparturesPreview() {
   );
 }
 
-function SceneView({ scene: { name, trip: favorite, next, card, overdue = [], later = [], nextDay, open }, now }: { scene: Scene; now: number }) {
+function SceneView({ scene: { name, trip: favorite, next, card, overdue = [], later = [], nextDay, toLast, rest, open }, now }: { scene: Scene; now: number }) {
   const colors = useAppColors();
   const { t } = useI18n();
   const [opened, setOpened] = useState(open == null ? null : later[open]!.key);
@@ -128,21 +137,27 @@ function SceneView({ scene: { name, trip: favorite, next, card, overdue = [], la
   return (
     <View style={styles.scene} testID={`scene-${name}`}>
       <Text style={[styles.name, { color: colors.textFaint }]} onPress={() => setLeft(left + 1)} testID={`leave-${name}`}>{name}</Text>
-      <OverdueNotice deps={overdue} />
       <NextBusCard
         dep={next && riderDeparture(next, now)} trip={favorite} isLoading={false} approach={[]} passed={[]} start={null} unseen={false}
         {...card}
-        news={card?.news ? t(card.news as 'homeLastDeparture') : null}
+        news={card?.news ? t(card.news as 'homeLastToday') : null}
       />
+      <OverdueNotice deps={overdue} />
       {later.length ? (
         // As far from the edges as under the card on Buses.
         <View style={styles.later}>
           <DepartureRows
-            label={t(nextDay ? 'widgetTomorrow' : 'homeUpcoming')} departures={rows.map(dep => riderDeparture(dep, now))} trip={favorite}
-            anotherDay={nextDay} opened={opened} onOpen={setOpened}
+            departures={rows.map(dep => riderDeparture(dep, now))} trip={favorite}
+            lastKey={toLast ? later.at(-1)!.key : null} anotherDay={nextDay} opened={opened} onOpen={setOpened}
           />
         </View>
       ) : null}
+      {rest === undefined ? null : (
+        <OtherBuses
+          rest={rest && (typeof rest[0] === 'number'
+            ? t('homeRestToday', { count: rest[0], time: rest[1] }) : t('homeRestFirst', { day: t(rest[0]), time: rest[1] }))}
+        />
+      )}
     </View>
   );
 }

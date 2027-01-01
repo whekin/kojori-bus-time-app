@@ -1,8 +1,10 @@
 import { useI18n } from '@/hooks/use-i18n';
 import { capitalize } from '@/i18n/capitalize';
 import { formatDate } from '@/i18n/dates';
+import { departureList } from '@/transit/departure-list';
 import { useFavoriteDepartures } from '@/transit/hooks';
-import { activeBoardings, boardingKey, departureWindow, transitDate, type Favorite } from '@/transit/model';
+import { activeBoardings, boardingKey, transitDate, transitTime, type Favorite } from '@/transit/model';
+import { byWindow, type EstimatedDeparture } from '@/transit/our-times';
 import { riderDeparture } from '@/transit/rider-departure';
 
 /** Calendar days between now and a departure, in Tbilisi time. */
@@ -16,8 +18,13 @@ export type DepartureBoard = ReturnType<typeof useDepartureBoard>;
 export function useDepartureBoard(trip: Favorite | null, isActive: boolean, now: number, { glance = false }: { glance?: boolean } = {}) {
   const { t, resolvedLanguage } = useI18n();
   const data = useFavoriteDepartures(trip ?? undefined, isActive, now, { places: !glance, glance });
-  const { today, carryOver } = departureWindow(data.rows, now);
-  const [next, ...later] = [...today, ...carryOver].map(dep => ({ ...riderDeparture(dep, now), at: dep.window.from }));
+  // Only the whole timetable can say that a bus is the last one, or that there are no more.
+  const complete = data.hasSchedule && !data.loading && data.missingSchedules === 0;
+  const { today, nextDay, over, shown, last, rest } = departureList(
+    [...data.rows, ...data.beyond].sort(byWindow), now, { complete, doubled: data.doubled.length > 0 },
+  );
+  const read = (dep: EstimatedDeparture) => ({ ...riderDeparture(dep, now), at: dep.window.from });
+  const [next, ...later] = shown.map(read);
 
   function serviceDay(epochMs: number) {
     const days = calendarDaysAhead(epochMs, now);
@@ -45,15 +52,10 @@ export function useDepartureBoard(trip: Favorite | null, isActive: boolean, now:
   const leftAt = next ? data.tripStarts[next.key] ?? null : null;
   const unseen = !data.crowded && next != null && !next.live && leftAt != null && now >= leftAt
     && (data.approaches[next.boardingKey] ?? []).length === 0;
-  const carryOverKeys = new Set(carryOver.map(dep => dep.key));
-  const nextDay = later.filter(dep => carryOverKeys.has(dep.key));
-  const firstCarryOver = carryOver[0];
   // Tonight is over: the card opens the next service day.
-  const opensNextDay = today.length === 0 && firstCarryOver != null;
+  const opening = over ? nextDay[0] : undefined;
   // Hidden, it asks for nothing yet, which must not pass for there being no buses.
   const loading = !trip || (!next && !data.notServed.length && (data.loading || !isActive));
-  // Only the whole timetable can say that a bus is the last one, or that there are no more.
-  const complete = data.hasSchedule && !data.loading && data.missingSchedules === 0;
 
   return {
     /** Which routes at which stop are listed. */
@@ -62,13 +64,21 @@ export function useDepartureBoard(trip: Favorite | null, isActive: boolean, now:
     approach,
     start: next ? data.starts[next.boardingKey] ?? null : null,
     unseen,
-    // A bus that stands for a departure TTC does not tie it to leaves its own to another bus, which may be the last one.
-    news: opensNextDay ? firstBus(firstCarryOver.epochMs) : today.length === 1 && complete && !data.doubled.length ? t('homeLastDeparture') : null,
+    news: opening ? firstBus(opening.epochMs) : last && last === shown[0] ? t('homeLastToday') : null,
     /** The day of the next bus when it is not today. */
-    nextBusDay: opensNextDay && calendarDaysAhead(firstCarryOver.epochMs, now) > 0 ? capitalize(serviceDay(firstCarryOver.epochMs)) : null,
-    laterToday: later.filter(dep => !carryOverKeys.has(dep.key)),
-    nextDay,
-    nextDayLabel: opensNextDay || !firstCarryOver ? t('homeUpcoming') : capitalize(serviceDay(firstCarryOver.epochMs)),
+    nextBusDay: opening && calendarDaysAhead(opening.epochMs, now) > 0 ? capitalize(serviceDay(opening.epochMs)) : null,
+    /** The ones to list after the next bus; the rest are in `all`. */
+    later,
+    /** They are of another day, as the next bus is. */
+    anotherDay: over,
+    /** The key of today's last bus, when it is known which one that is. */
+    lastKey: last?.key ?? null,
+    /** What the timetable has besides, in words; null when nobody knows. */
+    rest: !rest ? null
+      : 'first' in rest ? t('homeRestFirst', { day: capitalize(serviceDay(rest.first.epochMs)), time: transitTime(rest.first.window.from) })
+        : t('homeRestToday', { count: rest.count, time: transitTime(rest.last.window.from) }),
+    /** Every bus until the end of the service day, and those of the next one. */
+    all: [...today, ...nextDay].map(read),
     overdue: data.overdue,
     passed: data.passedEarly,
     stopsChanged: data.missingStops.length > 0,

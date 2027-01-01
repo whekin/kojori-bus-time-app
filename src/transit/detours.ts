@@ -220,10 +220,14 @@ export function withoutSkipped(
 /** Where a departure's bus usually comes since the detour, from what was learned before it. */
 export function usualSince<T extends { offsetFromMs: number; offsetMs: number; offsetToMs: number }>(
   slot: T, line: string, stopId: string, at: number,
-): (T & { samples: number }) | null {
-  const seen = detourOf(line, at)?.usual[stopId];
+): (T & { samples: number; measured: { on: "line" | "moved"; since: number } }) | null {
+  const detour = detourOf(line, at);
+  const seen = detour?.usual[stopId];
   if (!seen) return null;
   const known = "any" in seen ? [0, 0, 0] : [slot.offsetFromMs, slot.offsetMs, slot.offsetToMs];
   const [from, middle, to] = ("any" in seen ? seen.any : seen.moved).map((minutes, i) => known[i]! + minutes * 60_000);
-  return { ...slot, offsetFromMs: from!, offsetMs: middle!, offsetToMs: to!, samples: seen.trips };
+  return {
+    ...slot, offsetFromMs: from!, offsetMs: middle!, offsetToMs: to!, samples: seen.trips,
+    measured: { on: "any" in seen ? "line" : "moved", since: detour!.since },
+  };
 }

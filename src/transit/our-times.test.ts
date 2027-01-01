@@ -141,6 +141,7 @@ describe("withOurTimes", () => {
       from: at("2026-11-26T07:03:00+04:00"),
       to: at("2026-11-26T07:06:00+04:00"),
       samples: 9,
+      measured: { on: "server" },
     });
     expect(second!.epochMs).toBe(at("2026-11-26T07:42:00+04:00"));
   });

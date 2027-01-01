@@ -8,7 +8,6 @@ import {
   tripStartEpochMs,
   vehicleWaitingAtStart,
   boardingKey,
-  departureWindow,
   nearbyFavorite,
   upstreamVehicleCount,
   mergeTransitArrivals,
@@ -567,45 +566,5 @@ describe("route colours", () => {
       const routes = numbers.map((n) => route(`1:R${n}`, n));
       expect(new Set(colours(...routes)).size).toBe(4);
     }
-  });
-});
-
-describe("departureWindow", () => {
-  const at = (iso: string) => Date.parse(iso);
-  const row = (iso: string) => ({
-    key: iso,
-    boarding,
-    epochMs: at(iso),
-    scheduledEpochMs: at(iso),
-    live: false,
-    confirmed: true,
-  });
-  const morning = [
-    "2026-11-26T07:00:00+04:00",
-    "2026-11-26T07:44:00+04:00",
-    "2026-11-26T23:30:00+04:00",
-    "2026-11-27T00:40:00+04:00",
-    "2026-11-27T07:00:00+04:00",
-  ].map(row);
-
-  it("shows the next service day once tonight is over", () => {
-    const { today, carryOver } = departureWindow(morning, at("2026-11-26T02:08:00+04:00"));
-    expect(today).toEqual([]);
-    // 00:40 still belongs to the 26th's service day; the 27th's 07:00 does not.
-    expect(carryOver.map((dep) => dep.key)).toEqual(morning.slice(0, 4).map((dep) => dep.key));
-  });
-
-  it("runs a thin evening on into tomorrow", () => {
-    const rows = [row("2026-11-26T22:00:00+04:00"), ...morning.slice(4)];
-    const { today, carryOver } = departureWindow(rows, at("2026-11-26T21:00:00+04:00"));
-    expect(today.map((dep) => dep.key)).toEqual([rows[0]!.key]);
-    expect(carryOver.map((dep) => dep.key)).toEqual([rows[1]!.key]);
-  });
-
-  it("keeps a busy day to itself", () => {
-    const busy = Array.from({ length: 6 }, (_, i) => row(`2026-11-26T1${i}:00:00+04:00`));
-    const { today, carryOver } = departureWindow([...busy, ...morning.slice(4)], at("2026-11-26T09:00:00+04:00"));
-    expect(today).toHaveLength(6);
-    expect(carryOver).toEqual([]);
   });
 });

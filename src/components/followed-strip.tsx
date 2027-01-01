@@ -34,7 +34,7 @@ export function FollowedStrip({ board, opened, onHeight }: {
   const { state, select, setStop } = useFavorites();
   const { lookAt } = useMapFocus();
   const here = followed != null && board.boardings.includes(followed.boardingKey);
-  const listed = [board.next, ...board.laterToday, ...board.nextDay].find(dep => dep?.key === followed?.key);
+  const listed = board.all.find(dep => dep.key === followed?.key);
 
   // Its own list no longer has it. The phone lets go of it by itself, after it has said so for a moment; followed in
   // the app alone, it is over.

@@ -9,9 +9,10 @@ import {
   Text,
   View,
 } from "react-native";
-import Animated, { FadeIn, FadeOut, LayoutAnimationConfig } from "react-native-reanimated";
+import Animated, { FadeIn, FadeOut, interpolate, LayoutAnimationConfig, useAnimatedStyle, useSharedValue } from "react-native-reanimated";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 
+import { Fade } from "@/components/fade";
 import { FollowedMark, useHasBell } from "@/components/follow-button";
 import { Heading } from "@/components/heading";
 import {
@@ -20,8 +21,6 @@ import {
   BusLine,
   CARD_SIDE,
   CardSurface,
-  LINE_GAP,
-  LINE_HEIGHT,
   LineBell,
   useSpokenLine,
 } from "@/components/opened-bus";
@@ -35,6 +34,7 @@ import {
   boardingRoutes,
   dayPlans,
   groupByHour,
+  isBehind,
   timetableRows,
   type DayPlan,
   type PeriodsByPattern,
@@ -62,6 +62,7 @@ import { useFollow } from "@/transit/follow-context";
 import { useFavoriteDepartures, useTransitNow } from "@/transit/hooks";
 import {
   activeBoardings,
+  boardingKey,
   patternKey,
   shiftTransitDate,
   transitDate,
@@ -69,6 +70,7 @@ import {
   tripPatterns,
   tripStopId,
   tripStops,
+  type Boarding,
   type Favorite,
 } from "@/transit/model";
 import { canCompare, riderDeparture, waitUntil, type RiderDeparture } from "@/transit/rider-departure";
@@ -80,47 +82,22 @@ import { useTripUi } from "@/transit/trip-ui";
 import { createThemedStyles } from "@/utils/themed-styles";
 
 /** The picture of the boarding stop under the trip's header, below the safe area. */
-const STILL_HEIGHT = 176;
+const STILL_HEIGHT = 160;
 const SIDE = 22;
 /** The band the hours stand on. */
 const HOUR_WIDTH = 50;
-/** Buses run early by up to this much, see passedDepartures. */
-const EARLIEST_MS = 10 * 60_000;
 /** How far the sheet under the picture climbs over it, so its corners can be round. */
 const SHEET_OVERLAP = 26;
-
-/** Around the card of an opened bus. */
-const CARD_MARGIN = 6;
-
-const MINUTE_MS = 60_000;
-
-function formatRelativeTimeHint(
-  minsUntil: number,
-  t: ReturnType<typeof useI18n>["t"],
-  formatDuration: ReturnType<typeof useI18n>["formatDuration"],
-  formatRelativeDuration: ReturnType<typeof useI18n>["formatRelativeDuration"],
-) {
-  if (minsUntil < -1) return null;
-  if (minsUntil < 1) return t("commonNow");
-  if (minsUntil < 60)
-    return formatRelativeDuration("future", "minute", minsUntil);
-
-  const hours = Math.floor(minsUntil / 60);
-  const minutes = minsUntil % 60;
-  return minutes > 0
-    ? t("timeInHours", {
-        hours: formatDuration("hour", hours),
-        minutes: formatDuration("minute", minutes),
-      })
-    : formatRelativeDuration("future", "hour", hours);
-}
+/** What lies under the clock of the phone fades out over this much below it. */
+const GROUND_EDGE = 20;
 
 /**
- * One departure: its minutes and, where several routes call, which one it is. Only the next one is filled.
- * A bus still to come opens a small card under its hour.
+ * One departure: its minutes and, where several routes call, which one it is, over what TTC has for it. The next one
+ * lies on a tint of its route. A bus still to come opens under its hour, where there is more to say, and is outlined.
  */
 function Minutes({
   row,
+  ttc,
   color,
   showRoute,
   past,
@@ -132,6 +109,8 @@ function Minutes({
   accessibilityLabel,
 }: {
   row: TimetableRow;
+  /** TTC's time, or only its name where the large time is TTC's. Nothing to tell where every time on the screen is. */
+  ttc: string | null;
   color: string;
   showRoute: boolean;
   past: boolean;
@@ -157,30 +136,37 @@ function Minutes({
       testID={onOpen ? "timetable-minutes" : undefined}
       style={({ pressed }) => [
         styles.minutes,
-        next && { backgroundColor: color },
+        ttc != null && styles.minutesWide,
         past && styles.past,
         pressed && styles.pressed,
       ]}
     >
+      {next ? <View style={[styles.around, { backgroundColor: alpha(color, "1F") }]} /> : null}
       {onOpen ? (
         <Animated.View
           style={[
-            next ? [styles.ring, { borderColor: alpha(color, "59") }] : styles.lit,
+            styles.around,
+            styles.outline,
+            { borderColor: color },
             { opacity: open ? 1 : 0, transitionProperty: "opacity", transitionDuration: still ? 0 : 180 },
           ]}
         />
       ) : null}
-      <Text style={[styles.minutesText, next && { color: colors.bg }]} maxFontSizeMultiplier={1.4}>
-        {/* The colon tells minutes from every other number here. */}
-        <Text style={!next && styles.colon}>:</Text>
-        {String(row.minsFromMidnight % 60).padStart(2, "0")}
-      </Text>
-      {showRoute ? (
-        <View style={[styles.minutesRoute, !next && { backgroundColor: color }]}>
-          <Text style={styles.minutesRouteText} numberOfLines={1} maxFontSizeMultiplier={1.3}>
+      <View style={styles.minutesRow}>
+        <Text style={styles.minutesText} maxFontSizeMultiplier={1.4}>
+          {/* The colon tells minutes from every other number here. */}
+          <Text style={styles.colon}>:</Text>
+          {transitTime(row.window.from).slice(3)}
+        </Text>
+        {showRoute ? (
+          // Only coloured: filled in every one of them, the numbers would catch the eye before the times do.
+          <Text style={[styles.minutesRoute, { color }]} numberOfLines={1} maxFontSizeMultiplier={1.3}>
             {row.boarding.route.shortName}
           </Text>
-        </View>
+        ) : null}
+      </View>
+      {ttc ? (
+        <Text style={[styles.minutesTtc, next && { color: colors.textDim }]} numberOfLines={1} maxFontSizeMultiplier={1.3}>{ttc}</Text>
       ) : null}
       {/* On the corner, or it would push the other minutes along. */}
       {followed ? (
@@ -192,12 +178,16 @@ function Minutes({
   );
 }
 
-/** An hour of the timetable: its band, its minutes, and under them the bus whose minutes were tapped. */
-function Hour({ hour, gone, ruled, trip, opened, another, children }: {
+/** An hour of the timetable: its band, its minutes, and under them the bus whose minutes were tapped. The hour stands by the first of them. */
+function Hour({ hour, gone, ruled, tall, trip, counted, opened, another, children }: {
   hour: number;
   gone: boolean;
   ruled: boolean;
+  /** There is TTC's time under every minute. */
+  tall: boolean;
   trip: Favorite;
+  /** It is today: how long until the open bus is worth telling. */
+  counted: boolean;
   /** The open bus, when it is one of this hour. */
   opened: RiderDeparture | undefined;
   /** Some bus is open, so if this hour closes, it closes for that one. */
@@ -218,24 +208,24 @@ function Hour({ hour, gone, ruled, trip, opened, another, children }: {
     <View ref={box} style={ruled && styles.hourRuled}>
       <View style={styles.band} />
       <View style={styles.hourRow}>
-        <View style={styles.hour}>
+        <View style={[styles.hour, !tall && styles.hourLow]}>
           <Text
             style={[styles.hourText, gone && styles.past]}
             maxFontSizeMultiplier={1.3}
             accessibilityElementsHidden
             importantForAccessibility="no"
           >
-            {String(hour).padStart(2, "0")}
+            {String((hour + 24) % 24).padStart(2, "0")}
           </Text>
         </View>
         <View style={styles.hourMinutes}>{children}</View>
       </View>
       {bus ? (
-        <Unfold unfolding={unfolding} back={<CardSurface opening={unfolding.progress} style={styles.card} />}>
-          <View style={styles.inCard} testID="timetable-bus">
+        <Unfold unfolding={unfolding} back={<CardSurface flat opening={unfolding.progress} style={styles.opened} />}>
+          <View testID="timetable-bus">
             <Changing of={bus.key}>
-              <View accessible accessibilityLabel={spoken(bus, true)} style={[styles.busLine, { paddingRight: bell ? BELL_ROOM : CARD_SIDE }]}>
-                <BusLine dep={bus} trip={trip} tagged counted open />
+              <View accessible accessibilityLabel={spoken(bus, counted)} style={[styles.busLine, { paddingRight: bell ? BELL_ROOM : CARD_SIDE }]}>
+                <BusLine dep={bus} trip={trip} tagged counted={counted} />
               </View>
             </Changing>
             {bell ? <LineBell dep={bus} trip={trip} opening={unfolding.progress} /> : null}
@@ -407,8 +397,7 @@ export default function TimetableScreen({ isActive = true }: { isActive?: boolea
 function TripTimetable({ trip, isActive }: { trip: Favorite; isActive: boolean }) {
   const colors = useAppColors();
   const styles = useTimetableStyles();
-  const { t, formatDuration, formatRelativeDuration, localizedStopName } =
-    useI18n();
+  const { t, localizedStopName } = useI18n();
   const copy = useTransitCopy();
   const { notServed, servedNearest } = useNotServed();
   const insets = useSafeAreaInsets();
@@ -481,10 +470,11 @@ function TripTimetable({ trip, isActive }: { trip: Favorite; isActive: boolean }
   // Buses leaves out what a live bus most likely serves; here every minute of the timetable stays.
   const expected = [...live.rows, ...live.doubled];
   const coming = new Set(expected.map((row) => row.key));
-  // A late bus is not past, and one that has already driven by is, whatever the timetable says.
-  const isPast = (row: TimetableRow) =>
-    !coming.has(row.key) && row.epochMs < now + (coming.size ? EARLIEST_MS : -MINUTE_MS);
-  const rowsOn = (date: string) => timetableRows(boardings, periods, date, filter);
+  const isPast = (row: TimetableRow) => isBehind(row, now, coming);
+  // The timetable is TTC's and stays as it is, yet none of its times here is a bus to wait for.
+  const leftOut = (b: Boarding) => live.notServed.some((other) => patternKey(other) === patternKey(b));
+  const usual = new Map(boardings.filter((b) => !leftOut(b)).map((b) => [boardingKey(b), live.usual.get(boardingKey(b)) ?? null]));
+  const rowsOn = (date: string) => timetableRows(boardings, periods, date, filter, { usual, coming: date === today ? coming : undefined });
   // Once today's last bus has gone, everybody asks about tomorrow.
   const over = !missing && !ride.trouble && rowsOn(today).every(isPast) && rowsOn(tomorrow).length > 0;
   const nearest = over ? tomorrow : today;
@@ -493,47 +483,47 @@ function TripTimetable({ trip, isActive }: { trip: Favorite; isActive: boolean }
   const date = plan.dates.includes(nearest) ? nearest : plan.dates[0];
 
   const rows = rowsOn(date);
-  // The timetable is TTC's and stays as it is, yet none of its times here is a bus to wait for.
-  const leftOut = (row: TimetableRow) => live.notServed.some((b) => patternKey(b) === patternKey(row.boarding));
   const without = live.notServed.find((b) => !filter || b.route.id === filter);
   const hours = groupByHour(rows);
+  // With nothing learned about any of them the grid is TTC's timetable and needs no word about it.
+  const learned = rows.some((row) => row.typical);
   const nextLive = date === today && !over
     ? live.rows.find((row) => !filter || row.boarding.route.id === filter)
     : undefined;
   const nextRow = date !== nearest ? undefined
-    : (nextLive && rows.find((row) => row.key === nextLive.key)) ?? (nextLive ? undefined : rows.find((row) => !isPast(row) && !leftOut(row)));
+    : (nextLive && rows.find((row) => row.key === nextLive.key)) ?? (nextLive ? undefined : rows.find((row) => !isPast(row) && !leftOut(row.boarding)));
   const nextBus = nextLive ? riderDeparture(nextLive, now) : null;
-  const nextMinsUntil = nextBus ? nextBus.minsUntil : nextRow ? Math.round((nextRow.epochMs - now) / MINUTE_MS) : null;
-  const nextHint =
-    nextMinsUntil !== null ? formatRelativeTimeHint(nextMinsUntil, t, formatDuration, formatRelativeDuration) : null;
-  const nextTime = nextBus?.fromTime ?? (nextRow ? transitTime(nextRow.epochMs) : null);
-  const planned = nextBus?.scheduledTime;
+  const nextTime = nextBus?.fromTime ?? (nextRow ? transitTime(nextRow.window.from) : null);
   const until = nextBus && waitUntil(nextBus);
+  // Where several routes stop, what is said of one bus starts with its number.
+  const ofBus = (words: string) => nextBus && routes.length > 1 && !filter ? `${nextBus.route.shortName} ${words}` : capitalize(words);
+  // Only what the grid does not say by itself: the next bus stands out there, with both of its times.
   const note = without && !nextTime
     ? [notServed(without), servedNearest(without)].filter(Boolean).join(". ")
     : nextBus?.notLeft
-    ? [capitalize(t("homeNotLeft")), nextBus.notLeft.here ? t("homeScheduledTime", { time: nextBus.notLeft.leavesAt }) : t("followHereAfter", { time: nextBus.fromTime })].join(" · ")
+    ? [ofBus(t("homeNotLeft")), nextBus.notLeft.here ? t("homeScheduledTime", { time: nextBus.notLeft.leavesAt }) : t("followHereAfter", { time: nextBus.fromTime })].join(" · ")
     : until
-    ? `${capitalize(t("homeDueNow"))}, ${t("homeUntil", { time: until })}`
+    ? [ofBus(t("homeMayCome")), t("homeWaitUntil", { time: until })].join(" · ")
     : nextTime
-      ? over
-        ? t("timetableTomorrowFrom", { time: nextTime })
-        : [
-            planned && planned !== nextTime
-              ? t("timetableNextLive", { time: nextTime, scheduled: planned })
-              : t("timetableNext", { time: nextTime }),
-            nextHint,
-          ].filter(Boolean).join(" · ")
-      : rows.length
-        ? `${transitTime(rows[0].epochMs)} – ${transitTime(rows[rows.length - 1].epochMs)}`
-        : null;
+    ? over
+      ? t("timetableTomorrowFrom", { time: nextTime })
+      : nextBus?.live && nextBus.scheduledTime !== nextTime && (!nextRow || transitTime(nextRow.window.from) !== nextTime)
+        ? [ofBus(t("homeArrives", { time: nextTime })), nextBus.scheduledTime ? `TTC ${nextBus.scheduledTime}` : t("homeSourceNotListed")].join(" · ")
+        : null
+    : rows.length
+      ? `${transitTime(rows[0].window.from)} – ${transitTime(rows[rows.length - 1].window.from)}`
+      : null;
   // Today, hours that are entirely behind us fold away so the grid opens on now.
   const earlierHours = date === today ? hours.filter((hour) => hour.data.every(isPast)) : [];
   const earlierCount = earlierHours.reduce((sum, hour) => sum + hour.data.length, 0);
   const visibleHours = showEarlier ? hours : hours.filter((hour) => !earlierHours.includes(hour));
-  // A bus the Buses tab still counts on, with the same times as there, when there is more to say than the grid does.
+  // Buses tells of later ones and not of this one: it has gone.
+  const isGone = (row: TimetableRow) => !coming.has(row.key) && expected.some((other) =>
+    boardingKey(other.boarding) === boardingKey(row.boarding) && other.scheduledEpochMs > row.scheduledEpochMs);
+  // Any bus still to come whose usual time is known, and those the Buses tab counts on, with the same times as there, when
+  // there is more to say than the grid does.
   const ahead = new Map(
-    (date === today ? expected : [])
+    [...rows.filter((row) => row.typical && !isPast(row) && !isGone(row)), ...(date === today ? expected : [])]
       .map((row) => riderDeparture(row, now))
       .filter((bus) => bus.live || canCompare(bus.sources) || hasBell(bus))
       .map((bus) => [bus.key, bus]),
@@ -545,6 +535,10 @@ function TripTimetable({ trip, isActive }: { trip: Favorite; isActive: boolean }
     // The map and the list of buses go to the stop chosen here, whatever was looked at there before.
     lookAt(tripId, null);
   }
+
+  const scrolled = useSharedValue(0);
+  // Away from the top, the picture, the names and then the grid go by under the phone's clock.
+  const ground = useAnimatedStyle(() => ({ opacity: interpolate(scrolled.get(), [0, GROUND_EDGE], [0, 1], "clamp") }));
 
   // On a phone the stop is a place, as on Departures. Off the picture a small map has to show it.
   const pictured = tripInScene(trip) && !mapBeside;
@@ -564,6 +558,11 @@ function TripTimetable({ trip, isActive }: { trip: Favorite; isActive: boolean }
       <ScrollView
         ref={list}
         {...along}
+        onScroll={(event) => {
+          scrolled.set(event.nativeEvent.contentOffset.y);
+          along.onScroll(event);
+        }}
+        scrollEventThrottle={16}
         showsVerticalScrollIndicator={false}
         contentContainerStyle={[
           styles.listContent,
@@ -573,7 +572,7 @@ function TripTimetable({ trip, isActive }: { trip: Favorite; isActive: boolean }
         {pictured ? (
           <>
             <View style={styles.stillWrap}>
-              <StopStill trip={ride.drawn} height={insets.top + STILL_HEIGHT} covered={SHEET_OVERLAP} />
+              <StopStill trip={ride.drawn} height={insets.top + STILL_HEIGHT} covered={SHEET_OVERLAP} foot={14} />
               <TripHeader sky={mapTint(colors, look).sky} ink={colors.text} top={insets.top} actions={<TtcStatusButton large />} />
             </View>
             <View style={styles.stopSheet}>
@@ -601,33 +600,30 @@ function TripTimetable({ trip, isActive }: { trip: Favorite; isActive: boolean }
           </View>
         )}
 
-        <ExitRow key={trip.id} trip={trip} onChange={(exit) => setExit(trip.id, exit)} testID="timetable-exit" />
-
-        {routes.length > 1 || plans.length > 1 ? (
-          <View style={styles.choices}>
-            {routes.length > 1 ? (
-              <View style={styles.routes}>
-                {routes.map((route) => (
-                  <Pressable
-                    key={route.id}
-                    accessibilityRole="button"
-                    accessibilityLabel={t("timetableOnlyRoute", { route: route.shortName })}
-                    accessibilityState={{ selected: filter === route.id }}
-                    hitSlop={{ top: 9, bottom: 9, left: 3, right: 3 }}
-                    onPress={() => setRouteFilter(filter === route.id ? null : route.id)}
-                    testID={`timetable-route-${route.shortName}`}
-                    style={({ pressed }) => [filter && filter !== route.id && styles.routeOff, pressed && styles.pressed]}
-                  >
-                    <RouteTag route={route} trip={ride.trip} />
-                  </Pressable>
-                ))}
-              </View>
-            ) : null}
-            {plans.length > 1 ? (
-              <DaySwitch plans={plans} shown={plan} onPick={(next) => setPickedDate(next.dates[0])} />
-            ) : null}
-          </View>
-        ) : null}
+        {/* One beside the other as far as they fit: the grid is what one comes for. */}
+        <View style={styles.choices}>
+          <ExitRow key={trip.id} trip={trip} onChange={(exit) => setExit(trip.id, exit)} testID="timetable-exit" />
+          {routes.length > 1 ? (
+            <View style={styles.routes}>
+              {routes.map((route) => (
+                <Pressable
+                  key={route.id}
+                  accessibilityRole="button"
+                  accessibilityLabel={t("timetableOnlyRoute", { route: route.shortName })}
+                  accessibilityState={{ selected: filter === route.id }}
+                  onPress={() => setRouteFilter(filter === route.id ? null : route.id)}
+                  testID={`timetable-route-${route.shortName}`}
+                  style={({ pressed }) => [styles.route, filter && filter !== route.id && styles.routeOff, pressed && styles.pressed]}
+                >
+                  <RouteTag route={route} trip={ride.trip} />
+                </Pressable>
+              ))}
+            </View>
+          ) : null}
+          {plans.length > 1 ? (
+            <DaySwitch plans={plans} shown={plan} onPick={(next) => setPickedDate(next.dates[0])} />
+          ) : null}
+        </View>
 
         {missing && hours.length > 0 ? (
           <View style={styles.statusRow}>
@@ -640,6 +636,10 @@ function TripTimetable({ trip, isActive }: { trip: Favorite; isActive: boolean }
               {t(missing === "loading" ? "timetableRoutesLoading" : "timetableRoutesFailed")}
             </Text>
           </View>
+        ) : null}
+
+        {learned ? (
+          <Text style={styles.legend}>{t("timetableLegend")}</Text>
         ) : null}
 
         {earlierCount > 0 ? (
@@ -665,7 +665,7 @@ function TripTimetable({ trip, isActive }: { trip: Favorite; isActive: boolean }
 
         {visibleHours.length ? (
           <ScrollAlong value={scroller}>
-            <View style={styles.grid}>
+            <View style={[styles.grid, !earlierCount && styles.gridFirst]}>
               {visibleHours.map((hour, index) => {
                 const gone = date === today && hour.data.every(isPast);
                 return (
@@ -674,7 +674,9 @@ function TripTimetable({ trip, isActive }: { trip: Favorite; isActive: boolean }
                     hour={hour.hour}
                     gone={gone}
                     ruled={index > 0}
+                    tall={learned}
                     trip={ride.trip}
+                    counted={date === today}
                     opened={hour.data.some((row) => row.key === openedBus?.key) ? openedBus : undefined}
                     another={openedBus != null}
                   >
@@ -682,6 +684,7 @@ function TripTimetable({ trip, isActive }: { trip: Favorite; isActive: boolean }
                       <Minutes
                         key={row.key}
                         row={row}
+                        ttc={learned ? (row.typical ? transitTime(row.scheduledEpochMs) : "TTC") : null}
                         color={routeColor(row.boarding.route, colors, ride.trip)}
                         showRoute={routes.length > 1 && !filter}
                         past={date === today && isPast(row)}
@@ -690,7 +693,12 @@ function TripTimetable({ trip, isActive }: { trip: Favorite; isActive: boolean }
                         open={row.key === openedBus?.key}
                         still={still}
                         onOpen={ahead.has(row.key) ? () => setOpened(opened === row.key ? null : row.key) : undefined}
-                        accessibilityLabel={[`${t("commonRoute")} ${row.boarding.route.shortName}, ${transitTime(row.epochMs)}`, row.key === followed?.key && t("followOn")].filter(Boolean).join(", ")}
+                        accessibilityLabel={[
+                          `${t("commonRoute")} ${row.boarding.route.shortName}`,
+                          row.typical && t("timetableBeThere", { time: transitTime(row.window.from) }),
+                          learned ? t("homeScheduledTime", { time: transitTime(row.scheduledEpochMs) }) : transitTime(row.scheduledEpochMs),
+                          row.key === followed?.key && t("followOn"),
+                        ].filter(Boolean).join(", ")}
                       />
                     ))}
                   </Hour>
@@ -717,6 +725,12 @@ function TripTimetable({ trip, isActive }: { trip: Favorite; isActive: boolean }
           </View>
         )}
       </ScrollView>
+      {pictured ? (
+        <Animated.View pointerEvents="none" style={[styles.ground, { height: insets.top + GROUND_EDGE }, ground]}>
+          <View style={{ height: insets.top, backgroundColor: colors.bg }} />
+          <View style={styles.groundEdge}><Fade color={colors.bg} /></View>
+        </Animated.View>
+      ) : null}
     </View>
   );
 }
@@ -736,8 +750,11 @@ function createStyles(C: AppColors) {
       // The pattern is taller than the stop's name and fades out below it.
     },
     stopBeside: { paddingTop: 12, gap: 14 },
-    stop: { minHeight: 48, justifyContent: "center", gap: 2 },
-    stopName: { color: C.text, fontSize: 22, lineHeight: 29, fontWeight: "800", letterSpacing: -0.3 },
+    ground: { position: "absolute", top: 0, left: 0, right: 0 },
+    groundEdge: { height: GROUND_EDGE },
+    // Can be touched from further up than it stands.
+    stop: { minHeight: 48, marginTop: -12, paddingTop: 12, paddingBottom: 10, gap: 2 },
+    stopName: { color: C.text, fontSize: 20, lineHeight: 26, fontWeight: "800", letterSpacing: -0.2 },
     stopNote: { color: C.textDim, fontSize: 15, lineHeight: 21, fontWeight: "600", fontVariant: ["tabular-nums"] },
     stopList: { marginTop: 8, paddingHorizontal: 16, paddingVertical: 4, borderRadius: 20, backgroundColor: C.surfaceHigh },
     stopRow: { minHeight: 48, flexDirection: "row", alignItems: "center", gap: 10 },
@@ -746,8 +763,10 @@ function createStyles(C: AppColors) {
     pressed: { opacity: 0.6 },
 
     noRide: { paddingTop: 16 },
-    choices: { flexDirection: "row", flexWrap: "wrap", alignItems: "center", columnGap: 16, rowGap: 12, paddingTop: 14 },
-    routes: { flexDirection: "row", flexWrap: "wrap", gap: 8 },
+    choices: { flexDirection: "row", flexWrap: "wrap", alignItems: "center", columnGap: 16 },
+    routes: { flexDirection: "row", flexWrap: "wrap", marginLeft: -4 },
+    // The sign stands in the middle of what can be touched.
+    route: { minWidth: 48, minHeight: 48, paddingHorizontal: 4, alignItems: "center", justifyContent: "center" },
     routeOff: { opacity: 0.35 },
     days: { flexDirection: "row", padding: 3, borderRadius: 19, backgroundColor: C.surfaceHigh },
     day: { minHeight: 32, minWidth: 48, paddingHorizontal: 14, borderRadius: 16, alignItems: "center", justifyContent: "center" },
@@ -794,33 +813,39 @@ function createStyles(C: AppColors) {
     emptyState: { paddingVertical: 32, alignItems: "center", gap: 14 },
     emptyText: { color: C.textDim, fontSize: 15, lineHeight: 21, fontWeight: "600", textAlign: "center" },
 
+    legend: { paddingTop: 4, color: C.textDim, fontSize: 14, lineHeight: 20 },
     listContent: { paddingHorizontal: SIDE },
-    earlierRow: { flexDirection: "row", alignItems: "center", minHeight: 48, marginTop: 8 },
+    earlierRow: { flexDirection: "row", alignItems: "center", minHeight: 48 },
     // Under it the hours stand, and beside them the minutes: so do the icon and the words.
     earlierIcon: { width: HOUR_WIDTH + 8 },
     earlierText: { color: C.textDim, fontSize: 15, lineHeight: 20, fontWeight: "600" },
     // A plate like the one at the stop: hours on a band of their own, minutes on paper.
     // It reaches further out than the words around it, as the cards on Buses do.
-    grid: { marginTop: 8, marginHorizontal: -6, borderRadius: 18, overflow: "hidden", borderWidth: 1, borderColor: C.border, backgroundColor: C.surface },
+    grid: { marginTop: 4, marginHorizontal: -6, borderRadius: 18, overflow: "hidden", borderWidth: 1, borderColor: C.border, backgroundColor: C.surface },
+    gridFirst: { marginTop: 12 },
     hourRow: { flexDirection: "row" },
     hourRuled: { borderTopWidth: 1, borderTopColor: C.border },
-    // Goes on behind an open card, which lies over it.
+    // Goes on behind an opened bus, which lies over it.
     band: { position: "absolute", top: 0, bottom: 0, left: 0, width: HOUR_WIDTH, backgroundColor: C.surfaceRaised },
-    hour: { width: HOUR_WIDTH, alignItems: "center", justifyContent: "center" },
+    hour: { width: HOUR_WIDTH, alignItems: "center", paddingTop: 5 },
+    hourLow: { paddingTop: 10 },
     hourText: { color: C.text, fontFamily: TripFonts.clock, fontSize: 20, lineHeight: 26, fontVariant: ["tabular-nums"] },
-    card: { top: 0, bottom: CARD_MARGIN, left: CARD_MARGIN, right: CARD_MARGIN },
-    inCard: { marginHorizontal: CARD_MARGIN, marginBottom: CARD_MARGIN },
-    busLine: { minHeight: LINE_HEIGHT, paddingLeft: CARD_SIDE, flexDirection: "row", alignItems: "center", gap: LINE_GAP },
+    opened: { ...StyleSheet.absoluteFill },
+    busLine: { paddingLeft: CARD_SIDE },
     // More air between departures than inside them. Three stand in a row on a phone 360 wide; the rare fourth goes below.
-    hourMinutes: { flex: 1, flexDirection: "row", flexWrap: "wrap", columnGap: 12, rowGap: 4, paddingVertical: 6, paddingLeft: 8, paddingRight: 2 },
-    minutes: { minHeight: 34, paddingHorizontal: 5, borderRadius: 12, flexDirection: "row", alignItems: "center", gap: 5 },
-    lit: { ...StyleSheet.absoluteFill, borderRadius: 12, backgroundColor: C.surfaceHigh },
-    ring: { position: "absolute", top: -3, bottom: -3, left: -3, right: -3, borderRadius: 15, borderWidth: 3 },
-    badge: { position: "absolute", top: -4, right: -6, width: 19, height: 19, borderRadius: 10, alignItems: "center", justifyContent: "center", backgroundColor: C.surface },
+    hourMinutes: { flex: 1, flexDirection: "row", flexWrap: "wrap", columnGap: 10, rowGap: 8, paddingVertical: 8, paddingLeft: 10, paddingRight: 2 },
+    minutes: { minHeight: 34, paddingHorizontal: 5, borderRadius: 12, justifyContent: "center" },
+    // They stand in columns whatever is written below.
+    minutesWide: { minWidth: 70 },
+    minutesRow: { flexDirection: "row", alignItems: "center", gap: 5 },
+    minutesTtc: { color: C.textFaint, fontSize: 11.5, lineHeight: 16, paddingBottom: 2, fontWeight: "500", fontVariant: ["tabular-nums"] },
+    // Reaches out around the words, which stay in line with those above and below.
+    around: { position: "absolute", top: -4, bottom: -4, left: -4, right: -4, borderRadius: 14 },
+    outline: { borderWidth: 2 },
+    badge: { position: "absolute", top: -7, right: -8, width: 19, height: 19, borderRadius: 10, alignItems: "center", justifyContent: "center", backgroundColor: C.surface },
     minutesText: { color: C.text, fontSize: 18, lineHeight: 24, fontWeight: "700", fontVariant: ["tabular-nums"] },
     colon: { color: C.textFaint },
-    minutesRoute: { paddingHorizontal: 3, borderRadius: 6 },
-    minutesRouteText: { color: C.bg, fontSize: 11, lineHeight: 15, fontWeight: "800", fontVariant: ["tabular-nums"] },
+    minutesRoute: { paddingHorizontal: 3, fontSize: 12, lineHeight: 16, fontWeight: "700", fontVariant: ["tabular-nums"] },
     past: { opacity: 0.38 },
   });
 }

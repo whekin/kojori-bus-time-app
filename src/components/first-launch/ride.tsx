@@ -2,13 +2,14 @@ import MaterialCommunityIcons from '@expo/vector-icons/MaterialCommunityIcons';
 import React, { useEffect, useState } from 'react';
 import { StyleSheet, Text, View } from 'react-native';
 
+import { DepartureRows } from '@/components/departure-rows';
 import { Heading } from '@/components/heading';
+import { NextBusCard } from '@/components/next-bus-card';
 import { NotServedNotice } from '@/components/not-served-notice';
 import { RetryButton } from '@/components/retry-button';
-import { TripFonts, type AppColors } from '@/constants/theme';
+import type { AppColors } from '@/constants/theme';
 import { useAppColors } from '@/hooks/use-app-colors';
 import type { Connection } from '@/hooks/use-connection';
-import { useCountdown } from '@/hooks/use-countdown';
 import { useDepartureBoard } from '@/hooks/use-departure-board';
 import { useEffectiveTtcHealth } from '@/hooks/use-effective-ttc-health';
 import { useI18n } from '@/hooks/use-i18n';
@@ -18,12 +19,11 @@ import { useWayLine } from '@/hooks/use-way-line';
 import { capitalize } from '@/i18n/capitalize';
 import { useTransitCopy } from '@/transit/copy';
 import type { Favorite } from '@/transit/model';
-import { rideSource, type NearbyRide } from '@/transit/nearby-ride';
-import { RouteTag } from '@/transit/ui';
+import type { NearbyRide } from '@/transit/nearby-ride';
 import { createThemedStyles } from '@/utils/themed-styles';
 
 import { useWayLabel } from './lists';
-import { LinkButton, Rows, useTimeSource, useWalk, WayTags } from './pieces';
+import { LinkButton, useWalk, WayTags } from './pieces';
 
 /** Buses seen longer ago than this are somewhere else by now. */
 const SEEN_MS = 90_000;
@@ -74,7 +74,6 @@ export function RideHead({ ride, meters }: { ride: NearbyRide; meters: number | 
 const SLOW_MS = 7_000;
 /** After an answer the rider can ask again only this much later. */
 const ASK_AGAIN_MS = 30_000;
-const MOST_BUSES = 5;
 
 /** What leaves by one line: Buses without what belongs to a trip, such as the bell, the way back and the hints. */
 export function RideBoard({ trip, now, active, connection, onSave }: {
@@ -89,8 +88,7 @@ export function RideBoard({ trip, now, active, connection, onSave }: {
   const { t } = useI18n();
   const say = useOnboardingText();
   const copy = useTransitCopy();
-  const { clock, shortCountdown } = useCountdown();
-  const describe = useTimeSource();
+  const [opened, setOpened] = useState<string | null>(null);
   const { isRateLimited } = useEffectiveTtcHealth();
   const [slow, setSlow] = useState(false);
   const [askAgainAt, setAskAgainAt] = useState(0);
@@ -99,8 +97,8 @@ export function RideBoard({ trip, now, active, connection, onSave }: {
     return () => clearTimeout(timer);
   }, []);
 
-  const buses = board.next ? [board.next, ...board.laterToday, ...board.nextDay].slice(0, MOST_BUSES) : [];
-  const unknown = !buses.length && !board.notServed.length;
+  const { next, later } = board;
+  const unknown = !next && !board.notServed.length;
   const waiting = unknown && !slow && connection === 'ok' && (board.loading || board.refreshing);
   const trouble = waiting ? copy('loading')
     : unknown ? t('homeTimesUnknown')
@@ -114,23 +112,27 @@ export function RideBoard({ trip, now, active, connection, onSave }: {
   return (
     <>
       {board.notServed.length ? <NotServedNotice boardings={board.notServed} /> : null}
-      {buses.length ? (
-        <Rows>
-          {buses.map((bus, index) => {
-            const source = rideSource(bus);
-            const live = source === 'live' || source === 'forecast';
-            return (
-              <View key={bus.key} style={[styles.row, index > 0 && styles.ruled]} accessible testID="ride-bus">
-                {trip.boardings.length > 1 ? <RouteTag route={bus.route} trip={trip} /> : null}
-                <View style={styles.words}>
-                  <Text style={[styles.time, !index && styles.first, live && styles.live]}>{clock(bus)}</Text>
-                  <Text style={[styles.source, live && styles.live]}>{describe({ source, live, minutes: bus.minsUntil }, now, bus.at)}</Text>
-                </View>
-                {!bus.notLeft && bus.minsUntil < 60 ? <Text style={[styles.left, live && styles.live]}>{shortCountdown(bus)}</Text> : null}
-              </View>
-            );
-          })}
-        </Rows>
+      {next ? (
+        <NextBusCard
+          key={next.key}
+          dep={next}
+          trip={trip}
+          isLoading={false}
+          news={board.news}
+          anotherDay={board.anotherDay}
+          approach={board.approach}
+          passed={[]}
+          start={board.start}
+          unseen={board.unseen}
+          passing
+          bell={false}
+          testID="ride-bus"
+        />
+      ) : null}
+      {later.length ? (
+        <View style={styles.later}>
+          <DepartureRows departures={later} trip={trip} lastKey={board.lastKey} anotherDay={board.anotherDay} bell={false} opened={opened} onOpen={setOpened} testID="ride-bus" />
+        </View>
       ) : null}
       {trouble ? (
         <View style={styles.message} accessibilityLiveRegion="polite" testID="ride-trouble">
@@ -147,14 +149,10 @@ export function RideBoard({ trip, now, active, connection, onSave }: {
 const getStyles = createThemedStyles((C: AppColors) => StyleSheet.create({
   head: { paddingHorizontal: 18, paddingBottom: 12, flexDirection: 'row', gap: 10, alignItems: 'center' },
   destination: { flex: 1, color: C.text, fontSize: 18, lineHeight: 24, fontWeight: '800' },
-  row: { flexDirection: 'row', alignItems: 'center', gap: 10, paddingHorizontal: 14, paddingVertical: 10 },
-  ruled: { borderTopColor: C.border, borderTopWidth: 1 },
+  // In line with the rows on Buses.
+  later: { paddingHorizontal: 6 },
   words: { flex: 1, minWidth: 0 },
-  time: { color: C.text, fontFamily: TripFonts.clock, fontSize: 20, lineHeight: 26, fontVariant: ['tabular-nums'] },
-  first: { fontSize: 28, lineHeight: 36 },
   source: { color: C.textDim, fontSize: 13, lineHeight: 18, fontWeight: '600' },
-  left: { maxWidth: '42%', textAlign: 'right', color: C.text, fontSize: 17, lineHeight: 23, fontWeight: '800' },
-  live: { color: C.live },
   message: { padding: 14, backgroundColor: C.surface, borderRadius: 20, gap: 10, alignItems: 'flex-start' },
   notice: { color: C.text, fontSize: 15, lineHeight: 21, fontWeight: '800' },
   why: { color: C.text, fontSize: 14, lineHeight: 20, fontWeight: '500' },

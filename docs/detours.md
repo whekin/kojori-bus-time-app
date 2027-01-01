@@ -5,7 +5,7 @@
 What goes by it:
 
 - **Live times** (`arrivalsByRoad`): the left-out part is taken out of TTC's minutes for as long as the bus may not be past it, told by how long the time is and where the buses are. In doubt the earlier time is told.
-- **Usual times** (`usualSince`) after it, also in the widget.
+- **Usual times** (`usualSince`) after it, also in the widget. They say what they rest on (`measured`): one window for all departures (`line`) or each one's own, moved (`moved`). The opened bus words it so, and never as "8 of 10".
 - **Stops away and drives** (`skippedBetween`, `stopBehind`): the card, the road, the bus's label on the map, buses near the rider, and when a bus was at an earlier stop (`passed-early.ts`, `passed-stop.ts`). The drives themselves come from the whole month, less what the detour saves (`saves`).
 - **The stops left out** (`servedInstead`): no times on Buses, the start screen and in the widget, but one line saying so (`NotServedNotice`, `useNotServed`). The Timetable shows TTC's timetable as it is, with that line above it. The near-you board, the way back and ways to a place never offer such a stop; lists of a line's stops and the search say it beside its name.
 - **The comparison of times** says under "TTC live" that a part of the route is taken out, for the times where it is (`shortened`).

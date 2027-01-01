@@ -255,7 +255,7 @@ function CardSchedule({
       {overdueLine}
       {next ? (
         <View style={styles.laterRow}>
-          <RouteTag route={next.route} trip={trip} />
+          <RouteTag route={next.route} trip={trip} quiet />
           <Text style={styles.laterText} numberOfLines={next.notLeft ? 2 : 1}>
             {`${departureClock(next, t)}  ·  ${compactDepartureCountdown(next, t)}`}
           </Text>

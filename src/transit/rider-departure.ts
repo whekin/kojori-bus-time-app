@@ -36,7 +36,7 @@ export type TimeSources = {
   /** The number of the route whose left-out part was taken out of that time, as TTC still counts it in. */
   ttcShortenedFor?: string | null;
   ourLive: { from: number; to: number; seenSecondsAgo: number } | null;
-  typical: { from: number; to: number; samples: number } | null;
+  typical: EstimatedDeparture["typical"];
 };
 
 /** A departure as Departures draws it. */
@@ -136,9 +136,7 @@ export function riderDeparture(dep: EstimatedDeparture, now: number): RiderDepar
             seenSecondsAgo: Math.max(0, Math.round((now - dep.ourLive.freshAt) / 1000)),
           }
         : null,
-      typical: dep.typical
-        ? { from: dep.typical.from, to: dep.typical.to, samples: dep.typical.samples }
-        : null,
+      typical: dep.typical,
     },
     toFollow: canFollow(dep, now) ? dep : null,
   };

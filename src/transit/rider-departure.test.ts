@@ -75,7 +75,7 @@ describe("riderDeparture", () => {
   it("offers a comparison only when we have a time of our own", () => {
     expect(canCompare(riderDeparture(dep(12), NOW).sources)).toBe(false);
     expect(canCompare(riderDeparture(live(12, 18), NOW).sources)).toBe(false);
-    expect(canCompare(riderDeparture(dep(12, { typical: { at: NOW, from: NOW, to: NOW, samples: 9 } }), NOW).sources)).toBe(true);
+    expect(canCompare(riderDeparture(dep(12, { typical: { at: NOW, from: NOW, to: NOW, samples: 9, measured: { on: "month" } } }), NOW).sources)).toBe(true);
   });
 
   it("tells a wide forecast as a range", () => {

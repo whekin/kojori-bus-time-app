@@ -7,45 +7,66 @@ import {
   serviceMidnight,
   shiftTransitDate,
   type Boarding,
-  type TransitDeparture,
 } from "@/transit/model";
+import { withOurTimes, type EstimatedDeparture } from "@/transit/our-times";
+import { MAX_OFFSET_MS, type TypicalModel } from "@/transit/typical";
 
 const DAY_MS = 86_400_000;
+const MINUTE_MS = 60_000;
+/** Buses run early by up to this much, see passedDepartures. */
+const EARLIEST_MS = 10 * MINUTE_MS;
 
 export type PeriodsByPattern = Record<string, SchedulePeriod[] | undefined>;
+/** When buses usually come, by boarding. */
+export type UsualByBoarding = ReadonlyMap<string, TypicalModel | null>;
 
-export type TimetableRow = TransitDeparture & {
-  /** Minutes since the selected date's midnight, Tbilisi time. */
+/** `window.from` is when to be at the stop, as on Buses for a bus nobody sees; `scheduledEpochMs` is TTC's time. */
+export type TimetableRow = EstimatedDeparture & {
+  /** When to be at the stop, in minutes from the selected date's midnight, Tbilisi time. */
   minsFromMidnight: number;
 };
 
-/** Departures on one calendar date at the active stop, all routes merged. */
+/**
+ * Departures of one calendar date at the active stop, all routes merged, by when to be at the stop: the bus TTC has at
+ * 00:06 usually comes before midnight, and stands on the day that ends then.
+ */
 export function timetableRows(
   boardings: Boarding[],
   periods: PeriodsByPattern,
   date: string,
   routeId: string | null = null,
+  { usual = new Map(), coming }: {
+    usual?: UsualByBoarding;
+    /** Keys of the buses still counted on. One of them that was due before midnight stays on the day TTC has it. */
+    coming?: ReadonlySet<string>;
+  } = {},
 ): TimetableRow[] {
   const from = serviceMidnight(date);
-  return boardings
+  const planned = boardings
     .filter((b) => !routeId || b.route.id === routeId)
-    .flatMap((b) =>
-      scheduledDepartures(b, periods[patternKey(b)] ?? [], from, from + DAY_MS - 1),
-    )
-    .map((dep) => ({
-      ...dep,
-      minsFromMidnight: Math.round((dep.epochMs - from) / 60_000),
-    }))
+    .flatMap((b) => scheduledDepartures(b, periods[patternKey(b)] ?? [], from, from + DAY_MS - 1 + MAX_OFFSET_MS));
+  return withOurTimes(planned, usual, [])
+    .filter((row) => row.window.from < from + DAY_MS && (row.window.from >= from || coming?.has(row.key)))
+    .map((row) => ({ ...row, minsFromMidnight: Math.floor((row.window.from - from) / MINUTE_MS) }))
     .sort(
       (a, b) =>
-        a.epochMs - b.epochMs ||
+        a.window.from - b.window.from ||
+        a.scheduledEpochMs - b.scheduledEpochMs ||
         a.boarding.route.shortName.localeCompare(b.boarding.route.shortName),
     );
 }
 
+/** Whether nobody has to wait for a departure any more, given the buses still counted on: a late one is not past. */
+export function isBehind(row: TimetableRow, now: number, coming: ReadonlySet<string>) {
+  if (coming.has(row.key)) return false;
+  return coming.size
+    ? row.scheduledEpochMs < now + EARLIEST_MS || row.window.from < now
+    : row.scheduledEpochMs < now - MINUTE_MS;
+}
+
 export type TimetableHour = { hour: number; data: TimetableRow[] };
 
-/** Rows bucketed by clock hour of the selected date, in time order. */
+/** Rows bucketed by clock hour of the selected date, in the order given. Before midnight it is -1. */
 export function groupByHour(rows: TimetableRow[]): TimetableHour[] {
   const hours: TimetableHour[] = [];
   for (const row of rows) {

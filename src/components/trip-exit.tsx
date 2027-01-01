@@ -13,7 +13,7 @@ import type { StopInfo } from '@/services/ttc';
 import type { Favorite } from '@/transit/model';
 import { createThemedStyles } from '@/utils/themed-styles';
 
-/** Where the rider gets off, in one line: a tap names the stop or another one, the cross takes it away. Never asked for. */
+/** Where the rider gets off, as a small button: a tap names the stop or another one, the cross takes it away. Never asked for. */
 export function ExitRow({ trip, onChange, here, testID = 'exit-row' }: {
   trip: Favorite;
   onChange: (exit: StopInfo | null) => void;
@@ -35,32 +35,33 @@ export function ExitRow({ trip, onChange, here, testID = 'exit-row' }: {
           accessibilityRole="button"
           accessibilityState={{ disabled: !here.reached }}
           disabled={!here.reached}
-          hitSlop={{ top: 3, bottom: 3 }}
           onPress={here.onPick}
           testID="exit-here"
-          style={({ pressed }) => [styles.here, pressed && styles.pressed, !here.reached && styles.off]}>
-          <Text style={styles.hereText} numberOfLines={1} maxFontSizeMultiplier={1.3}>{t('exitHere')}</Text>
+          style={({ pressed }) => [styles.touch, styles.here, pressed && styles.pressed, !here.reached && styles.off]}>
+          <View style={styles.button}><Text style={[styles.text, styles.set]} numberOfLines={1} maxFontSizeMultiplier={1.3}>{t('exitHere')}</Text></View>
         </Pressable>
       ) : null}
       {here && !isHere && !exit ? null : (
-        <Pressable
-          accessibilityRole="button"
-          accessibilityLabel={exit ? `${line}. ${t('exitChange')}` : line}
-          hitSlop={{ top: 3, bottom: 3 }}
-          onPress={() => setPicking(true)}
-          testID="exit-choose"
-          style={({ pressed }) => [styles.line, pressed && styles.pressed]}>
-          <MaterialCommunityIcons name="flag-checkered" size={18} color={exit ? colors.primary : colors.textDim} />
-          {/* Beside the button there is room for the name alone. */}
-          <Text style={[styles.text, exit && styles.set]} numberOfLines={1} maxFontSizeMultiplier={1.4}>{here && !isHere && exit ? localizedStopName(exit) : line}</Text>
-          {here && !isHere ? null : <MaterialCommunityIcons name="chevron-right" size={18} color={colors.textFaint} />}
-        </Pressable>
+        <View style={styles.chosen}>
+          <Pressable
+            accessibilityRole="button"
+            accessibilityLabel={exit ? `${line}. ${t('exitChange')}` : `${line} ${t('exitTitle')}`}
+            onPress={() => setPicking(true)}
+            testID="exit-choose"
+            style={({ pressed }) => [styles.touch, pressed && styles.pressed]}>
+            <View style={[styles.button, exit && styles.clearable]}>
+              <MaterialCommunityIcons name="flag-checkered" size={18} color={exit ? colors.primary : colors.textDim} />
+              {/* Beside the button there is room for the name alone. */}
+              <Text style={[styles.text, exit && styles.set]} numberOfLines={1} maxFontSizeMultiplier={1.4}>{here && !isHere && exit ? localizedStopName(exit) : line}</Text>
+            </View>
+          </Pressable>
+          {exit ? (
+            <Pressable accessibilityRole="button" accessibilityLabel={t('exitRemove')} onPress={() => onChange(null)} testID="exit-clear" style={({ pressed }) => [styles.clear, pressed && styles.pressed]}>
+              <MaterialCommunityIcons name="close" size={18} color={colors.textDim} />
+            </Pressable>
+          ) : null}
+        </View>
       )}
-      {exit ? (
-        <Pressable accessibilityRole="button" accessibilityLabel={t('exitRemove')} hitSlop={4} onPress={() => onChange(null)} testID="exit-clear" style={({ pressed }) => [styles.clear, pressed && styles.pressed]}>
-          <MaterialCommunityIcons name="close" size={18} color={colors.textDim} />
-        </Pressable>
-      ) : null}
       {picking ? <ExitPicker trip={trip} onPick={onChange} onClose={() => setPicking(false)} /> : null}
     </View>
   );
@@ -98,14 +99,21 @@ export function NoRide({ ride, exit }: { ride: Pick<RiddenTrip, 'trouble' | 'lef
   );
 }
 
+export const EXIT_TOUCH = 48;
+/** At the end of the button, for the cross. */
+const CLEAR = 38;
+
 const getStyles = createThemedStyles((C: AppColors) => StyleSheet.create({
-  row: { flexDirection: 'row', alignItems: 'center', gap: 10, minHeight: 40, marginTop: 6 },
-  line: { flexShrink: 1, flexGrow: 1, minWidth: 0, minHeight: 40, flexDirection: 'row', alignItems: 'center', gap: 7 },
+  row: { flexShrink: 1, flexDirection: 'row', alignItems: 'center', gap: 8 },
+  chosen: { flexShrink: 1, flexDirection: 'row' },
+  // The button looks smaller than what can be touched.
+  touch: { flexShrink: 1, minWidth: 48, minHeight: EXIT_TOUCH, justifyContent: 'center' },
+  button: { minHeight: 36, paddingLeft: 12, paddingRight: 14, borderRadius: 18, flexDirection: 'row', alignItems: 'center', gap: 7, backgroundColor: C.surfaceHigh },
   text: { flexShrink: 1, color: C.textDim, fontSize: 14.5, lineHeight: 21, fontWeight: '700' },
   set: { color: C.text },
-  here: { flexShrink: 0, minHeight: 40, paddingHorizontal: 14, borderRadius: 20, flexDirection: 'row', alignItems: 'center', backgroundColor: C.surfaceHigh },
-  hereText: { color: C.text, fontSize: 14.5, lineHeight: 21, fontWeight: '800' },
-  clear: { width: 40, height: 40, borderRadius: 20, alignItems: 'center', justifyContent: 'center' },
+  here: { flexShrink: 0 },
+  clearable: { paddingRight: CLEAR },
+  clear: { position: 'absolute', right: -6, width: 48, height: EXIT_TOUCH, alignItems: 'center', justifyContent: 'center' },
   card: { minHeight: 96, justifyContent: 'center', padding: 16, gap: 6, borderRadius: 24, backgroundColor: C.surface, borderWidth: 1, borderColor: C.border },
   title: { color: C.text, fontSize: 17, lineHeight: 24, fontWeight: '800' },
   note: { color: C.textDim, fontSize: 14, lineHeight: 20, fontWeight: '600' },

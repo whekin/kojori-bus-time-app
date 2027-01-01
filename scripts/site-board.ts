@@ -41,7 +41,7 @@ function lineOf(boarding: Boarding, periods: SchedulePeriod[], now: number): Boa
       const slot = model && typicalSlotAt(model, dayType(date), minute, now);
       const { from, to } = plannedWindow({
         scheduledEpochMs,
-        typical: slot && { at: scheduledEpochMs + slot.offsetMs, from: scheduledEpochMs + slot.offsetFromMs, to: scheduledEpochMs + slot.offsetToMs, samples: slot.samples },
+        typical: slot && { at: scheduledEpochMs + slot.offsetMs, from: scheduledEpochMs + slot.offsetFromMs, to: scheduledEpochMs + slot.offsetToMs, samples: slot.samples, measured: slot.measured },
       });
       const off = (at: number) => (at - scheduledEpochMs) / MINUTE_MS;
       return [minute, off(from), off(to), off(liveBounds(boarding, scheduledEpochMs, usual).earliest)];

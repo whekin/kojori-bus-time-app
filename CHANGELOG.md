@@ -1,5 +1,21 @@
 # Changelog
 
+## [UNRELEASED]
+### Improved
+- Buses shows what comes soon: the next bus and the ones within two hours, five at most. Each tells in large type how long you have left, and its clock comes second. Once six buses are left today, all of them are there and the last one says so.
+- The next bus says when to be at the stop, next to TTC’s time. A green dot and a short line tell whether somebody sees the bus now or its time comes from past trips or the timetable. Once it can come at any moment, the card says until when to wait.
+- At first sight you see the next bus and the ones after it. The line about a bus that may have passed is short and stands below.
+- **Where to?** is a small button under the name of the stop.
+- **Buses nearby** shows the buses of a line the same way as Buses.
+- A button under the list opens the Timetable and tells how many more buses come today and when the last one leaves, or when the first one comes tomorrow.
+- The Timetable shows when 380 and 316 really come. The large time is when to be at the stop, the same as on Buses. TTC’s time stands below it in small type, to compare with the sign at the stop. Where only TTC’s time is known, “TTC” stands there. The next bus lies on a soft colour. Here and on Buses the numbers of the buses after it are no longer on bright tags, so that the times stand out.
+- Tap a minute in the Timetable to see when that bus usually comes, next to TTC’s time, and how many trips that is based on. It now works for every 380 and 316 still to come whose usual time is known, on other days too. A bus opened on Buses shows the same.
+
+### Fixed
+- The Timetable no longer runs under the phone’s clock when you scroll it.
+- **Find it on the map** is always there when you add a trip. It used to be missing when the app knew where you are.
+- On lines that run often the day no longer ends too early on Buses: the 310 seemed to have its last bus at 15:12, not at 23:39.
+
 ## v2026.12.31
 ### New
 - Route 316 runs later on New Year’s Eve. The last extra bus leaves Baratashvili for Kojori at 02:30 on 1 January. The last one towards Tbilisi passes Kojori Center at 03:28.

@@ -218,7 +218,7 @@ const HUBS = ['1:815', '1:metro_1_11', '1:metro_1_8', '1:2994', '1:metro_1_12', 
 const STOP_ICON: Record<string, IconName> = { SUBWAY: 'train', GONDOLA: 'gondola' };
 
 /** One field for a number, a stop or a place. */
-export function SearchPage({ index, query, onQuery, refused, message, near, showMap, onBack, onLine, onStop, onDestination, onMap }: {
+export function SearchPage({ index, query, onQuery, refused, message, near, onBack, onLine, onStop, onDestination, onMap }: {
   index: NetworkIndex | null;
   query: string;
   onQuery: (text: string) => void;
@@ -227,8 +227,6 @@ export function SearchPage({ index, query, onQuery, refused, message, near, show
   message?: string;
   /** Lines around the rider, when the place is known. */
   near: BoardRow[];
-  /** The map also beside the lines around the rider, for whom the list of them was not enough. */
-  showMap?: boolean;
   onBack: () => void;
   onLine: (route: TransitRoute) => void;
   onStop: (stop: NetworkStop) => void;
@@ -252,7 +250,7 @@ export function SearchPage({ index, query, onQuery, refused, message, near, show
         <>
           <SectionTitle>{t('startNearYou')}</SectionTitle>
           <View style={styles.chips}>
-            {showMap ? map : null}
+            {map}
             {lines.map(({ route }) => (
               <Chip key={route.id} icon={isPlainBus(route) ? undefined : transitModeIcon(route)} label={route.shortName} onPress={() => onLine(route)} testID={`near-line-${route.shortName}`} />
             ))}

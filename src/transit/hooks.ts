@@ -15,6 +15,7 @@ import { useI18n } from "@/hooks/use-i18n";
 import { useDetours } from "@/hooks/use-detours";
 import { servedInstead } from "./detours";
 import { plannedByList } from "./near-board";
+import { comingDepartures } from "./departure-list";
 import { MOST_PLACED } from "./trip-exit";
 import { useOneRowPerBus } from "./use-one-row-per-bus";
 import {
@@ -176,24 +177,7 @@ export function useFavoriteDepartures(
               now,
             )
           : 0;
-      const today = scheduledDepartures(
-        boarding,
-        schedule?.data ?? [],
-        now - 8 * 60_000,
-        now + 86_400_000,
-      );
-      // Only a bus still to come today counts; one that left minutes ago must
-      // not stop the search from reaching the next service day.
-      const scheduled = (
-        today.some((dep) => dep.epochMs > now)
-          ? today
-          : scheduledDepartures(
-              boarding,
-              schedule?.data ?? [],
-              now - 8 * 60_000,
-              now + 7 * 86_400_000,
-            )
-      ).slice(0, 32);
+      const { scheduled, beyond } = comingDepartures(boarding, schedule?.data ?? [], now);
       const freshVehicles =
         vehicles?.data &&
         !vehicles.isError &&
@@ -212,7 +196,7 @@ export function useFavoriteDepartures(
       );
       const liveTimes = arrivalsByRoad(boarding, schedule?.data ?? [], arrival?.data ?? [], freshVehicles ?? [], now, arrival?.dataUpdatedAt ?? 0);
       const standing = freshVehicles ? standingAtStop(boarding, schedule?.data ?? [], freshVehicles, now) : [];
-      return { boarding, scheduled, recent, arrival, liveTimes, vehicleCount, approaching, standing, evidenceAt: !requiresVehicleEvidence(boarding) || vehicles?.isError ? 0 : vehicles?.dataUpdatedAt ?? 0 };
+      return { boarding, scheduled, beyond, recent, arrival, liveTimes, vehicleCount, approaching, standing, evidenceAt: !requiresVehicleEvidence(boarding) || vehicles?.isError ? 0 : vehicles?.dataUpdatedAt ?? 0 };
     });
   const backend = useQueries({
     queries: contexts.map(({ boarding, scheduled, vehicleCount, evidenceAt }) => ({
@@ -384,6 +368,8 @@ export function useFavoriteDepartures(
   }
   return {
     rows,
+    /** What the timetable has after `rows`, up to the next service day at least: for who counts or looks further ahead. */
+    beyond: withOurTimes(contexts.flatMap(({ beyond }) => beyond), typicalModels, []),
     /** Departures a live bus of `rows` most likely serves: the timetable still has them. */
     doubled: told.doubled.filter((row) => catchable.includes(row)),
     overdue,
@@ -395,6 +381,8 @@ export function useFavoriteDepartures(
     passedEarly: earlyToShow(early, boardings.map((boarding) => ({ boarding, schedule: scheduleFor(boarding) })), [...rows, ...overdue]),
     missingStops,
     notServed: boardings.filter((boarding) => !isServed(boarding)),
+    /** When buses usually come, by boarding. */
+    usual: typicalModels,
     loading: schedules.some((query) => query.isLoading),
     refreshing: [...schedules, ...sourceQueries].some((query) => query.isFetching),
     hasSchedule: schedules.some((query) => Boolean(query.data?.length)),

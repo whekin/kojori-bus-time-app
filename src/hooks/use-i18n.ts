@@ -1,7 +1,7 @@
 import { useMemo } from 'react';
 
 import { LANGUAGE_OPTIONS, resolveLanguage, ttcLocaleForLanguage, type AppLanguage, type ResolvedLanguage } from '@/i18n/languages';
-import { localizedStopName, localizedStopNames, officialStopName } from '@/i18n/stop-names';
+import { localizedStopName, localizedStopNames, officialStopName, stopNameFrom } from '@/i18n/stop-names';
 import {
   translate,
   translateCount,
@@ -57,6 +57,8 @@ export function useI18n() {
       formatRelativeDuration,
       setLanguage,
       localizedStopName: getStopName,
+      stopNameFrom: (here: Pick<StopInfo, 'id' | 'label'> | undefined, stopId: string, fallback?: string) =>
+        stopNameFrom(here ?? '', stopId, resolvedLanguage, fallback, stopNames),
       localizedStopNames: (source?: Record<string, string>) => localizedStopNames(resolvedLanguage, source, stopNames),
       officialStopName: (stop: Pick<StopInfo, 'id' | 'label'>) => officialStopName(stop, resolvedLanguage),
       ttcLocale: ttcLocaleForLanguage(resolvedLanguage),

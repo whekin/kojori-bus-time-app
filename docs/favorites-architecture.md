@@ -14,7 +14,7 @@ The screens are the original Kojori screens, driven by the selected trip instead
   - `ExitPicker` is a list and, over it, the same stops on the illustrated map (`ExitMap`, signs from `src/scene/exit-signs.ts`). A tap there only looks, the button takes. The map never draws signs too near each other together, not even at its nearest zoom, so the card names what stands beside (`exitsBeside`); a test holds that every exit can be reached that way. The map asks neither TTC nor for the rider's place.
   - The trip's own `boardings` stay as the rider made them, so its name, colours and way back do not change. A stop where only other lines go to the exit is kept in `exitFrom` without boardings; without an exit it waits there unseen.
   - A map draws at most eight of the lines, the trip's own first; with more than eight the list does not ask where all their buses are. Lists and timetables have all of them.
-- **Map / Timetable**: the selected trip's routes, stops and vehicles; the timetable adds Today/Tomorrow/any date and takes its next departure from the same rows as Buses (`useFavoriteDepartures`).
+- **Map / Timetable**: the selected trip's routes, stops and vehicles; the timetable adds the days that run differently and takes its next departure and the usual times from `useFavoriteDepartures`, as Buses does. See [the Timetable](#the-timetable).
 - **Buses that have gone**: `src/transit/passed-stop.ts` closes a departure when a vehicle is seen beyond the stop. It says nothing when in doubt, since a wrong guess would hide a bus still coming. One that left before its timetable time is also told to the rider, on stricter evidence: `src/transit/passed-early.ts`, [passed-early.md](passed-early.md).
 - **One bus, one row**: TTC often ties a city bus to a trip half an hour away, and the departure it really comes for stays in the list by the timetable alone. `src/transit/one-row-per-bus.ts` hides that departure when a live bus of the same line, way and stop comes within 5 minutes of it, one departure per bus and the nearest one; a bus nearest to its own departure hides nothing. What is hidden comes back only beyond 8 minutes and is shared by all screens (`use-one-row-per-bus.ts`), so that rows neither blink nor differ between Buses, the start screen and the near-you board. 380 and 316, the followed departure and the Timetable grid are left alone.
 - **Trip editor** (`src/components/trip-editor.tsx`): route → direction → boarding stop → summary. The summary names the trip, lists routes and stops, and suggests other routes TTC lists at the active stop (`/v2/stops/{id}/routes`) that continue to the same headsign or one of the trip's last stops. A new trip without a reverse offers to add the way back, which preselects the other pattern of each route.
@@ -88,6 +88,19 @@ Swift calendar tests also cover arbitrary routes, legacy widget identifiers, Tbi
 
 - `bakedTypical` (`src/transit/typical.ts`) reads it; a live estimate always wins, and a departure TTC has moved no longer finds its slot and keeps the official time. First stops are left out: buses leave there by the timetable.
 - Screens name one time, the window's start (`clockLabel`): in about 60% of departures the window ends at the timetable's time, which stands beside it anyway. Once the window opens, the next bus card and the timetable name its end instead (`waitUntil`). Only forecasts for a bus somebody sees are told as a range.
+- What may be said of a window depends on what it was measured on, so every slot carries it (`measured`), and `time-sources.tsx` words it. Only `month`, the model inside the app, is "8 of 10" for one departure. `line` and `moved` come from a detour ([detours.md](detours.md)): one window for all departures of the line, or the departure's own from before, moved. `server` has a narrower window (the middle 60%) and may lean on the departures around, so no share is told.
 - `passedDepartures` weighs a bus that has driven by against the usual time.
 - Widgets get plain times already moved to the window's start, and in `waits` how many minutes later each window ends (`usualPeriods` in `src/transit/widget.ts`). A bus stays in the widget until then, with "until 16:48" for its countdown.
 - To regenerate: `bun scripts/export-typical.ts <history dir> <app repo>` in gzaap-backend.
+
+### The Timetable
+
+`timetableRows` (`src/components/timetable-rows.ts`) puts TTC's departures through the same `withOurTimes` as Buses, so the large time in the grid is the one Buses names for a bus nobody sees.
+
+- **Large**: when to be at the stop, `window.from`. Hours, order and the day go by it: TTC's 00:06 at Freedom Square usually comes at 23:44 and stands on the evening before. Once it is past midnight and the bus is still awaited, it is on top of the new day, under 23.
+- **Small**: TTC's time in full, or the word "TTC" where nothing was learned and the large time is TTC's. With nothing learned about any departure shown there are no small lines and no legend.
+- **What goes by TTC's time**: the key, the days that run alike (`dayPlans`) and, together with the large one, whether a bus is behind (`isBehind`).
+- **The legend** names TTC once, for every small time. How much earlier a bus comes is told where it opens.
+- **What opens**: every departure still to come with a usual time, on any day, besides what Buses counts on. One that Buses leaves out while it lists later ones has gone.
+- A stop a detour leaves out has TTC's times only, whatever was learned there before.
+- Usual times differ by the kind of day while TTC's timetable is the same all week. The grid takes those of the date shown, and there is no choice of days because of it.

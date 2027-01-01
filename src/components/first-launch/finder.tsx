@@ -438,7 +438,7 @@ function Steps({ start, from, network, isActive, onFound, onWayBack, onClose }: 
           header: null, sheet: null,
           page: (
             <SearchPage
-              index={network} query={step.query} refused={step.refused ?? false} message={step.message} near={place ? around ?? NO_ROWS : NO_ROWS} showMap={browsing} onBack={goBack}
+              index={network} query={step.query} refused={step.refused ?? false} message={step.message} near={place ? around ?? NO_ROWS : NO_ROWS} onBack={goBack}
               onQuery={query => setSteps([...steps.slice(0, -1), { ...step, query }])}
               onLine={pickLine} onStop={stop => go({ name: 'board', stop })} onDestination={destination => go({ name: 'there', destination })} onMap={() => go({ name: 'map' })}
             />
